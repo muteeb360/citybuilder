@@ -16,3 +16,10 @@ await build({
     }
   }]
 });
+
+// The top level of the repo holds the copy that Netlify serves, so keep it the same as dist/.
+import { copyFileSync, existsSync } from "node:fs";
+if (existsSync("../index.html") && existsSync("../three-bundle.js")) {
+  for (const f of ["index.html", "game.js", "three-bundle.js"]) copyFileSync("dist/" + f, "../" + f);
+  console.log("Copied dist/ to the top level for Netlify.");
+}
