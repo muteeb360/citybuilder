@@ -8,12 +8,13 @@ import { U } from "./mats.js";
 import { R, ZC, camUpdate, frame, ghost, pick, ray, resize, setHour, setOverlay, setQuality, showTiles, thumbStep, updateFar, updateTerrain, updateTrees, updateZones } from "./render.js";
 import { C2, afford, areaPrice, areasAllowed, at, canPlace, date, dirty, ev, fireTick, f, fits, frontage, grant, modelId, pay, place, removeB, roadCost, roadOk, setB, setRoad } from "./city.js";
 import { perfFrame, perfOn, showPerf } from "./perf.js";
+import { fresh, govern, onStep } from "./smooth.js";
 import { L, adopt, ask, flush, watch } from "./link.js";
 import { LEVELS, S, ZONES } from "./catalog.js";
 import { agents, clearAgents, crane, disaster, emit, firework, furniture, icons, notePath, onAgent, rebuildSmoke, uncrane, unwatchB, watchB, weather } from "./agents.js";
 import { play, start, tick } from "./audio.js";
 import { edits, save } from "./save.js";
-import { act, bname, closeAll, closeSheets, confirmBar, cost, enter2, goal, inspect, levelUp, moveCost, photo, quality, refresh, speed, tileInfo, toast, toolState, undoState, viewState } from "./ui.js";
+import { act, bname, closeAll, closeSheets, confirmBar, cost, enter2, goal, inspect, levelUp, moveCost, photo, refresh, speed, tileInfo, toast, toolState, undoState, viewState } from "./ui.js";
 
 var pools = /* @__PURE__ */ new Map();
 var TINT = {
@@ -183,6 +184,7 @@ async function swap(kind, arg) {
 async function newCity(o) {
   await swap("new", o);
   leaveTitle();
+  fresh();
   begin();
   home(o.start === "town" ? 34 : 26);
 }
@@ -190,6 +192,7 @@ async function newCity(o) {
 async function loadCity(s) {
   await swap("load", s);
   leaveTitle();
+  fresh();
   begin();
   home(36);
 }
@@ -1023,7 +1026,6 @@ var uiT = 0;
 var saveT = 0;
 var goalT = 0;
 var fps = 60;
-var slow = 0;
 G2.fps = () => fps;
 
 function sync() {
@@ -1139,6 +1141,8 @@ function step2(dt, draw = true) {
   }
 }
 
+onStep((q, done) => toast(done ? "Graphics set to " + q + " to keep things smooth." : `${q[0].toUpperCase() + q.slice(1)} graphics are heavy for this computer. A lower setting will look sharper and run faster.`, "", "qual"));
+
 function loop(t) {
   requestAnimationFrame(loop);
   if (G2.hold) return;
@@ -1147,17 +1151,7 @@ function loop(t) {
   fps = fps * 0.95 + 0.05 / Math.max(1e-3, dt);
   step2(dt);
   perfFrame(real);
-  if (R.auto && document.visibilityState === "visible" && dt < 0.1) {
-    slow = fps < 26 ? slow + dt : Math.max(0, slow - dt);
-    if (slow > 5) {
-      slow = -8;
-      const q = ["ultra", "high", "medium", "low"], i = q.indexOf(R.quality);
-      if (i < 3) {
-        setQuality(q[i + 1]);
-        quality();
-      }
-    }
-  }
+  govern(real);
 }
 
 async function titleScene() {

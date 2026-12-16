@@ -2,6 +2,7 @@
 import * as street_exports from "./street.js";
 import { W } from "./world.js";
 import { L, compare, connectSim, flush } from "./link.js";
+import { firstQuality } from "./smooth.js";
 import { initPerf } from "./perf.js";
 import * as render_exports from "./render.js";
 import { R, init } from "./render.js";
@@ -31,7 +32,7 @@ async function boot(data) {
     const cv = document.querySelector("#view");
     const q = new URLSearchParams(location.search).get("q");
     const mob = matchMedia("(pointer:coarse)").matches;
-    R.quality = q || (mob ? "medium" : "high");
+    R.quality = q || firstQuality(mob);
     R.auto = !q;
     init(cv);
     initAgents2();

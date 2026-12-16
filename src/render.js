@@ -4,12 +4,13 @@ import { W, corner, ground, owned, roadCorner } from "./world.js";
 import { RoadLayer, roadTexture } from "./roads.js";
 import { mask } from "./roadinfo.js";
 import { BS, RANGES, SHADOW, TreeSet, V, addStatic, bakeInit, blockAt, blocks, forget, look, update } from "./blocks.js";
+import { OverPass, ScenePass } from "./passes.js";
 import { Terrain } from "./terrain.js";
 import { model, treeGeo } from "./models.js";
 import { Pool } from "./pool.js";
 import { U, cityMaterial, groundMaterial, roadMaterial, skyMaterial, treeMaterial, waterMaterial } from "./mats.js";
 
-var R = { quality: "high", hour: 10, dayMode: "cycle", shake: 0, noAO: [] };
+var R = { scale: 1, base: 1, quality: "high", hour: 10, dayMode: "cycle", shake: 0, noAO: [] };
 var C = (a) => new THREE.Color(a);
 var KEYS = [[0, "#0b1228", "#1f2c4c", "#8fa9e0", 0.75, 0.75], [4.6, "#101a3c", "#37395a", "#8fa9e0", 0.7, 0.72], [5.8, "#45629a", "#eba581", "#ffa268", 1.3, 0.85], [7.2, "#5a90c8", "#f3d4ac", "#ffcb96", 2.6, 0.95], [10, "#5591cb", "#cfdfe6", "#fff0da", 3.2, 0.95], [15, "#5591cb", "#d2dfe4", "#ffeed4", 3.2, 0.95], [17.2, "#5482ba", "#f5cd9c", "#ffbe7c", 2.9, 0.95], [18.5, "#5570a8", "#f7b083", "#ff9a5e", 2.6, 1.05], [19.3, "#3a4880", "#d98580", "#e69a92", 1.3, 1], [20.3, "#18234a", "#54507a", "#95a6e0", 0.75, 0.8], [21.5, "#0b1228", "#1f2c4c", "#8fa9e0", 0.75, 0.75], [24, "#0b1228", "#1f2c4c", "#8fa9e0", 0.75, 0.75]].map((k) => [k[0], C(k[1]), C(k[2]), C(k[3]), k[4], k[5]]);
 
@@ -242,30 +243,37 @@ var Q3 = { low: { pr: 1, sh: 1024, post: 0 }, medium: { pr: 1.25, sh: 2048, post
 function setQuality(q) {
   R.quality = q;
   const o = Q3[q];
-  R.r.setPixelRatio(Math.min(window.devicePixelRatio || 1, o.pr));
+  R.base = Math.min(window.devicePixelRatio || 1, o.pr);
   R.sun.shadow.mapSize.set(o.sh, o.sh);
   R.sun.shadow.map?.dispose();
   R.sun.shadow.map = null;
   R.far.on = q !== "low";
   V.q = RANGES[q];
   forget();
+  for (const p of R.comp?.passes || []) p.dispose?.();
   R.comp?.dispose?.();
+  R.ao = R.cockPass = null;
   R.comp = null;
   if (o.post) {
-    const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 }), c = R.comp = new THREE.EffectComposer(R.r, rt);
-    c.addPass(new THREE.RenderPass(R.scene, R.cam));
+    const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType }), c = R.comp = new THREE.EffectComposer(R.r, rt);
+    const city = new ScenePass(R.scene, R.cam);
+    c.addPass(city);
     if (o.ao) {
       const a = R.ao = new THREE.GTAOPass(R.scene, R.cam, 4, 4);
       a.updateGtaoMaterial({ radius: 0.55, distanceExponent: 1.4, thickness: 1.2, scale: 1.25, samples: o.aoF ? 16 : 10, distanceFallOff: 1 });
       a.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 5, rings: 2, samples: 12 });
       a.blendIntensity = 0.95;
       if (R.street) a.updateGtaoMaterial({ radius: 0.13, thickness: 0.4 });
+      // soft shadows are blurred anyway, so work them out at half size: a quarter of the cost
+      const size = a.setSize.bind(a);
+      a.setSize = (w, h) => size(Math.ceil(w / 2), Math.ceil(h / 2));
+      const draw = a.render.bind(a);
+      a.render = (r, write, read, ...k) => draw(r, write, city.rt, ...k);
+      city.direct = true;
       hideForAO(a);
       c.addPass(a);
     }
-    const cp = R.cockPass = new THREE.RenderPass(R.cs, R.ccam);
-    cp.clear = false;
-    cp.clearDepth = true;
+    const cp = R.cockPass = new OverPass(R.cs, R.ccam);
     cp.enabled = !!R.cockOn;
     c.addPass(cp);
     R.bloom = new THREE.UnrealBloomPass(new THREE.Vector2(4, 4), 0.3, 0.5, 0.9);
@@ -294,8 +302,17 @@ function hideForAO(a) {
   };
 }
 
+// share of the full resolution the 3D view is drawn at (see smooth.js)
+function setScale(v) {
+  v = Math.round(v * 100) / 100;
+  if (v === R.scale) return;
+  R.scale = v;
+  resize();
+}
+
 function resize() {
   const w = R.r.domElement.clientWidth || innerWidth, h = R.r.domElement.clientHeight || innerHeight;
+  R.r.setPixelRatio(R.base * R.scale);
   R.r.setSize(w, h, false);
   R.cam.aspect = w / h;
   R.cam.fov = R.street ? R.cam.fov : w < h ? 50 : 38;
@@ -398,7 +415,10 @@ function streetCam(x, y, z, yaw, pitch, roll, fov) {
 
 function cockpit(on) {
   R.cockOn = on;
-  if (R.cockPass) R.cockPass.enabled = on;
+  if (R.cockPass) {
+    R.cockPass.enabled = on;
+    if (!on) R.cockPass.shrink();
+  }
 }
 
 function streetLook(on) {
@@ -594,4 +614,4 @@ function thumbStep() {
   res(cv.toDataURL());
 }
 
-export { R, RAMP, ZC, camUpdate, cockpit, frame, ghost, init, pick, ray, resize, setHour, setOverlay, setQuality, showTiles, streetCam, streetLook, thumb, thumbStep, updateFar, updateTerrain, updateTrees, updateZones };
+export { setScale, R, RAMP, ZC, camUpdate, cockpit, frame, ghost, init, pick, ray, resize, setHour, setOverlay, setQuality, showTiles, streetCam, streetLook, thumb, thumbStep, updateFar, updateTerrain, updateTrees, updateZones };

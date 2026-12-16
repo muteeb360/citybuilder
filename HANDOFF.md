@@ -33,6 +33,8 @@ separately.
 | `agents.js` | Cars, people, boats, fires, disasters, particles |
 | `render.js`, `mats.js` | Camera, light, quality settings; shaders |
 | `blocks.js` | Blocks, what is on screen, levels of detail |
+| `passes.js` | Anti-aliased drawing of the scene and the cockpit |
+| `smooth.js` | Lowers resolution, then quality, when the frame rate drops; picks the first quality |
 | `terrain.js`, `roads.js` | Ground and roads, built block by block |
 | `models.js` | All models, at three levels of detail |
 | `pool.js` | Simple instance lists for rare things |
@@ -56,6 +58,10 @@ Nothing that `worker.js` imports may use `THREE` or the page. The build warns if
   that must always show.
 - Distances for each graphics setting are in `RANGES` in `blocks.js`.
 - Shadows have their own layer (`SHADOW`) and are drawn once a frame at most, every third frame on Low.
+
+- Only `ScenePass` and `OverPass` use 4x anti-aliased targets. Keep the effect passes on plain ones: on weak
+  chips that costs more than the city itself. Ambient occlusion is worked out at half size.
+- `R.scale` is the share of full resolution in use. `smooth.js` sets it from the frame rate, between 0.6 and 1.
 
 ## How the simulation works
 
@@ -88,6 +94,4 @@ Simulation results are identical to the old version day by day from the same sav
 
 ## Ideas noted, not done
 
-- Weak graphics chips may now be held back by pixels rather than triangles. If friends' reports show low fps
-  with low triangle counts, lower the drawing resolution on Low next.
 - For multiplayer, the worker already takes a stream of edits; a host could feed it edits from others.

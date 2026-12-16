@@ -3,11 +3,12 @@ import { horn, leave, setView, use } from "./street.js";
 import { clamp, fmt, money } from "./util.js";
 import { MAPS } from "./world.js";
 import { ROADS } from "./roads.js";
-import { R, RAMP, setQuality, thumb } from "./render.js";
+import { R, RAMP, setQuality, setScale, thumb } from "./render.js";
 import { C2, LOANS, afford, areaPrice, areasAllowed, avg, capOf, date, dirty, ev, grant, loan, monthly, removeB, tier, unlocked } from "./city.js";
 import { CATS, LEVELS, POLICIES, S, ZONES } from "./catalog.js";
 import { play, setOn, snd } from "./audio.js";
 import { G2, VIEWS, confirmGhost, doUndo, drive2, getSel, loadCity, newCity, rotateGhost, select, setSpeed, setTool, setView2, titleScene } from "./game.js";
+import { fresh, smooth, smoothOn } from "./smooth.js";
 import { copyPerf, perfOn, showPerf } from "./perf.js";
 import { SLOTS, list, pack, save } from "./save.js";
 
@@ -349,17 +350,11 @@ function legend() {
 }
 
 async function menu() {
-  open("menu", head("Menu", esc(C2.name)) + `<div class="body"><label class="tf">City name<input id="cname" data-i="name" maxlength="28" value="${esc(C2.name)}"></label><h3>Saved cities</h3><div id="slots"><p>Looking for saves…</p></div><div class="two"><button class="btn" data-a="export">Export file</button><label class="btn">Import file<input type="file" id="imp" data-i="import" accept=".json,application/json" hidden></label></div><h3>Graphics</h3><div class="vg" id="qual">${qbtn()}</div><label class="sw"><input type="checkbox" id="o-tilt" data-i="tilt" ${R.tilt ? "checked" : ""}><span><b>Miniature look</b><small>Soft focus at the edges, like a scale model.</small></span></label><label class="sw"><input type="checkbox" id="o-perf" data-i="perf" ${perfOn() ? "checked" : ""}><span><b>Show performance</b><small>Frame rate and triangle count, with a report to copy.</small></span></label><h3>Time of day</h3><div class="vg">${[["cycle", "Moves"], ["9.5", "Morning"], ["13", "Noon"], ["18.1", "Sunset"], ["21.5", "Night"]].map(([k, n]) => `<button data-a="tod" data-v="${k}" aria-pressed="${R.dayMode === k}">${n}</button>`).join("")}</div><label class="sw"><input type="checkbox" id="o-wea" data-i="weather" ${G3.weather ? "checked" : ""}><span><b>Weather and seasons</b><small>Rain, cloud and winter snow.</small></span></label><label class="sw"><input type="checkbox" id="o-dis" data-i="disasters" ${C2.disasters ? "checked" : ""}><span><b>Random disasters</b><small>Rare, once the city passes 2,500 residents.</small></span></label><label class="sw"><input type="checkbox" id="o-mus" data-i="music" ${snd.music ? "checked" : ""}><span><b>Music</b><small>Plays when sound is on.</small></span></label><h3>Controls</h3><dl class="keys"><dt>Move</dt><dd>Drag, WASD or arrows</dd><dt>Turn and tilt</dt><dd>Right-drag, Q and E</dd><dt>Zoom</dt><dd>Wheel or pinch</dd><dt>Pause, speed</dt><dd>Space, 1 2 3</dd><dt>Bulldoze</dt><dd>B</dd><dt>Turn a building</dt><dd>R</dd><dt>Bend a road the other way</dt><dd>Shift</dd><dt>Hide the interface</dt><dd>H</dd><dt>Show performance</dt><dd>P</dd></dl><h3>Street mode</h3><dl class="keys"><dt>Drive or walk</dt><dd>WASD or arrows</dd><dt>Look around</dt><dd>Mouse</dd><dt>Get in or out</dt><dd>E</dd><dt>Change view</dt><dd>V</dd><dt>Handbrake or jump</dt><dd>Space</dd><dt>Run</dt><dd>Shift</dd><dt>Back to planning</dt><dd>M</dd></dl><div class="two"><button class="btn red" data-a="totitle">Leave city</button><claude-share></claude-share></div></div>`);
+  open("menu", head("Menu", esc(C2.name)) + `<div class="body"><label class="tf">City name<input id="cname" data-i="name" maxlength="28" value="${esc(C2.name)}"></label><h3>Saved cities</h3><div id="slots"><p>Looking for saves…</p></div><div class="two"><button class="btn" data-a="export">Export file</button><label class="btn">Import file<input type="file" id="imp" data-i="import" accept=".json,application/json" hidden></label></div><h3>Graphics</h3><div class="vg" id="qual">${qbtn()}</div><label class="sw"><input type="checkbox" id="o-smooth" data-i="smooth" ${smooth.on ? "checked" : ""}><span><b>Keep it smooth</b><small>Draws the city a little less sharply when the frame rate drops.</small></span></label><label class="sw"><input type="checkbox" id="o-tilt" data-i="tilt" ${R.tilt ? "checked" : ""}><span><b>Miniature look</b><small>Soft focus at the edges, like a scale model.</small></span></label><label class="sw"><input type="checkbox" id="o-perf" data-i="perf" ${perfOn() ? "checked" : ""}><span><b>Show performance</b><small>Frame rate and triangle count, with a report to copy.</small></span></label><h3>Time of day</h3><div class="vg">${[["cycle", "Moves"], ["9.5", "Morning"], ["13", "Noon"], ["18.1", "Sunset"], ["21.5", "Night"]].map(([k, n]) => `<button data-a="tod" data-v="${k}" aria-pressed="${R.dayMode === k}">${n}</button>`).join("")}</div><label class="sw"><input type="checkbox" id="o-wea" data-i="weather" ${G3.weather ? "checked" : ""}><span><b>Weather and seasons</b><small>Rain, cloud and winter snow.</small></span></label><label class="sw"><input type="checkbox" id="o-dis" data-i="disasters" ${C2.disasters ? "checked" : ""}><span><b>Random disasters</b><small>Rare, once the city passes 2,500 residents.</small></span></label><label class="sw"><input type="checkbox" id="o-mus" data-i="music" ${snd.music ? "checked" : ""}><span><b>Music</b><small>Plays when sound is on.</small></span></label><h3>Controls</h3><dl class="keys"><dt>Move</dt><dd>Drag, WASD or arrows</dd><dt>Turn and tilt</dt><dd>Right-drag, Q and E</dd><dt>Zoom</dt><dd>Wheel or pinch</dd><dt>Pause, speed</dt><dd>Space, 1 2 3</dd><dt>Bulldoze</dt><dd>B</dd><dt>Turn a building</dt><dd>R</dd><dt>Bend a road the other way</dt><dd>Shift</dd><dt>Hide the interface</dt><dd>H</dd><dt>Show performance</dt><dd>P</dd></dl><h3>Street mode</h3><dl class="keys"><dt>Drive or walk</dt><dd>WASD or arrows</dd><dt>Look around</dt><dd>Mouse</dd><dt>Get in or out</dt><dd>E</dd><dt>Change view</dt><dd>V</dd><dt>Handbrake or jump</dt><dd>Space</dd><dt>Run</dt><dd>Shift</dd><dt>Back to planning</dt><dd>M</dd></dl><div class="two"><button class="btn red" data-a="totitle">Leave city</button><claude-share></claude-share></div></div>`);
   slots("#slots", true);
 }
 
 var qbtn = () => ["low", "medium", "high", "ultra"].map((q) => `<button data-a="qual" data-v="${q}" aria-pressed="${R.quality === q}">${q[0].toUpperCase() + q.slice(1)}</button>`).join("");
-
-function quality() {
-  const e = $2("#qual");
-  if (e) e.innerHTML = qbtn();
-  toast("Graphics set to " + R.quality + " to keep things smooth.", "", "qual");
-}
 
 var found = {};
 
@@ -527,6 +522,8 @@ function act(a, v, el) {
   else if (a === "qual") {
     R.auto = false;
     setQuality(v);
+    setScale(1);
+    fresh();
     $2("#qual").innerHTML = qbtn();
   } else if (a === "tod") {
     R.dayMode = v;
@@ -613,6 +610,7 @@ function input(k, e) {
   else if (k === "weather") {
     G3.weather = e.checked;
   } else if (k === "disasters") C2.disasters = e.checked;
+  else if (k === "smooth") smoothOn(e.checked);
   else if (k === "perf") showPerf(e.checked);
   else if (k === "music") snd.music = e.checked;
   else if (k === "import") {
@@ -662,4 +660,4 @@ async function refreshSaves() {
   }
 }
 
-export { act, bname, build, closeAll, closeSheets, confirmBar, cost, enter2, goal, inspect, levelUp, moveCost, photo, quality, refresh, refreshSaves, speed, tileInfo, toast, toolState, undoState, viewState, enter2 as enter, showTitle };
+export { act, bname, build, closeAll, closeSheets, confirmBar, cost, enter2, goal, inspect, levelUp, moveCost, photo, refresh, refreshSaves, speed, tileInfo, toast, toolState, undoState, viewState, enter2 as enter, showTitle };

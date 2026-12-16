@@ -49,7 +49,7 @@ export function perfFrame(dt) {
   t = n = tri = top = calls = 0;
   const c = R.r.domElement;
   box.querySelector("b").textContent = (last.fps < 10 ? last.fps.toFixed(1) : Math.round(last.fps)) + " fps";
-  box.querySelector("p").textContent = [`${M(last.tri)} triangles`, `${M(last.top)} at most`, `${Math.round(last.calls)} draw calls`, `lowest ${Math.round(last.low)} fps`, `${R.quality[0].toUpperCase() + R.quality.slice(1)}, ${c.width}×${c.height}`, `city update ${L.tick.toFixed(1)} ms${L.mode === "worker" ? "" : " (on page)"}`].join("\n");
+  box.querySelector("p").textContent = [`${M(last.tri)} triangles`, `${M(last.top)} at most`, `${Math.round(last.calls)} draw calls`, `lowest ${Math.round(last.low)} fps`, `${R.quality[0].toUpperCase() + R.quality.slice(1)}, ${c.width}×${c.height}${R.scale < 1 ? ` (${Math.round(R.scale * 100)}%)` : ""}`, `city update ${L.tick.toFixed(1)} ms${L.mode === "worker" ? "" : " (on page)"}`].join("\n");
 }
 
 function gpu() {
@@ -63,7 +63,7 @@ function gpu() {
 
 export async function copyPerf(btn) {
   const c = R.r.domElement, text = `Brightwater: ${Math.round(last.fps || 0)} fps (lowest ${Math.round(last.low || 0)}), ${M(last.tri || 0)} triangles (most ${M(last.top || 0)}), ${Math.round(last.calls || 0)} draw calls
-${R.quality} graphics, ${c.width}x${c.height}, ${P2.on ? P2.car ? "driving" : "walking" : "city view, zoom " + Math.round(R.c.dist)}
+${R.quality} graphics, ${c.width}x${c.height}${R.scale < 1 ? ` (${Math.round(R.scale * 100)}% resolution)` : ""}, ${P2.on ? P2.car ? "driving" : "walking" : "city view, zoom " + Math.round(R.c.dist)}
 ${C2.b.size} buildings, ${C2.pop} residents, city update ${L.tick.toFixed(1)} ms in ${L.mode}
 Graphics card: ${gpu()}
 ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMemory || "?"} GB memory or more, ${/Firefox|Edg|Chrome|Safari/.exec(navigator.userAgent)?.[0].replace("Edg", "Edge") || "other"} browser`;

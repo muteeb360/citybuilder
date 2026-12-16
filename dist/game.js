@@ -30,10 +30,10 @@
   var HALF = N / 2;
   var AREA = 32;
   var clamp = (v, a, b) => v < a ? a : v > b ? b : v;
-  var lerp = (a, b, t2) => a + (b - a) * t2;
+  var lerp = (a, b, t3) => a + (b - a) * t3;
   var sstep = (a, b, v) => {
-    const t2 = clamp((v - a) / (b - a), 0, 1);
-    return t2 * t2 * (3 - 2 * t2);
+    const t3 = clamp((v - a) / (b - a), 0, 1);
+    return t3 * t3 * (3 - 2 * t3);
   };
   var DX = [0, 1, 0, -1];
   var DY = [1, 0, -1, 0];
@@ -46,9 +46,9 @@
     const f2 = () => {
       a |= 0;
       a = a + 1831565813 | 0;
-      let t2 = Math.imul(a ^ a >>> 15, 1 | a);
-      t2 = t2 + Math.imul(t2 ^ t2 >>> 7, 61 | t2) ^ t2;
-      return ((t2 ^ t2 >>> 14) >>> 0) / 4294967296;
+      let t3 = Math.imul(a ^ a >>> 15, 1 | a);
+      t3 = t3 + Math.imul(t3 ^ t3 >>> 7, 61 | t3) ^ t3;
+      return ((t3 ^ t3 >>> 14) >>> 0) / 4294967296;
     };
     f2.r = (a2, b) => a2 + (b - a2) * f2();
     f2.i = (a2, b) => Math.floor(a2 + (b - a2 + 1) * f2());
@@ -60,8 +60,8 @@
     h = Math.imul(h ^ h >>> 13, 1274126177);
     return ((h ^ h >>> 16) >>> 0) / 4294967296;
   }
-  var fmt = (n2) => Math.round(n2).toLocaleString("en-US");
-  var money = (n2) => (n2 < 0 ? "−§" : "§") + fmt(Math.abs(n2));
+  var fmt = (n3) => Math.round(n3).toLocaleString("en-US");
+  var money = (n3) => (n3 < 0 ? "−§" : "§") + fmt(Math.abs(n3));
 
   // src/world.js
   var MAPS = {
@@ -189,21 +189,21 @@
     }
     tri(a, b, c, col, fx = [0, 0], uv, tint = 0, ns) {
       const A2 = this.w(a), B = this.w(b), C3 = this.w(c);
-      let n2;
+      let n3;
       if (!ns) {
         const u = [B[0] - A2[0], B[1] - A2[1], B[2] - A2[2]], v = [C3[0] - A2[0], C3[1] - A2[1], C3[2] - A2[2]];
-        n2 = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
-        const l = Math.hypot(...n2) || 1;
-        n2 = [n2[0] / l, n2[1] / l, n2[2] / l];
+        n3 = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+        const l = Math.hypot(...n3) || 1;
+        n3 = [n3[0] / l, n3[1] / l, n3[2] / l];
       }
       const k = lin(col);
       [A2, B, C3].forEach((q, i) => {
         this.p.push(q[0], q[1], q[2]);
-        const m = ns ? this.wn(ns[i]) : n2;
+        const m = ns ? this.wn(ns[i]) : n3;
         this.n.push(m[0], m[1], m[2]);
         this.c.push(k[0], k[1], k[2]);
-        const t2 = uv ? uv[i] : [0, 0];
-        this.f.push(t2[0], t2[1], fx[0], tint);
+        const t3 = uv ? uv[i] : [0, 0];
+        this.f.push(t3[0], t3[1], fx[0], tint);
         if (q[1] > this.top) this.top = q[1];
       });
     }
@@ -215,12 +215,12 @@
     // box centred on x,z with its base at y
     box(x, y, z, w, h, d, col, o = {}) {
       if (this.lod && !o.keep && !(h > 1 && !this.veh) && (big2(w, h, d) < this.min || this.lod > 1 && !this.veh && Math.min(w, h, d) < 0.055 && (w * d < 0.25 || y < 0.05))) return this;
-      const a = w / 2, b = d / 2, ty = o.fx || 0, cw = o.cw || 0.17, fh = o.fh || 0.2, t2 = o.t ? 1 : 0, s = o.s ?? 1, a2 = a * s, b2 = b * s, Y = y + h, v = ty ? Math.max(1, Math.round(h / fh)) : h;
+      const a = w / 2, b = d / 2, ty = o.fx || 0, cw = o.cw || 0.17, fh = o.fh || 0.2, t3 = o.t ? 1 : 0, s = o.s ?? 1, a2 = a * s, b2 = b * s, Y = y + h, v = ty ? Math.max(1, Math.round(h / fh)) : h;
       const u1 = ty ? Math.max(1, Math.round(w / cw)) : w, u2 = ty ? Math.max(1, Math.round(d / cw)) : d, sd = o.side ?? col, fr2 = o.front ?? ty;
-      this.quad([x - a, y, z + b], [x + a, y, z + b], [x + a2, Y, z + b2], [x - a2, Y, z + b2], col, fr2, u1, v, t2, 0);
-      this.quad([x + a, y, z - b], [x - a, y, z - b], [x - a2, Y, z - b2], [x + a2, Y, z - b2], col, ty, u1, v, t2, 37);
-      this.quad([x + a, y, z + b], [x + a, y, z - b], [x + a2, Y, z - b2], [x + a2, Y, z + b2], sd, ty, u2, v, t2, 71);
-      this.quad([x - a, y, z - b], [x - a, y, z + b], [x - a2, Y, z + b2], [x - a2, Y, z - b2], sd, ty, u2, v, t2, 113);
+      this.quad([x - a, y, z + b], [x + a, y, z + b], [x + a2, Y, z + b2], [x - a2, Y, z + b2], col, fr2, u1, v, t3, 0);
+      this.quad([x + a, y, z - b], [x - a, y, z - b], [x - a2, Y, z - b2], [x + a2, Y, z - b2], col, ty, u1, v, t3, 37);
+      this.quad([x + a, y, z + b], [x + a, y, z - b], [x + a2, Y, z - b2], [x + a2, Y, z + b2], sd, ty, u2, v, t3, 71);
+      this.quad([x - a, y, z - b], [x - a, y, z + b], [x - a2, Y, z + b2], [x - a2, Y, z - b2], sd, ty, u2, v, t3, 113);
       if (!o.open) this.quad([x - a2, Y, z + b2], [x + a2, Y, z + b2], [x + a2, Y, z - b2], [x - a2, Y, z - b2], o.top ?? col, o.tfx ?? (ty >= 20 || ty === 15 ? ty : 0), w * 6, d * 6, o.tt ? 1 : 0);
       return this;
     }
@@ -234,11 +234,11 @@
     ext(pts, y, h, col, o = {}) {
       if (this.lod > 1 && h < 0.055 && (y < 0.05 || Math.max(...pts.map((p) => Math.abs(p[0]))) * Math.max(...pts.map((p) => Math.abs(p[1]))) < 0.06)) return this;
       if (this.lod > 1 && pts.length > 10 && !o.smooth) pts = corners(pts);
-      const n2 = pts.length, ty = o.fx || 0, cw = o.cw || 0.17, fh = o.fh || 0.2, v = ty ? Math.max(1, Math.round(h / fh)) : h, s = o.s ?? 1, t2 = o.t ? 1 : 0;
+      const n3 = pts.length, ty = o.fx || 0, cw = o.cw || 0.17, fh = o.fh || 0.2, v = ty ? Math.max(1, Math.round(h / fh)) : h, s = o.s ?? 1, t3 = o.t ? 1 : 0;
       let uo = 0;
       const T = (p) => [p[0] * s, p[1] * s];
-      for (let i = 0; i < n2; i++) {
-        const a = pts[i], b = pts[(i + 1) % n2], L2 = Math.hypot(b[0] - a[0], b[1] - a[1]), u = ty ? Math.max(1, Math.round(L2 / cw)) : L2, A2 = T(a), B = T(b);
+      for (let i = 0; i < n3; i++) {
+        const a = pts[i], b = pts[(i + 1) % n3], L2 = Math.hypot(b[0] - a[0], b[1] - a[1]), u = ty ? Math.max(1, Math.round(L2 / cw)) : L2, A2 = T(a), B = T(b);
         let ns;
         if (o.smooth) {
           const f2 = (q) => {
@@ -247,7 +247,7 @@
           };
           ns = [f2(a), f2(b), f2(b), f2(a)];
         }
-        this.quad([a[0], y, a[1]], [b[0], y, b[1]], [B[0], y + h, B[1]], [A2[0], y + h, A2[1]], col, ty, u, v, t2, uo, ns);
+        this.quad([a[0], y, a[1]], [b[0], y, b[1]], [B[0], y + h, B[1]], [A2[0], y + h, A2[1]], col, ty, u, v, t3, uo, ns);
         uo += u;
       }
       if (!o.open) {
@@ -261,20 +261,20 @@
       return this;
     }
     cyl(x, y, z, r, h, col, o = {}) {
-      const n0 = o.n || 14, n2 = this.lod ? Math.min(n0, this.lod > 1 ? r > 0.3 ? 8 : 5 : r > 0.3 ? 14 : r > 0.1 ? 8 : 5) : n0, pts = [];
+      const n0 = o.n || 14, n3 = this.lod ? Math.min(n0, this.lod > 1 ? r > 0.3 ? 8 : 5 : r > 0.3 ? 14 : r > 0.1 ? 8 : 5) : n0, pts = [];
       if (this.lod && !o.keep && big2(2 * r, h, 2 * r) < this.min) return this;
-      for (let i = 0; i < n2; i++) {
-        const a = -i / n2 * Math.PI * 2;
+      for (let i = 0; i < n3; i++) {
+        const a = -i / n3 * Math.PI * 2;
         pts.push([Math.cos(a) * r, Math.sin(a) * r]);
       }
       return this.at(x, 0, z, 0, () => this.ext(pts, y, h, col, { smooth: n0 > 8, ...o }));
     }
     // hyperboloid / lathe from [radius,height] pairs
     lathe(x, y, z, prof, col, o = {}) {
-      const n0 = o.n || 18, n2 = this.lod > 1 ? Math.min(n0, 8) : this.lod ? Math.min(n0, 12) : n0;
+      const n0 = o.n || 18, n3 = this.lod > 1 ? Math.min(n0, 8) : this.lod ? Math.min(n0, 12) : n0;
       this.at(x, y, z, 0, () => {
-        for (let j = 0; j < prof.length - 1; j++) for (let i = 0; i < n2; i++) {
-          const a = -i / n2 * 6.2832, b = -(i + 1) / n2 * 6.2832, [r0, h0] = prof[j], [r1, h1] = prof[j + 1], dy = (r0 - r1) / (Math.hypot(h1 - h0, r0 - r1) || 1), k = Math.sqrt(Math.max(0, 1 - dy * dy)), na = [Math.cos(a) * k, dy, Math.sin(a) * k], nb = [Math.cos(b) * k, dy, Math.sin(b) * k];
+        for (let j = 0; j < prof.length - 1; j++) for (let i = 0; i < n3; i++) {
+          const a = -i / n3 * 6.2832, b = -(i + 1) / n3 * 6.2832, [r0, h0] = prof[j], [r1, h1] = prof[j + 1], dy = (r0 - r1) / (Math.hypot(h1 - h0, r0 - r1) || 1), k = Math.sqrt(Math.max(0, 1 - dy * dy)), na = [Math.cos(a) * k, dy, Math.sin(a) * k], nb = [Math.cos(b) * k, dy, Math.sin(b) * k];
           this.quad([Math.cos(a) * r0, h0, Math.sin(a) * r0], [Math.cos(b) * r0, h0, Math.sin(b) * r0], [Math.cos(b) * r1, h1, Math.sin(b) * r1], [Math.cos(a) * r1, h1, Math.sin(a) * r1], col, o.fx || 0, 1, 1, o.t ? 1 : 0, i, [na, nb, nb, na]);
         }
       });
@@ -308,11 +308,11 @@
       return this;
     }
     hip(x, y, z, w, h, d, col, o = {}) {
-      const a = w / 2 + 0.035, b = d / 2 + 0.035, r = Math.max(0, a - b), u = 5, t2 = o.t ? 1 : 0, Y = y + h;
-      this.quad([x - a, y, z + b], [x + a, y, z + b], [x + r, Y, z], [x - r, Y, z], col, F.TILE, a * 2 * u, 1, t2);
-      this.quad([x + a, y, z - b], [x - a, y, z - b], [x - r, Y, z], [x + r, Y, z], col, F.TILE, a * 2 * u, 1, t2);
-      this.tri([x + a, y, z + b], [x + a, y, z - b], [x + r, Y, z], col, [F.TILE], [[0, 0], [b * 2 * u, 0], [b * u, 1]], t2);
-      this.tri([x - a, y, z - b], [x - a, y, z + b], [x - r, Y, z], col, [F.TILE], [[0, 0], [b * 2 * u, 0], [b * u, 1]], t2);
+      const a = w / 2 + 0.035, b = d / 2 + 0.035, r = Math.max(0, a - b), u = 5, t3 = o.t ? 1 : 0, Y = y + h;
+      this.quad([x - a, y, z + b], [x + a, y, z + b], [x + r, Y, z], [x - r, Y, z], col, F.TILE, a * 2 * u, 1, t3);
+      this.quad([x + a, y, z - b], [x - a, y, z - b], [x - r, Y, z], [x + r, Y, z], col, F.TILE, a * 2 * u, 1, t3);
+      this.tri([x + a, y, z + b], [x + a, y, z - b], [x + r, Y, z], col, [F.TILE], [[0, 0], [b * 2 * u, 0], [b * u, 1]], t3);
+      this.tri([x - a, y, z - b], [x - a, y, z + b], [x - r, Y, z], col, [F.TILE], [[0, 0], [b * 2 * u, 0], [b * u, 1]], t3);
       this.box(x, y - 0.02, z, a * 2, 0.02, b * 2, "#f1eee6");
       return this;
     }
@@ -335,13 +335,13 @@
     // body lofted across x from a side outline of [z, y, half-width]; faces are turned outward automatically
     side(pts, col, o = {}) {
       if (this.lod && Math.max(...pts.map((p) => p[2])) < 4e-3) return this;
-      const n2 = pts.length, cz = pts.reduce((a, p) => a + p[0], 0) / n2, cy = pts.reduce((a, p) => a + p[1], 0) / n2, x0 = o.x || 0, ty = [o.fx || 0], t2 = o.t ? 1 : 0;
+      const n3 = pts.length, cz = pts.reduce((a, p) => a + p[0], 0) / n3, cy = pts.reduce((a, p) => a + p[1], 0) / n3, x0 = o.x || 0, ty = [o.fx || 0], t3 = o.t ? 1 : 0;
       const face = (a, b, c) => {
         const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]], m = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], q = [(a[0] + b[0] + c[0]) / 3 - x0, (a[1] + b[1] + c[1]) / 3 - cy, (a[2] + b[2] + c[2]) / 3 - cz];
-        m[0] * q[0] + m[1] * q[1] + m[2] * q[2] >= 0 ? this.tri(a, b, c, col, ty, null, t2) : this.tri(a, c, b, col, ty, null, t2);
+        m[0] * q[0] + m[1] * q[1] + m[2] * q[2] >= 0 ? this.tri(a, b, c, col, ty, null, t3) : this.tri(a, c, b, col, ty, null, t3);
       };
-      for (let i = 0; i < n2; i++) {
-        const p = pts[i], q = pts[(i + 1) % n2], a = [x0 - p[2], p[1], p[0]], b = [x0 + p[2], p[1], p[0]], c = [x0 + q[2], q[1], q[0]], d = [x0 - q[2], q[1], q[0]];
+      for (let i = 0; i < n3; i++) {
+        const p = pts[i], q = pts[(i + 1) % n3], a = [x0 - p[2], p[1], p[0]], b = [x0 + p[2], p[1], p[0]], c = [x0 + q[2], q[1], q[0]], d = [x0 - q[2], q[1], q[0]];
         face(a, b, c);
         face(a, c, d);
         for (const s of [-1, 1]) face([x0 + s * p[2], p[1], p[0]], [x0 + s * q[2], q[1], q[0]], [x0 + s * Math.max(...pts.map((k) => k[2])) * 0.985, cy, cz]);
@@ -355,8 +355,8 @@
         for (let i = 1; i < 5; i++) dir > 0 ? this.tri(q(0), q(i + 1), q(i), "#1d2023") : this.tri(q(0), q(i), q(i + 1), "#1d2023");
         return this;
       }
-      const n2 = 11, P3 = (i, R3, X) => [X, y + Math.sin(i / n2 * 6.2832) * R3, z + Math.cos(i / n2 * 6.2832) * R3], X1 = x + dir * w / 2, X0 = x - dir * w / 2, T = (a, b, c, col) => dir > 0 ? this.tri(a, c, b, col) : this.tri(a, b, c, col);
-      for (let i = 0; i < n2; i++) {
+      const n3 = 11, P3 = (i, R3, X) => [X, y + Math.sin(i / n3 * 6.2832) * R3, z + Math.cos(i / n3 * 6.2832) * R3], X1 = x + dir * w / 2, X0 = x - dir * w / 2, T = (a, b, c, col) => dir > 0 ? this.tri(a, c, b, col) : this.tri(a, b, c, col);
+      for (let i = 0; i < n3; i++) {
         T(P3(i, r, X0), P3(i + 1, r, X0), P3(i + 1, r, X1), "#15171a");
         T(P3(i, r, X0), P3(i + 1, r, X1), P3(i, r, X1), "#15171a");
         T(P3(i, r, X1), P3(i + 1, r, X1), P3(i + 1, r * 0.62, X1), "#1d2023");
@@ -383,8 +383,8 @@
   };
   var TG = ["#4d7a2e", "#5a8836", "#416d2b", "#6b9140"];
   var corners = (pts) => {
-    const n2 = pts.length, L2 = pts.map((p, i) => Math.hypot(pts[(i + 1) % n2][0] - p[0], pts[(i + 1) % n2][1] - p[1])), m = Math.max(...L2) * 0.3, r = pts.filter((_, i) => L2[i] > m || L2[(i + n2 - 1) % n2] > m);
-    return r.length > 3 && r.length < n2 ? r : pts;
+    const n3 = pts.length, L2 = pts.map((p, i) => Math.hypot(pts[(i + 1) % n3][0] - p[0], pts[(i + 1) % n3][1] - p[1])), m = Math.max(...L2) * 0.3, r = pts.filter((_, i) => L2[i] > m || L2[(i + n3 - 1) % n3] > m);
+    return r.length > 3 && r.length < n3 ? r : pts;
   };
   var og;
   var octGeo = () => og || (og = new THREE.OctahedronGeometry(1, 0).attributes.position.array);
@@ -395,25 +395,25 @@
     g.box(x, y, z, 0.12 * s, 0.07 * s, 0.1 * s, "#c3c7c8", { top: "#8b9093" });
     g.cyl(x, y + 0.07 * s, z, 0.035 * s, 8e-3, "#4d5356", { n: 8 });
   };
-  function roofStuff(g, R3, w, d, y, n2 = 3) {
-    for (let i = 0; i < n2; i++) ac(g, R3.r(-w / 2 + 0.12, w / 2 - 0.12), y, R3.r(-d / 2 + 0.12, d / 2 - 0.12), R3.r(0.8, 1.3));
+  function roofStuff(g, R3, w, d, y, n3 = 3) {
+    for (let i = 0; i < n3; i++) ac(g, R3.r(-w / 2 + 0.12, w / 2 - 0.12), y, R3.r(-d / 2 + 0.12, d / 2 - 0.12), R3.r(0.8, 1.3));
     if (R3() < 0.5) {
       g.cyl(R3.r(-w / 4, w / 4), y, R3.r(-d / 4, d / 4), 0.06, 0.13, "#b9a58a", { n: 10, top: "#8b7a63" });
     }
   }
-  var parapet = (g, w, d, y, col, t2 = 1, h = 0.05, k = 0.03) => {
+  var parapet = (g, w, d, y, col, t3 = 1, h = 0.05, k = 0.03) => {
     if (g.lod > 1) {
       if (w * d > 0.2) for (const [r, W1, D1] of [[0, w, d], [1, d, w], [2, w, d], [3, d, w]]) g.at(0, y, 0, r * Math.PI / 2, () => {
         const a = W1 / 2, b = D1 / 2, i = b - k * 1.3;
-        g.quad([-a, 0, b], [a, 0, b], [a, h, b], [-a, h, b], col, 0, 1, 1, t2);
-        g.quad([-a, h, b], [a, h, b], [a, h, i], [-a, h, i], col, 0, 1, 1, t2);
+        g.quad([-a, 0, b], [a, 0, b], [a, h, b], [-a, h, b], col, 0, 1, 1, t3);
+        g.quad([-a, h, b], [a, h, b], [a, h, i], [-a, h, i], col, 0, 1, 1, t3);
       });
       return;
     }
-    g.box(0, y, d / 2 - k / 2, w, h, k, col, { t: t2 });
-    g.box(0, y, -d / 2 + k / 2, w, h, k, col, { t: t2 });
-    g.box(w / 2 - k / 2, y, 0, k, h, d - k * 2, col, { t: t2 });
-    g.box(-w / 2 + k / 2, y, 0, k, h, d - k * 2, col, { t: t2 });
+    g.box(0, y, d / 2 - k / 2, w, h, k, col, { t: t3 });
+    g.box(0, y, -d / 2 + k / 2, w, h, k, col, { t: t3 });
+    g.box(w / 2 - k / 2, y, 0, k, h, d - k * 2, col, { t: t3 });
+    g.box(-w / 2 + k / 2, y, 0, k, h, d - k * 2, col, { t: t3 });
   };
   var hedge = (g, x, z, w, d) => g.box(x, 0, z, w, 0.06, d, "#4a6f2f", { fx: F.GRASS, tfx: F.GRASS });
   var lamp = (g, x, z, h = 0.3) => {
@@ -432,10 +432,10 @@
   var CARC = ["#c9ced2", "#2e3a44", "#8d2f2c", "#305f86", "#e9e7e1", "#59645d", "#b98b3c"];
   function parking(g, x, z, w, d, R3) {
     g.flat(x, 4e-3, z, w, d, "#4b4e50");
-    const n2 = Math.floor(w / 0.17);
-    for (let i = 0; i < n2; i++) {
-      const X = x - w / 2 + (i + 0.5) * w / n2;
-      g.flat(X + w / n2 / 2, 7e-3, z, 0.01, Math.min(d, 0.28), "#d8d8d2");
+    const n3 = Math.floor(w / 0.17);
+    for (let i = 0; i < n3; i++) {
+      const X = x - w / 2 + (i + 0.5) * w / n3;
+      g.flat(X + w / n3 / 2, 7e-3, z, 0.01, Math.min(d, 0.28), "#d8d8d2");
       if (R3() < 0.65) car(g, X, z, R3() < 0.5 ? 0 : Math.PI, R3.pick(CARC));
     }
   }
@@ -456,8 +456,8 @@
   var rnd = (w, d, r, k = 4) => {
     const p = [], a = w / 2 - r, b = d / 2 - r;
     for (const [cx, cz, s] of [[a, b, 1], [a, -b, 0], [-a, -b, -1], [-a, b, -2]]) for (let i = 0; i <= k; i++) {
-      const t2 = (s - i / k) * Math.PI / 2;
-      p.push([cx + Math.cos(t2) * r, cz + Math.sin(t2) * r]);
+      const t3 = (s - i / k) * Math.PI / 2;
+      p.push([cx + Math.cos(t3) * r, cz + Math.sin(t3) * r]);
     }
     return p;
   };
@@ -520,8 +520,8 @@
   function rowhouse(w, d, tier2, R3) {
     const g = new Geo();
     lot(g, w, d);
-    const n2 = 3, uw = (w - 0.2) / n2, roof = R3.pick(ROOFS);
-    for (let i = 0; i < n2; i++) {
+    const n3 = 3, uw = (w - 0.2) / n3, roof = R3.pick(ROOFS);
+    for (let i = 0; i < n3; i++) {
       const x = -w / 2 + 0.1 + uw * (i + 0.5), H = 0.44 + i % 2 * 0.05, z = d / 2 - 0.5;
       const b = R3() < 0.5;
       g.box(x, 0, z, uw - 0.01, H, 0.55, "#ffffff", { fx: F.WIN, t: 1, cw: 0.2, fh: 0.22 });
@@ -569,8 +569,8 @@
     } else if (kind === "brick") {
       g.box(0, y, 0, W2 * 0.92, H * 0.7, D * 0.88, "#ffffff", { fx: F.SLIT, t: 1, fh, cw: 0.13, top: "#7f7a72" });
       g.box(0, y + H * 0.7, 0, W2 * 0.95, 0.035, D * 0.91, "#e9e2d2");
-      const t2 = y + H * 0.7;
-      g.box(0, t2, 0, W2 * 0.7, H * 0.3, D * 0.66, "#ffffff", { fx: F.SLIT, t: 1, fh, cw: 0.13, top: "#7f7a72" });
+      const t22 = y + H * 0.7;
+      g.box(0, t22, 0, W2 * 0.7, H * 0.3, D * 0.66, "#ffffff", { fx: F.SLIT, t: 1, fh, cw: 0.13, top: "#7f7a72" });
       parapet(g, W2 * 0.72, D * 0.68, y + H, "#e9e2d2", 0, 0.05);
       roofStuff(g, R3, W2 * 0.6, D * 0.55, y + H, 2);
       g.cyl(W2 * 0.15, y + H, -D * 0.1, 0.085, 0.06, "#59483a", { n: 4 });
@@ -580,10 +580,10 @@
       let cw = W2 * 0.95, cd = D * 0.92, left = floors, yy = y;
       const parts2 = [0.42, 0.33, 0.25];
       parts2.forEach((p, i) => {
-        const n2 = Math.max(1, i === 2 ? left : Math.round(floors * p));
-        left -= n2;
-        g.box(0, yy, 0, cw, n2 * fh, cd, "#ffffff", { fx: i % 2 ? F.RIBBON : F.WIN, t: 1, fh, cw: 0.16, top: "#7f9460", tfx: F.GRASS });
-        yy += n2 * fh;
+        const n3 = Math.max(1, i === 2 ? left : Math.round(floors * p));
+        left -= n3;
+        g.box(0, yy, 0, cw, n3 * fh, cd, "#ffffff", { fx: i % 2 ? F.RIBBON : F.WIN, t: 1, fh, cw: 0.16, top: "#7f9460", tfx: F.GRASS });
+        yy += n3 * fh;
         parapet(g, cw, cd, yy, "#ffffff", 1, 0.035);
         if (i < 2) for (const sx of [-1, 1]) g.tree(sx * cw * 0.42, cd * 0.42, 0.5, yy);
         cw *= 0.76;
@@ -607,25 +607,25 @@
       roofStuff(g, R3, r, r, y + H + 0.18, 2);
       if (floors > 12) antenna(g, 0, y + H + 0.18, 0, 0.6);
     } else if (kind === "taper") {
-      const tw = W2 * 0.84, p = rnd(tw, D * 0.84, tw * 0.18, 3), n2 = 3;
+      const tw = W2 * 0.84, p = rnd(tw, D * 0.84, tw * 0.18, 3), n3 = 3;
       let s = 1, yy = y;
-      for (let i = 0; i < n2; i++) {
-        const h = H / n2, k = 1 - 0.1 * (i + 1) * 0.9;
+      for (let i = 0; i < n3; i++) {
+        const h = H / n3, k = 1 - 0.1 * (i + 1) * 0.9;
         g.ext(p.map((q) => [q[0] * s, q[1] * s]), yy, h, "#a5bfca", { fx: F.GLASS, t: 1, fh, cw: 0.13, s: k, top: "#6d7578", smooth: 0 });
         s *= k;
         yy += h;
-        g.ext(p.map((q) => [q[0] * s * 1.02, q[1] * s * 1.02]), yy - 0.03, 0.04, "#eef0ef", { open: g.lod > 1 && i < n2 - 1 });
+        g.ext(p.map((q) => [q[0] * s * 1.02, q[1] * s * 1.02]), yy - 0.03, 0.04, "#eef0ef", { open: g.lod > 1 && i < n3 - 1 });
       }
       g.ext(p.map((q) => [q[0] * s * 0.6, q[1] * s * 0.6]), yy, 0.35, "#c8d2d5", { s: 0.2 });
       antenna(g, 0, yy + 0.3, 0, 0.9);
     } else if (kind === "twin") {
       for (const s of [-1, 1]) {
-        const hh = H * (s > 0 ? 1 : 0.8), n2 = Math.round(floors * (s > 0 ? 1 : 0.8));
+        const hh = H * (s > 0 ? 1 : 0.8), n3 = Math.round(floors * (s > 0 ? 1 : 0.8));
         g.at(s * W2 * 0.25, 0, s * D * 0.08, 0, () => {
-          g.box(0, y, 0, W2 * 0.38, n2 * fh, D * 0.6, "#9db8c6", { fx: F.GLASS, t: 1, fh, cw: 0.13, top: "#6d7578" });
-          g.box(0, y, D * 0.3 + 0.01, 0.06, n2 * fh + 0.1, 0.03, "#eceeed");
-          parapet(g, W2 * 0.38, D * 0.6, y + n2 * fh, "#e2e6e7", 0, 0.06);
-          roofStuff(g, R3, W2 * 0.3, D * 0.5, y + n2 * fh, 2);
+          g.box(0, y, 0, W2 * 0.38, n3 * fh, D * 0.6, "#9db8c6", { fx: F.GLASS, t: 1, fh, cw: 0.13, top: "#6d7578" });
+          g.box(0, y, D * 0.3 + 0.01, 0.06, n3 * fh + 0.1, 0.03, "#eceeed");
+          parapet(g, W2 * 0.38, D * 0.6, y + n3 * fh, "#e2e6e7", 0, 0.06);
+          roofStuff(g, R3, W2 * 0.3, D * 0.5, y + n3 * fh, 2);
         });
       }
       g.box(0, y + H * 0.45, 0, W2 * 0.3, 0.2, D * 0.2, "#b4ccd6", { fx: F.GLASS, cw: 0.12, fh: 0.2 });
@@ -681,15 +681,15 @@
     lot(g, w, d, "#8c887e", 0);
     const W2 = w - 0.3, D = d * 0.55, z = -d / 2 + D / 2 + 0.12, H = 0.34 + R3() * 0.1;
     if (tier2 < 2) {
-      const n2 = Math.max(2, Math.round(W2 / 0.42));
+      const n3 = Math.max(2, Math.round(W2 / 0.42));
       g.box(0, 0, z, W2, H, D, "#ffffff", { fx: F.METAL, t: 1, cw: 0.3, fh: H });
-      for (let i = 0; i < n2; i++) {
-        const a = -W2 / 2 + i * W2 / n2, b = a + W2 / n2, zz = z + D / 2, zb = z - D / 2, t2 = H + 0.17;
-        g.quad([a, H, zz], [b, H, zz], [b, H, zz], [a, t2, zz], "#cfd3d2");
-        g.tri([a, H, zz], [b, H, zz], [a, t2, zz], "#d6d8d5");
-        g.tri([b, H, zb], [a, H, zb], [a, t2, zb], "#d6d8d5");
-        g.quad([b, H, zz], [b, H, zb], [a, t2, zb], [a, t2, zz], "#757b7c", F.METAL, 4, 1);
-        g.quad([a, H, zb], [a, H, zz], [a, t2, zz], [a, t2, zb], "#a8c3cb", F.SHOP, 5, 1);
+      for (let i = 0; i < n3; i++) {
+        const a = -W2 / 2 + i * W2 / n3, b = a + W2 / n3, zz = z + D / 2, zb = z - D / 2, t3 = H + 0.17;
+        g.quad([a, H, zz], [b, H, zz], [b, H, zz], [a, t3, zz], "#cfd3d2");
+        g.tri([a, H, zz], [b, H, zz], [a, t3, zz], "#d6d8d5");
+        g.tri([b, H, zb], [a, H, zb], [a, t3, zb], "#d6d8d5");
+        g.quad([b, H, zz], [b, H, zb], [a, t3, zb], [a, t3, zz], "#757b7c", F.METAL, 4, 1);
+        g.quad([a, H, zb], [a, H, zz], [a, t3, zz], [a, t3, zb], "#a8c3cb", F.SHOP, 5, 1);
       }
       const k = 1 + (w > 2 ? 1 : 0);
       for (let i = 0; i < k; i++) {
@@ -1087,9 +1087,9 @@
       lot(g, 3, 3, "#6f9a45");
       g.box(0, 0, -0.75, 1.5, 0.28, 0.6, "#bfe0dc", { fx: F.GLASS, cw: 0.1, fh: 0.14, open: 1 });
       g.at(0, 0.28, -0.75, 0, () => {
-        const n2 = 8;
-        for (let i = 0; i < n2; i++) {
-          const a = i / n2 * Math.PI, b = (i + 1) / n2 * Math.PI;
+        const n3 = 8;
+        for (let i = 0; i < n3; i++) {
+          const a = i / n3 * Math.PI, b = (i + 1) / n3 * Math.PI;
           g.quad([-0.75, Math.sin(a) * 0.34, Math.cos(a) * 0.3], [0.75, Math.sin(a) * 0.34, Math.cos(a) * 0.3], [0.75, Math.sin(b) * 0.34, Math.cos(b) * 0.3], [-0.75, Math.sin(b) * 0.34, Math.cos(b) * 0.3], "#bfe0dc", F.GLASS, 14, 1);
           for (const s of [1, -1]) s > 0 ? g.tri([0.75, 0, 0], [0.75, Math.sin(b) * 0.34, Math.cos(b) * 0.3], [0.75, Math.sin(a) * 0.34, Math.cos(a) * 0.3], "#e9f2ef") : g.tri([-0.75, 0, 0], [-0.75, Math.sin(a) * 0.34, Math.cos(a) * 0.3], [-0.75, Math.sin(b) * 0.34, Math.cos(b) * 0.3], "#e9f2ef");
         }
@@ -1187,9 +1187,9 @@
     },
     stadium(g) {
       lot(g, 4, 4, "#a8a397", 0);
-      const n2 = 36;
-      for (let i = 0; i < n2; i++) {
-        const a = -i / n2 * 6.2832, b = -(i + 1) / n2 * 6.2832, P3 = (t2, r, y) => [Math.cos(t2) * r * 1, y, Math.sin(t2) * r * 0.84];
+      const n3 = 36;
+      for (let i = 0; i < n3; i++) {
+        const a = -i / n3 * 6.2832, b = -(i + 1) / n3 * 6.2832, P3 = (t3, r, y) => [Math.cos(t3) * r * 1, y, Math.sin(t3) * r * 0.84];
         const c = i % 3 ? "#3f7fae" : "#e9ecea";
         g.quad(P3(b, 1.12, 0.06), P3(a, 1.12, 0.06), P3(a, 1.62, 0.55), P3(b, 1.62, 0.55), c);
         g.quad(P3(a, 1.84, 0), P3(b, 1.84, 0), P3(b, 1.9, 0.62), P3(a, 1.9, 0.62), "#eceeeb", F.RIBBON, 1, 3, 0, i);
@@ -1228,9 +1228,9 @@
     },
     arcology(g) {
       lot(g, 4, 4, "#86a05f");
-      const n2 = 7;
+      const n3 = 7;
       let s = 1.75, y = 0;
-      for (let i = 0; i < n2; i++) {
+      for (let i = 0; i < n3; i++) {
         const h = 0.62, k = 0.86;
         g.ext(rnd(s * 2, s * 2, s * 0.5, 5).map((p) => [p[0], p[1]]), y, h, "#a9cdd6", { fx: F.GLASS, cw: 0.16, fh: 0.2, s: 0.95, top: "#6f9a45", tfx: F.GRASS });
         y += h;
@@ -1248,13 +1248,13 @@
   var wheels = (g, w, zs, r = 0.028) => {
     for (const z of zs) for (const s of [-1, 1]) g.disc(s * w, r, z, r, 0.02, s);
   };
-  function carBox(g, col, t2, k = 1, w = 1) {
-    g.box(0, 0.018, 0, 0.112 * w, 0.045 * k, 0.268, col, { fx: F.PAINT, t: t2, tt: t2 });
-    g.box(0, 0.06 * k, -0.02, 0.1 * w, 0.038 * k, 0.14, "#141a20", { fx: F.DARK, s: 0.84, top: col, tfx: F.PAINT, tt: t2 });
+  function carBox(g, col, t3, k = 1, w = 1) {
+    g.box(0, 0.018, 0, 0.112 * w, 0.045 * k, 0.268, col, { fx: F.PAINT, t: t3, tt: t3 });
+    g.box(0, 0.06 * k, -0.02, 0.1 * w, 0.038 * k, 0.14, "#141a20", { fx: F.DARK, s: 0.84, top: col, tfx: F.PAINT, tt: t3 });
   }
   function carBody(g, col, o = {}) {
-    const t2 = o.t, k = o.k || 1, w = o.w || 1, Y = (y) => y * k, P3 = { fx: F.PAINT, t: t2 }, b = o.back ?? 0;
-    if (g.lod > 1 || g.lod && !g.veh) return carBox(g, col, t2, k, w);
+    const t3 = o.t, k = o.k || 1, w = o.w || 1, Y = (y) => y * k, P3 = { fx: F.PAINT, t: t3 }, b = o.back ?? 0;
+    if (g.lod > 1 || g.lod && !g.veh) return carBox(g, col, t3, k, w);
     g.side([[-0.132, 0.02, 0.05 * w], [-0.137, Y(0.04), 0.055 * w], [-0.131, Y(0.06), 0.055 * w], [-0.07, Y(0.0645), 0.058 * w], [0.05, Y(0.063), 0.058 * w], [0.112, Y(0.0555), 0.055 * w], [0.133, Y(0.043), 0.051 * w], [0.133, 0.02, 0.048 * w]], col, P3);
     g.side([[-0.092 - b, Y(0.062), 0.053 * w], [-0.06 - b, Y(0.093), 0.0445 * w], [0.01, Y(0.0955), 0.0445 * w], [0.062, Y(0.0615), 0.053 * w]], "#141a20", { fx: F.DARK });
     g.side([[-0.064 - b, Y(0.0925), 0.0455 * w], [-0.055 - b, Y(0.0985), 0.043 * w], [4e-3, Y(0.1005), 0.043 * w], [0.016, Y(0.0945), 0.0455 * w]], col, P3);
@@ -1371,9 +1371,9 @@
     plane(g, s = 1) {
       const k = (x, y, z) => [x * s, y * s, z * s];
       g.at(0, 0.09 * s, 0, 0, () => {
-        const n2 = 10, pr = [[0.01, -0.62], [0.05, -0.5], [0.085, -0.25], [0.09, 0.35], [0.07, 0.5], [0.015, 0.6]];
-        for (let j = 0; j < pr.length - 1; j++) for (let i = 0; i < n2; i++) {
-          const a = i / n2 * 6.283, b = (i + 1) / n2 * 6.283, [r0, z0] = pr[j], [r1, z1] = pr[j + 1];
+        const n3 = 10, pr = [[0.01, -0.62], [0.05, -0.5], [0.085, -0.25], [0.09, 0.35], [0.07, 0.5], [0.015, 0.6]];
+        for (let j = 0; j < pr.length - 1; j++) for (let i = 0; i < n3; i++) {
+          const a = i / n3 * 6.283, b = (i + 1) / n3 * 6.283, [r0, z0] = pr[j], [r1, z1] = pr[j + 1];
           g.quad(k(Math.cos(a) * r0, Math.sin(a) * r0, z0), k(Math.cos(b) * r0, Math.sin(b) * r0, z0), k(Math.cos(b) * r1, Math.sin(b) * r1, z1), k(Math.cos(a) * r1, Math.sin(a) * r1, z1), "#f5f6f4", 0, 1, 1, 0, 0, [[Math.cos(a), Math.sin(a), 0], [Math.cos(b), Math.sin(b), 0], [Math.cos(b), Math.sin(b), 0], [Math.cos(a), Math.sin(a), 0]]);
         }
         for (const q of [1, -1]) {
@@ -1385,11 +1385,11 @@
           t22(k(q * 0.02, 0.03, -0.48), k(q * 0.22, 0.05, -0.58), k(q * 0.22, 0.05, -0.63), k(q * 0.02, 0.03, -0.6), "#d9dddc");
           g.box(q * 0.24 * s, -0.07 * s, 0.03 * s, 0.06 * s, 0.06 * s, 0.14 * s, "#3f7fae");
         }
-        const t2 = (a, b, c, d, col) => {
+        const t3 = (a, b, c, d, col) => {
           g.quad(a, b, c, d, col);
           g.quad(b, a, d, c, col);
         };
-        t2(k(0, 0.05, -0.4), k(0, 0.26, -0.58), k(0, 0.26, -0.66), k(0, 0.05, -0.6), "#3f7fae");
+        t3(k(0, 0.05, -0.4), k(0, 0.26, -0.58), k(0, 0.26, -0.66), k(0, 0.05, -0.6), "#3f7fae");
         g.box(0.6 * s, 0.02 * s, -0.18 * s, 0.02, 0.02, 0.02, "#ff3020", { fx: F.BEACON });
       });
     },
@@ -1499,11 +1499,11 @@
       g.side([[-0.1, 0.062, 0.05], [-0.14, 0.064, 0.05], [-0.14, 0.05, 0.05], [-0.1, 0.05, 0.05]], c, P3);
     },
     steer(g) {
-      const n2 = 22, R3 = 0.0125, r = 13e-4;
-      for (let i = 0; i < n2; i++) {
-        const a = i / n2 * 6.2832, b = (i + 1) / n2 * 6.2832;
+      const n3 = 22, R3 = 0.0125, r = 13e-4;
+      for (let i = 0; i < n3; i++) {
+        const a = i / n3 * 6.2832, b = (i + 1) / n3 * 6.2832;
         for (let j = 0; j < 5; j++) {
-          const u = j / 5 * 6.2832, v = (j + 1) / 5 * 6.2832, Q4 = (t2, k) => [Math.cos(t2) * (R3 + Math.cos(k) * r), Math.sin(t2) * (R3 + Math.cos(k) * r), Math.sin(k) * r];
+          const u = j / 5 * 6.2832, v = (j + 1) / 5 * 6.2832, Q4 = (t3, k) => [Math.cos(t3) * (R3 + Math.cos(k) * r), Math.sin(t3) * (R3 + Math.cos(k) * r), Math.sin(k) * r];
           g.quad(Q4(a, u), Q4(b, u), Q4(b, v), Q4(a, v), "#9a5c34");
         }
       }
@@ -1527,12 +1527,12 @@
       g.box(0, -0.035, -0.02, 0.07, 0.07, 0.07, "#e2e5e4");
     },
     wheel(g) {
-      const n2 = 18;
-      for (const z of [-0.1, 0.1]) for (let i = 0; i < n2; i++) {
-        const a = i / n2 * 6.2832, b = (i + 1) / n2 * 6.2832, A2 = [Math.cos(a), Math.sin(a)], B = [Math.cos(b), Math.sin(b)];
-        for (const [r, t2, c, fx] of [[0.96, 0.03, "#f4f5f2", 0], [0.99, 0.012, "#ff7a5a", F.LAMP]]) {
-          g.quad([A2[0] * r, A2[1] * r, z], [B[0] * r, B[1] * r, z], [B[0] * (r + t2), B[1] * (r + t2), z], [A2[0] * (r + t2), A2[1] * (r + t2), z], c, fx);
-          g.quad([B[0] * r, B[1] * r, z], [A2[0] * r, A2[1] * r, z], [A2[0] * (r + t2), A2[1] * (r + t2), z], [B[0] * (r + t2), B[1] * (r + t2), z], c, fx);
+      const n3 = 18;
+      for (const z of [-0.1, 0.1]) for (let i = 0; i < n3; i++) {
+        const a = i / n3 * 6.2832, b = (i + 1) / n3 * 6.2832, A2 = [Math.cos(a), Math.sin(a)], B = [Math.cos(b), Math.sin(b)];
+        for (const [r, t3, c, fx] of [[0.96, 0.03, "#f4f5f2", 0], [0.99, 0.012, "#ff7a5a", F.LAMP]]) {
+          g.quad([A2[0] * r, A2[1] * r, z], [B[0] * r, B[1] * r, z], [B[0] * (r + t3), B[1] * (r + t3), z], [A2[0] * (r + t3), A2[1] * (r + t3), z], c, fx);
+          g.quad([B[0] * r, B[1] * r, z], [A2[0] * r, A2[1] * r, z], [A2[0] * (r + t3), A2[1] * (r + t3), z], [B[0] * (r + t3), B[1] * (r + t3), z], c, fx);
         }
         if (i % 2 === 0) {
           const w = 8e-3;
@@ -1615,7 +1615,7 @@
       g = new Geo(1);
       vehicle[id.slice(2)](g);
     } else {
-      const [z, sz, t2, v] = id.split("_"), [w, d] = sz.split("x").map(Number), tier2 = +t2[1], vi = +v[1], R3 = rng(z.charCodeAt(0) * 971 + z.charCodeAt(1) * 131 + w * 17 + d * 37 + tier2 * 211 + vi * 1013);
+      const [z, sz, t3, v] = id.split("_"), [w, d] = sz.split("x").map(Number), tier2 = +t3[1], vi = +v[1], R3 = rng(z.charCodeAt(0) * 971 + z.charCodeAt(1) * 131 + w * 17 + d * 37 + tier2 * 211 + vi * 1013);
       const a = w * d;
       if (z === "R1") g = w === 2 && d === 2 ? rowhouse(w, d, tier2, R3) : house(w, d, tier2, R3);
       else if (z === "R2") {
@@ -1633,7 +1633,7 @@
     return { id, geo: g.build(), h: g.top, smoke: g.smoke, rot: g.rot, tris: g.p.length / 9 };
   }
   function treeGeo(kind, lod = 0) {
-    const p = [], n2 = [], c = [], s = [], add = (geo, col, x, y, z, sx, sy, sz, sway, jit = 0, round = 0) => {
+    const p = [], n3 = [], c = [], s = [], add = (geo, col, x, y, z, sx, sy, sz, sway, jit = 0, round = 0) => {
       const q = geo.index ? geo.toNonIndexed() : geo, a = q.attributes.position, b = q.attributes.normal, k = lin(col), R3 = rng(9), J = /* @__PURE__ */ new Map();
       for (let i = 0; i < a.count; i++) {
         const key2 = a.getX(i).toFixed(2) + a.getY(i).toFixed(2) + a.getZ(i).toFixed(2);
@@ -1641,7 +1641,7 @@
         const m = J.get(key2);
         p.push(x + a.getX(i) * sx * m, y + a.getY(i) * sy * m, z + a.getZ(i) * sz * m);
         const up = round > 1 ? 0.75 : 0, rl = round ? Math.hypot(a.getX(i), a.getY(i) + up, a.getZ(i)) || 1 : 1, nx = round ? a.getX(i) / rl : b.getX(i), ny = round ? (a.getY(i) + up) / rl : b.getY(i), nz = round ? a.getZ(i) / rl : b.getZ(i);
-        n2.push(nx, ny, nz);
+        n3.push(nx, ny, nz);
         const sh = 0.72 + 0.38 * clamp(a.getY(i) * 0.5 + 0.5, 0, 1);
         c.push(k[0] * sh, k[1] * sh, k[2] * sh);
         s.push(sway);
@@ -1682,7 +1682,7 @@
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute("position", new THREE.Float32BufferAttribute(p, 3));
-    g.setAttribute("normal", new THREE.Float32BufferAttribute(n2, 3));
+    g.setAttribute("normal", new THREE.Float32BufferAttribute(n3, 3));
     g.setAttribute("aCol", new THREE.Float32BufferAttribute(c, 3));
     g.setAttribute("aSway", new THREE.Float32BufferAttribute(s, 1));
     return g;
@@ -1712,9 +1712,9 @@
   function boxTest(P3, x0, y0, z0, x1, y1, z1, pad) {
     let r = 2;
     for (const p of P3) {
-      const n2 = p.normal, a = (n2.x > 0 ? x1 : x0) * n2.x + (n2.y > 0 ? y1 : y0) * n2.y + (n2.z > 0 ? z1 : z0) * n2.z + p.constant;
+      const n3 = p.normal, a = (n3.x > 0 ? x1 : x0) * n3.x + (n3.y > 0 ? y1 : y0) * n3.y + (n3.z > 0 ? z1 : z0) * n3.z + p.constant;
       if (a < -pad) return 0;
-      if (r === 2 && (n2.x > 0 ? x0 : x1) * n2.x + (n2.y > 0 ? y0 : y1) * n2.y + (n2.z > 0 ? z0 : z1) * n2.z + p.constant < pad) r = 1;
+      if (r === 2 && (n3.x > 0 ? x0 : x1) * n3.x + (n3.y > 0 ? y0 : y1) * n3.y + (n3.z > 0 ? z0 : z1) * n3.z + p.constant < pad) r = 1;
     }
     return r;
   }
@@ -1807,10 +1807,10 @@
       const a = this.mesh.instanceMatrix.array, o = this.n * 16, s = i * 16, M_2 = P3.M;
       for (let k = 0; k < 16; k++) a[o + k] = M_2[s + k];
       if (this.ds) {
-        const d = this.D.array, t2 = this.S.array, u = this.n * 4, v = i * 4, D = P3.D.array, S2 = P3.S.array;
+        const d = this.D.array, t3 = this.S.array, u = this.n * 4, v = i * 4, D = P3.D.array, S2 = P3.S.array;
         for (let k = 0; k < 4; k++) {
           d[u + k] = D[v + k];
-          t2[u + k] = S2[v + k];
+          t3[u + k] = S2[v + k];
         }
       }
       this.n++;
@@ -1926,10 +1926,10 @@
     }
     gather() {
       this.dirt = false;
-      const { M: M3, kind, r, cy, use: use2, refs } = this, q = V.q, n2 = this.n;
+      const { M: M3, kind, r, cy, use: use2, refs } = this, q = V.q, n3 = this.n;
       for (const s of use2) s?.begin();
       const add = (k, i) => (use2[k] ||= this.mk[k]()).push(this, i);
-      for (let i = 0; i < n2; i++) {
+      for (let i = 0; i < n3; i++) {
         const o = i * 16, x = M3[o + 12], y = M3[o + 13], z = M3[o + 14];
         if (y < -40) continue;
         const b = blockAt(x, z);
@@ -1995,7 +1995,7 @@
   function bake(k) {
     k.dirty = false;
     const L2 = [];
-    let n2 = 0;
+    let n3 = 0;
     k.box = null;
     k.hi = k.gh + 1;
     const o = { x0: k.x0, z0: k.z0, x1: k.x1, z1: k.z1 };
@@ -2010,20 +2010,20 @@
       if (!b.baked) continue;
       const g = far(b.pool.id);
       L2.push([b, g]);
-      n2 += g.n;
+      n3 += g.n;
     }
     k.box = o;
-    k.tris = n2 / 3;
+    k.tris = n3 / 3;
     if (k.mesh) {
       bscene.remove(k.mesh);
       k.mesh.geometry.dispose();
       k.mesh = null;
     }
-    if (!n2) return;
-    const p = new Float32Array(n2 * 3), nr = new Int8Array(n2 * 4), c = new Uint16Array(n2 * 4), f2 = new Float32Array(n2 * 4), D = new Uint16Array(n2 * 4), S2 = new Uint8Array(n2 * 4);
+    if (!n3) return;
+    const p = new Float32Array(n3 * 3), nr = new Int8Array(n3 * 4), c = new Uint16Array(n3 * 4), f2 = new Float32Array(n3 * 4), D = new Uint16Array(n3 * 4), S2 = new Uint8Array(n3 * 4);
     let v = 0;
     for (const [b, g] of L2) {
-      const t2 = b.rot * Math.PI / 2, cs = Math.round(Math.cos(t2)), sn = Math.round(Math.sin(t2)), X = b.x + b.w / 2 - HALF, Y = b.h, Z = b.y + b.d / 2 - HALF, dA = b.pool.D.array, sA = b.pool.S.array, s = b.slot * 4;
+      const t3 = b.rot * Math.PI / 2, cs = Math.round(Math.cos(t3)), sn = Math.round(Math.sin(t3)), X = b.x + b.w / 2 - HALF, Y = b.h, Z = b.y + b.d / 2 - HALF, dA = b.pool.D.array, sA = b.pool.S.array, s = b.slot * 4;
       const d0 = U16(dA[s]), d1 = U16(dA[s + 1]), d2 = U16(dA[s + 2]), d3 = U16(dA[s + 3]), s0 = U8(sA[s]), s1 = U8(sA[s + 1]), s2 = U8(sA[s + 2]), s3 = U8(sA[s + 3]);
       for (let i = 0; i < g.n; i++, v++) {
         const a = i * 3, o4 = v * 4, x = g.p[a], z = g.p[a + 2], nx = g.m[a], nz = g.m[a + 2];
@@ -2119,18 +2119,18 @@
     set(parts2, key2) {
       if (key2 === this.key) return;
       this.key = key2;
-      let n2 = 0;
-      for (const p of parts2) n2 += p.length === 2 && !p.buffer ? p[1] : p.length;
+      let n3 = 0;
+      for (const p of parts2) n3 += p.length === 2 && !p.buffer ? p[1] : p.length;
       const g = this.mesh.geometry;
       let ix = g.index;
-      if (!ix || ix.array.length < n2) {
+      if (!ix || ix.array.length < n3) {
         if (ix) {
           const g2 = new THREE.BufferGeometry();
           for (const k in g.attributes) g2.setAttribute(k, g.attributes[k]);
           this.mesh.geometry = g2;
           g.dispose();
         }
-        ix = new THREE.BufferAttribute(new Uint32Array(Math.ceil(n2 * 1.4) + 300), 1);
+        ix = new THREE.BufferAttribute(new Uint32Array(Math.ceil(n3 * 1.4) + 300), 1);
         ix.setUsage(THREE.DynamicDrawUsage);
         this.mesh.geometry.setIndex(ix);
       }
@@ -2144,10 +2144,10 @@
         }
       }
       ix.clearUpdateRanges();
-      if (n2) ix.addUpdateRange(0, n2);
+      if (n3) ix.addUpdateRange(0, n3);
       ix.needsUpdate = true;
-      this.mesh.geometry.setDrawRange(0, n2);
-      this.mesh.visible = n2 > 0;
+      this.mesh.geometry.setDrawRange(0, n3);
+      this.mesh.visible = n3 > 0;
     }
   };
   function clearBlocks() {
@@ -2159,9 +2159,9 @@
   var statics = [];
   var addStatic = (o) => statics.push(o);
   function update(moved) {
-    let n2 = 0;
-    const t2 = performance.now();
-    for (const b of blocks) if (b.dirty && (n2++ < 2 || performance.now() - t2 < 2.5)) {
+    let n3 = 0;
+    const t3 = performance.now();
+    for (const b of blocks) if (b.dirty && (n3++ < 2 || performance.now() - t3 < 2.5)) {
       bake(b);
       if (last) last.force = true;
     }
@@ -2183,20 +2183,20 @@
     c.width = CELL * COLS;
     c.height = CELL * ROWS;
     const g = c.getContext("2d");
-    for (let t2 = 1; t2 <= 3; t2++) for (let m = 0; m < 16; m++) {
-      const cell = (t2 - 1) * 16 + m, ox = cell % COLS * CELL, oy = (cell / COLS | 0) * CELL, S2 = CELL, hw = ROADS[t2].hw;
+    for (let t3 = 1; t3 <= 3; t3++) for (let m = 0; m < 16; m++) {
+      const cell = (t3 - 1) * 16 + m, ox = cell % COLS * CELL, oy = (cell / COLS | 0) * CELL, S2 = CELL, hw = ROADS[t3].hw;
       g.save();
       g.beginPath();
       g.rect(ox, oy, S2, S2);
       g.clip();
       g.translate(ox + S2 / 2, oy + S2 / 2);
-      g.fillStyle = t2 === 3 ? "#5a5c5d" : "#525454";
+      g.fillStyle = t3 === 3 ? "#5a5c5d" : "#525454";
       g.fillRect(-S2 / 2, -S2 / 2, S2, S2);
       for (let i = 0; i < 260; i++) {
         g.fillStyle = `rgba(${i % 2 ? "255,255,255" : "0,0,0"},.035)`;
-        g.fillRect(hash2(i, m, t2) * S2 - S2 / 2, hash2(i, m, t2 + 9) * S2 - S2 / 2, 3, 3);
+        g.fillRect(hash2(i, m, t3) * S2 - S2 / 2, hash2(i, m, t3 + 9) * S2 - S2 / 2, 3, 3);
       }
-      const n2 = bits(m), W1 = "#dcdcd4", Y1 = "#d8b24a", u = S2;
+      const n3 = bits(m), W1 = "#dcdcd4", Y1 = "#d8b24a", u = S2;
       const line2 = (x0, y0, x1, y1, w, col, dash) => {
         g.strokeStyle = col;
         g.lineWidth = w * u;
@@ -2215,8 +2215,8 @@
         g.stroke();
       };
       const straight = (len0) => {
-        if (t2 === 1) line2(0, len0, 0, 0.5, 0.016, W1, [0.125, 0.125]);
-        else if (t2 === 2) {
+        if (t3 === 1) line2(0, len0, 0, 0.5, 0.016, W1, [0.125, 0.125]);
+        else if (t3 === 2) {
           for (const s of [-1, 1]) {
             line2(s * 0.055, len0, s * 0.055, 0.5, 0.012, Y1);
             line2(s * 0.215, len0, s * 0.215, 0.5, 0.012, W1, [0.125, 0.125]);
@@ -2232,7 +2232,7 @@
           }
         }
       };
-      const st = m === 5 || m === 10, co = n2 === 2 && !st;
+      const st = m === 5 || m === 10, co = n3 === 2 && !st;
       if (st) {
         for (const k of m === 5 ? [0, 2] : [1, 3]) {
           g.save();
@@ -2242,8 +2242,8 @@
         }
       } else if (co) {
         const k = [3, 6, 12, 9].indexOf(m), sx = [1, 1, -1, -1][k] * 0.5, sy = [1, -1, -1, 1][k] * 0.5, a0 = [Math.PI, Math.PI / 2, 0, -Math.PI / 2][k];
-        if (t2 === 1) arc(sx, sy, 0.5, a0, 0.016, W1, [0.1, 0.1]);
-        else if (t2 === 2) {
+        if (t3 === 1) arc(sx, sy, 0.5, a0, 0.016, W1, [0.1, 0.1]);
+        else if (t3 === 2) {
           for (const s of [-1, 1]) {
             arc(sx, sy, 0.5 + s * 0.055, a0, 0.012, Y1);
             arc(sx, sy, 0.5 + s * 0.215, a0, 0.012, W1, [0.1, 0.1]);
@@ -2258,8 +2258,8 @@
       } else for (let k = 0; k < 4; k++) if (m >> k & 1) {
         g.save();
         g.rotate(-k * Math.PI / 2);
-        if (n2 === 1) straight(0);
-        else if (t2 < 3) {
+        if (n3 === 1) straight(0);
+        else if (t3 < 3) {
           for (let q = -hw + 0.04; q < hw - 0.03; q += 0.075) {
             g.fillStyle = "#d2d2ca";
             g.fillRect(q * u, 0.405 * u, 0.042 * u, 0.07 * u);
@@ -2282,8 +2282,8 @@
     if (a && b) {
       curb.push([hw, e]);
       for (let i = 0; i <= K; i++) {
-        const t2 = Math.PI - i / K * Math.PI / 2;
-        curb.push([hw + r + Math.cos(t2) * r, hw + r - Math.sin(t2) * r]);
+        const t3 = Math.PI - i / K * Math.PI / 2;
+        curb.push([hw + r + Math.cos(t3) * r, hw + r - Math.sin(t3) * r]);
       }
       curb.push([e, hw]);
       P3.push(...curb, [e, e]);
@@ -2296,16 +2296,16 @@
     } else {
       const J = K > 1 ? K + 2 : 2;
       for (let i = 0; i <= J; i++) {
-        const t2 = Math.PI / 2 - i / J * Math.PI / 2;
-        curb.push([Math.cos(t2) * hw, Math.sin(t2) * hw]);
+        const t3 = Math.PI / 2 - i / J * Math.PI / 2;
+        curb.push([Math.cos(t3) * hw, Math.sin(t3) * hw]);
       }
       P3.push([0, e], ...curb, [e, 0], [e, e]);
     }
     const tri2 = THREE.ShapeUtils.triangulateShape(P3.map((p) => new THREE.Vector2(p[0], p[1])), []);
     return { P: P3, curb, tri: tri2 };
   }
-  var Q2 = [null, 1, 2, 3].map((_, t2) => t2 ? [0, 1, 2, 3].map((k) => quad(ROADS[t2].hw, k & 1, k >> 1)) : null);
-  var Q2far = [null, 1, 2, 3].map((_, t2) => t2 ? [0, 1, 2, 3].map((k) => quad(ROADS[t2].hw, k & 1, k >> 1, 1)) : null);
+  var Q2 = [null, 1, 2, 3].map((_, t3) => t3 ? [0, 1, 2, 3].map((k) => quad(ROADS[t3].hw, k & 1, k >> 1)) : null);
+  var Q2far = [null, 1, 2, 3].map((_, t3) => t3 ? [0, 1, 2, 3].map((k) => quad(ROADS[t3].hw, k & 1, k >> 1, 1)) : null);
   var CURB = 0.022;
   var RoadLayer = class {
     constructor(scene, mat, walkMat) {
@@ -2369,8 +2369,8 @@
         for (const l of o.sig) this.signals.push(l);
         for (const l of o.med) this.median.push(l);
       }
-      const fill = (n2, keys2, size) => {
-        const r = new Float32Array(n2 / 3 * size);
+      const fill = (n3, keys2, size) => {
+        const r = new Float32Array(n3 / 3 * size);
         let at2 = 0;
         for (const o of this.blk) if (o) for (const k of keys2) {
           r.set(o[k], at2);
@@ -2403,15 +2403,15 @@
         if (b.vis) {
           A2.push([o.a0, o.ap.length / 3]);
           ka += b.id + ",";
-          const n2 = b.d < near;
-          B.push(n2 ? [o.b0, o.bp.length / 3] : [o.c0, o.cp.length / 3]);
-          kb += b.id + (n2 ? "n" : "f");
+          const n3 = b.d < near;
+          B.push(n3 ? [o.b0, o.bp.length / 3] : [o.c0, o.cp.length / 3]);
+          kb += b.id + (n3 ? "n" : "f");
         }
         if (b.sh) {
-          const n2 = b.d < V.q.sd;
-          if (n2 || o.bridge) {
-            S2.push(n2 ? [o.b0, o.bp.length / 3] : [o.c0, o.cp.length / 3]);
-            ks += b.id + (n2 ? "n" : "f");
+          const n3 = b.d < V.q.sd;
+          if (n3 || o.bridge) {
+            S2.push(n3 ? [o.b0, o.bp.length / 3] : [o.c0, o.cp.length / 3]);
+            ks += b.id + (n3 ? "n" : "f");
           }
         }
       }
@@ -2421,11 +2421,11 @@
     }
     tile(x, y, o, low) {
       const ap = low ? [] : o.ap, an = low ? [] : o.an, au = low ? [] : o.au, bp = low ? o.cp : o.bp, bn = low ? o.cn : o.bn, bc = low ? o.cc : o.bc, lamps = o.lamps, sig = o.sig, med = o.med, E2 = 3e-3;
-      const i = idx(x, y), t2 = x < 0 ? 3 : W.road[i];
-      if (!t2) return;
-      const m = x < 0 ? 10 : mask(x, y), h00 = roadCorner(x, y), h10 = roadCorner(x + 1, y), h01 = roadCorner(x, y + 1), h11 = roadCorner(x + 1, y + 1), X = wx(x), Z = wz(y), n2 = bits(m);
+      const i = idx(x, y), t3 = x < 0 ? 3 : W.road[i];
+      if (!t3) return;
+      const m = x < 0 ? 10 : mask(x, y), h00 = roadCorner(x, y), h10 = roadCorner(x + 1, y), h01 = roadCorner(x, y + 1), h11 = roadCorner(x + 1, y + 1), X = wx(x), Z = wz(y), n3 = bits(m);
       const H = (u, v) => (h00 * (1 - u) + h10 * u) * (1 - v) + (h01 * (1 - u) + h11 * u) * v;
-      const cell = (t2 - 1) * 16 + m, u0 = (cell % COLS + E2) / COLS, u1 = (cell % COLS + 1 - E2) / COLS, v0 = 1 - ((cell / COLS | 0) + E2) / ROWS, v1 = 1 - ((cell / COLS | 0) + 1 - E2) / ROWS;
+      const cell = (t3 - 1) * 16 + m, u0 = (cell % COLS + E2) / COLS, u1 = (cell % COLS + 1 - E2) / COLS, v0 = 1 - ((cell / COLS | 0) + E2) / ROWS, v1 = 1 - ((cell / COLS | 0) + 1 - E2) / ROWS;
       const nx = (h00 + h01 - h10 - h11) / 2, nz = (h00 + h10 - h01 - h11) / 2, nl = Math.hypot(nx, 1, nz);
       for (const [u, v] of [[0, 0], [0, 1], [1, 1], [0, 0], [1, 1], [1, 0]]) {
         ap.push(X + u, H(u, v), Z + v);
@@ -2433,14 +2433,14 @@
         au.push(u0 + (u1 - u0) * u, v0 + (v1 - v0) * v);
       }
       const bridge = Math.max(h00 - corner(x, y), h10 - corner(x + 1, y), h01 - corner(x, y + 1), h11 - corner(x + 1, y + 1)) > 0.12;
-      const col = t2 === 3 ? [0.17, 0.17, 0.165] : bridge ? [0.25, 0.25, 0.24] : [0.2, 0.193, 0.178];
+      const col = t3 === 3 ? [0.17, 0.17, 0.165] : bridge ? [0.25, 0.25, 0.24] : [0.2, 0.193, 0.178];
       const push2 = (p, nn, k = 1) => {
         bp.push(...p);
         bn.push(...nn);
         bc.push(col[0] * k, col[1] * k, col[2] * k);
       };
       for (let q = 0; q < 4; q++) {
-        const su = q < 2 ? 1 : -1, sv = q === 0 || q === 3 ? 1 : -1, a = m >> (sv > 0 ? 0 : 2) & 1, b = m >> (su > 0 ? 1 : 3) & 1, g = (low ? Q2far : Q2)[t2][a | b << 1], flip = su * sv < 0, ch = t2 === 3 ? 0.05 : CURB;
+        const su = q < 2 ? 1 : -1, sv = q === 0 || q === 3 ? 1 : -1, a = m >> (sv > 0 ? 0 : 2) & 1, b = m >> (su > 0 ? 1 : 3) & 1, g = (low ? Q2far : Q2)[t3][a | b << 1], flip = su * sv < 0, ch = t3 === 3 ? 0.05 : CURB;
         const at2 = (p, up) => {
           const u = 0.5 + su * p[0], v = 0.5 + sv * p[1];
           return [X + u, H(u, v) + up, Z + v];
@@ -2486,23 +2486,23 @@
             } else for (const z of fix([[a[0], a[1] + lo, a[2]], [b[0], b[1] + lo, b[2]], [b[0], b[1] + hi2, b[2]], [a[0], a[1] + lo, a[2]], [b[0], b[1] + hi2, b[2]], [a[0], a[1] + hi2, a[2]]], nn)) push2(z, nn, 0.8);
           }
         }
-        if ((x + y) % 2 === 0 || n2 > 2) boxTo(push2, X + 0.5, -2.6, Z + 0.5, m === 10 || m & 10 ? 0.16 : 0.7, 2.6 + h00 - 0.05, m === 10 || m & 10 ? 0.7 : 0.16);
+        if ((x + y) % 2 === 0 || n3 > 2) boxTo(push2, X + 0.5, -2.6, Z + 0.5, m === 10 || m & 10 ? 0.16 : 0.7, 2.6 + h00 - 0.05, m === 10 || m & 10 ? 0.7 : 0.16);
       }
       if (low) return;
-      const hw = ROADS[t2].hw;
-      if (t2 < 3 && (m === 5 || m === 10)) {
+      const hw = ROADS[t3].hw;
+      if (t3 < 3 && (m === 5 || m === 10)) {
         const k = (x + y) % 2 ? 1 : -1;
-        if ((x + y) % 3 !== 2 || t2 === 2) {
+        if ((x + y) % 3 !== 2 || t3 === 2) {
           const u = m === 5 ? 0.5 + k * (hw + 0.04) : 0.5, v = m === 5 ? 0.5 : 0.5 + k * (hw + 0.04);
           lamps.push([X + u, H(u, v) + CURB, Z + v, m === 5 ? k > 0 ? -Math.PI / 2 : Math.PI / 2 : k > 0 ? Math.PI : 0]);
         }
-        if (t2 === 2 && !bridge) med.push([X + 0.5, H(0.5, 0.5), Z + 0.5, m === 5 ? 0 : 1]);
-      } else if (t2 === 3 && (m === 5 || m === 10) && (x + y) % 3 === 0) {
+        if (t3 === 2 && !bridge) med.push([X + 0.5, H(0.5, 0.5), Z + 0.5, m === 5 ? 0 : 1]);
+      } else if (t3 === 3 && (m === 5 || m === 10) && (x + y) % 3 === 0) {
         for (const k of [-1, 1]) {
           const u = m === 5 ? 0.5 + k * 0.47 : 0.5, v = m === 5 ? 0.5 : 0.5 + k * 0.47;
           lamps.push([X + u, H(u, v) + 0.04, Z + v, m === 5 ? k > 0 ? -Math.PI / 2 : Math.PI / 2 : k > 0 ? Math.PI : 0]);
         }
-      } else if (t2 < 3 && n2 >= 3) {
+      } else if (t3 < 3 && n3 >= 3) {
         for (let k = 0; k < 4; k++) if (m >> k & 1) {
           const s = hw + 0.045, u = [0.5 - s, 0.5 + s, 0.5 + s, 0.5 - s][k], v = [0.5 + s, 0.5 + s, 0.5 - s, 0.5 - s][k];
           sig.push({ i, axis: k & 1, p: [X + u, H(u, v) + CURB, Z + v], r: k * Math.PI / 2 });
@@ -2510,13 +2510,13 @@
       }
     }
   };
-  function fix(o, n2) {
-    const [a, b, c] = o, u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]], d = (u[1] * v[2] - u[2] * v[1]) * n2[0] + (u[2] * v[0] - u[0] * v[2]) * n2[1] + (u[0] * v[1] - u[1] * v[0]) * n2[2];
+  function fix(o, n3) {
+    const [a, b, c] = o, u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]], d = (u[1] * v[2] - u[2] * v[1]) * n3[0] + (u[2] * v[0] - u[0] * v[2]) * n3[1] + (u[0] * v[1] - u[1] * v[0]) * n3[2];
     return d >= 0 ? o : [o[0], o[2], o[1], o[3], o[5], o[4]];
   }
   function boxTo(push2, x, y, z, w, h, d) {
     const a = w / 2, b = d / 2;
-    for (const [n2, q] of [[[0, 0, 1], [[-a, 0, b], [a, 0, b], [a, h, b], [-a, h, b]]], [[0, 0, -1], [[a, 0, -b], [-a, 0, -b], [-a, h, -b], [a, h, -b]]], [[1, 0, 0], [[a, 0, b], [a, 0, -b], [a, h, -b], [a, h, b]]], [[-1, 0, 0], [[-a, 0, -b], [-a, 0, b], [-a, h, b], [-a, h, -b]]], [[0, 1, 0], [[-a, h, b], [a, h, b], [a, h, -b], [-a, h, -b]]]]) for (const i of [0, 1, 2, 0, 2, 3]) push2([x + q[i][0], y + q[i][1], z + q[i][2]], n2);
+    for (const [n3, q] of [[[0, 0, 1], [[-a, 0, b], [a, 0, b], [a, h, b], [-a, h, b]]], [[0, 0, -1], [[a, 0, -b], [-a, 0, -b], [-a, h, -b], [a, h, -b]]], [[1, 0, 0], [[a, 0, b], [a, 0, -b], [a, h, -b], [a, h, b]]], [[-1, 0, 0], [[-a, 0, -b], [-a, 0, b], [-a, h, b], [-a, h, -b]]], [[0, 1, 0], [[-a, h, b], [a, h, b], [a, h, -b], [-a, h, -b]]]]) for (const i of [0, 1, 2, 0, 2, 3]) push2([x + q[i][0], y + q[i][1], z + q[i][2]], n3);
   }
 
   // src/pool.js
@@ -2526,22 +2526,22 @@
   var _s = new THREE.Vector3();
   var UP = new THREE.Vector3(0, 1, 0);
   var Pool = class {
-    constructor(scene, geo, mat, cap = 8, shadow = true) {
+    constructor(scene, geo, mat, cap2 = 8, shadow = true) {
       this.scene = scene;
       this.src = geo;
       this.mat = mat;
       this.n = 0;
       this.shadow = shadow;
       this.refs = [];
-      this.make(cap);
+      this.make(cap2);
     }
-    make(cap) {
+    make(cap2) {
       const g = new THREE.BufferGeometry();
       for (const k in this.src.attributes) g.setAttribute(k, this.src.attributes[k]);
-      const D = new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4), S2 = new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4);
+      const D = new THREE.InstancedBufferAttribute(new Float32Array(cap2 * 4), 4), S2 = new THREE.InstancedBufferAttribute(new Float32Array(cap2 * 4), 4);
       g.setAttribute("iData", D);
       g.setAttribute("iState", S2);
-      const m = new THREE.InstancedMesh(g, this.mat, cap);
+      const m = new THREE.InstancedMesh(g, this.mat, cap2);
       m.frustumCulled = false;
       m.castShadow = this.shadow;
       m.receiveShadow = true;
@@ -2558,7 +2558,7 @@
       this.mesh = m;
       this.D = D;
       this.S = S2;
-      this.cap = cap;
+      this.cap = cap2;
       m.count = this.n;
       m.visible = this.n > 0;
       this.scene.add(m);
@@ -2677,20 +2677,20 @@
     };
     const f2 = [mk([4, 8, 16, 32], 1), mk([16, 32, 64], 91), mk([64, 128], 47), mk([8, 16, 32, 64, 128], 17)];
     for (let y = 0; y < S2; y++) for (let x = 0; x < S2; x++) for (let c = 0; c < 4; c++) d[(y * S2 + x) * 4 + c] = f2[c](x, y) * 255;
-    const t2 = new THREE.DataTexture(d, S2, S2);
-    t2.wrapS = t2.wrapT = THREE.RepeatWrapping;
-    t2.magFilter = THREE.LinearFilter;
-    t2.minFilter = THREE.LinearMipmapLinearFilter;
-    t2.generateMipmaps = true;
-    t2.anisotropy = 4;
-    t2.needsUpdate = true;
-    return t2;
+    const t3 = new THREE.DataTexture(d, S2, S2);
+    t3.wrapS = t3.wrapT = THREE.RepeatWrapping;
+    t3.magFilter = THREE.LinearFilter;
+    t3.minFilter = THREE.LinearMipmapLinearFilter;
+    t3.generateMipmaps = true;
+    t3.anisotropy = 4;
+    t3.needsUpdate = true;
+    return t3;
   }
   var tileTex = (f2 = THREE.LinearFilter) => {
-    const t2 = new THREE.DataTexture(new Uint8Array(N * N * 4), N, N);
-    t2.magFilter = t2.minFilter = f2;
-    t2.needsUpdate = true;
-    return t2;
+    const t3 = new THREE.DataTexture(new Uint8Array(N * N * 4), N, N);
+    t3.magFilter = t3.minFilter = f2;
+    t3.needsUpdate = true;
+    return t3;
   };
   var U = {
     uTime: { value: 0 },
@@ -2930,6 +2930,7 @@ if(d.y<0.)c=mix(c,uHor*.6,smoothstep(0.,-.25,d.y)); gl_FragColor=vec4(c,1.);
     setHour: () => setHour,
     setOverlay: () => setOverlay,
     setQuality: () => setQuality,
+    setScale: () => setScale,
     showTiles: () => showTiles,
     streetCam: () => streetCam,
     streetLook: () => streetLook,
@@ -2941,14 +2942,60 @@ if(d.y<0.)c=mix(c,uHor*.6,smoothstep(0.,-.25,d.y)); gl_FragColor=vec4(c,1.);
     updateZones: () => updateZones
   });
 
+  // src/passes.js
+  var VS = "varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}";
+  var FS = "varying vec2 vUv;uniform sampler2D tDiffuse;void main(){gl_FragColor=texture2D(tDiffuse,vUv);}";
+  var copier = (o) => new THREE.ShaderPass(new THREE.ShaderMaterial({ uniforms: { tDiffuse: { value: null } }, vertexShader: VS, fragmentShader: FS, depthTest: false, depthWrite: false, ...o }));
+  var Aa = class {
+    constructor(scene, cam, over) {
+      Object.assign(this, { scene, cam, over, enabled: true, needsSwap: false, renderToScreen: false, clear: false, direct: false, w: 4, h: 4 });
+      this.rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 });
+      this.put = copier(over ? { transparent: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor } : { blending: THREE.NoBlending });
+    }
+    setSize(w, h) {
+      this.w = w;
+      this.h = h;
+    }
+    render(r, write, read2) {
+      if (this.rt.width !== this.w || this.rt.height !== this.h) this.rt.setSize(this.w, this.h);
+      const auto = r.autoClear, col = new THREE.Color(), al = r.getClearAlpha();
+      r.getClearColor(col);
+      r.autoClear = false;
+      if (this.over) r.setClearColor(0, 0);
+      r.setRenderTarget(this.rt);
+      r.clear();
+      r.render(this.scene, this.cam);
+      r.setClearColor(col, al);
+      if (!this.direct) this.put.render(r, read2, this.rt);
+      r.autoClear = auto;
+    }
+    shrink() {
+      if (this.rt.width > 4) this.rt.setSize(4, 4);
+    }
+    dispose() {
+      this.rt.dispose();
+      this.put.dispose?.();
+    }
+  };
+  var ScenePass = class extends Aa {
+    constructor(scene, cam) {
+      super(scene, cam, false);
+    }
+  };
+  var OverPass = class extends Aa {
+    constructor(scene, cam) {
+      super(scene, cam, true);
+    }
+  };
+
   // src/terrain.js
   var Qn = G + 1;
   var STEPS = [1, 2, 4, 8];
   var tmpl = STEPS.map((s) => {
-    const t2 = [], id = (x, y) => y * Qn + x, tri2 = (a, b, c) => {
+    const t3 = [], id = (x, y) => y * Qn + x, tri2 = (a, b, c) => {
       const up = (b[1] - a[1]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[1] - a[1]);
       if (!up) return;
-      for (const p of up > 0 ? [a, b, c] : [a, c, b]) t2.push(id(p[0], p[1]));
+      for (const p of up > 0 ? [a, b, c] : [a, c, b]) t3.push(id(p[0], p[1]));
     };
     const cells = (a, b, q) => {
       for (let y = a; y < b; y += q) for (let x = a; x < b; x += q) {
@@ -2975,16 +3022,16 @@ if(d.y<0.)c=mix(c,uHor*.6,smoothstep(0.,-.25,d.y)); gl_FragColor=vec4(c,1.);
         }
       }
     }
-    return Uint32Array.from(t2);
+    return Uint32Array.from(t3);
   });
   var Terrain = class {
     constructor(scene, mat) {
-      const n2 = Qn * Qn, p = this.p = new Float32Array(n2 * 3);
+      const n3 = Qn * Qn, p = this.p = new Float32Array(n3 * 3);
       for (let j = 0; j < Qn; j++) for (let i = 0; i < Qn; i++) {
         p[(j * Qn + i) * 3] = i - G / 2;
         p[(j * Qn + i) * 3 + 2] = j - G / 2;
       }
-      this.n = new Float32Array(n2 * 3);
+      this.n = new Float32Array(n3 * 3);
       this.at = { position: new THREE.BufferAttribute(p, 3), normal: new THREE.BufferAttribute(this.n, 3) };
       const mk = (layer) => {
         const g = new THREE.BufferGeometry();
@@ -3002,7 +3049,7 @@ if(d.y<0.)c=mix(c,uHor*.6,smoothstep(0.,-.25,d.y)); gl_FragColor=vec4(c,1.);
       this.sh.position.y = -0.1;
       this.pm = new Picked(this.mesh);
       this.ps = new Picked(this.sh);
-      const d = this.tex = new THREE.DataTexture(new Uint16Array(n2), Qn, Qn, THREE.RedFormat, THREE.HalfFloatType);
+      const d = this.tex = new THREE.DataTexture(new Uint16Array(n3), Qn, Qn, THREE.RedFormat, THREE.HalfFloatType);
       d.magFilter = d.minFilter = THREE.LinearFilter;
       this.err = blocks.map(() => [0, 0, 0, 0]);
       this.idx = blocks.map((b) => STEPS.map(() => null));
@@ -3011,7 +3058,7 @@ if(d.y<0.)c=mix(c,uHor*.6,smoothstep(0.,-.25,d.y)); gl_FragColor=vec4(c,1.);
     }
     // Reads the height map again; returns the ids of blocks that changed.
     refresh() {
-      const H = W.H, { p, n: n2 } = this, d = this.tex.image.data, all = !this.old;
+      const H = W.H, { p, n: n3 } = this, d = this.tex.image.data, all = !this.old;
       this.old ||= new Float32Array(Qn * Qn).fill(NaN);
       let r0 = Qn, r1 = -1, c0 = Qn, c1 = -1;
       for (let j = 0; j < Qn; j++) for (let i = 0; i < Qn; i++) {
@@ -3031,9 +3078,9 @@ if(d.y<0.)c=mix(c,uHor*.6,smoothstep(0.,-.25,d.y)); gl_FragColor=vec4(c,1.);
       for (let j = r0; j <= r1; j++) for (let i = c0; i <= c1; i++) {
         const a = j * Qn + i, o = a * 3, x = H[a - (i > 0 ? 1 : 0)] - H[a + (i < G ? 1 : 0)], z = H[a - (j > 0 ? Qn : 0)] - H[a + (j < G ? Qn : 0)], l = Math.hypot(x, 2, z);
         p[o + 1] = H[a];
-        n2[o] = x / l;
-        n2[o + 1] = 2 / l;
-        n2[o + 2] = z / l;
+        n3[o] = x / l;
+        n3[o + 1] = 2 / l;
+        n3[o + 2] = z / l;
         d[a] = THREE.DataUtils.toHalfFloat(H[a]);
       }
       for (const k in this.at) {
@@ -3102,7 +3149,7 @@ if(d.y<0.)c=mix(c,uHor*.6,smoothstep(0.,-.25,d.y)); gl_FragColor=vec4(c,1.);
   };
 
   // src/render.js
-  var R = { quality: "high", hour: 10, dayMode: "cycle", shake: 0, noAO: [] };
+  var R = { scale: 1, base: 1, quality: "high", hour: 10, dayMode: "cycle", shake: 0, noAO: [] };
   var C = (a) => new THREE.Color(a);
   var KEYS = [[0, "#0b1228", "#1f2c4c", "#8fa9e0", 0.75, 0.75], [4.6, "#101a3c", "#37395a", "#8fa9e0", 0.7, 0.72], [5.8, "#45629a", "#eba581", "#ffa268", 1.3, 0.85], [7.2, "#5a90c8", "#f3d4ac", "#ffcb96", 2.6, 0.95], [10, "#5591cb", "#cfdfe6", "#fff0da", 3.2, 0.95], [15, "#5591cb", "#d2dfe4", "#ffeed4", 3.2, 0.95], [17.2, "#5482ba", "#f5cd9c", "#ffbe7c", 2.9, 0.95], [18.5, "#5570a8", "#f7b083", "#ff9a5e", 2.6, 1.05], [19.3, "#3a4880", "#d98580", "#e69a92", 1.3, 1], [20.3, "#18234a", "#54507a", "#95a6e0", 0.75, 0.8], [21.5, "#0b1228", "#1f2c4c", "#8fa9e0", 0.75, 0.75], [24, "#0b1228", "#1f2c4c", "#8fa9e0", 0.75, 0.75]].map((k) => [k[0], C(k[1]), C(k[2]), C(k[3]), k[4], k[5]]);
   function init(canvas) {
@@ -3198,9 +3245,9 @@ if(d.y<0.)c=mix(c,uHor*.6,smoothstep(0.,-.25,d.y)); gl_FragColor=vec4(c,1.);
   function updateTrees(ids) {
     const D = new Set(ids || []);
     for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-      const i = idx(x, y), t2 = W.road[i] === 2 ? 100 + mask(x, y) : W.road[i] || W.bid[i] ? 0 : W.tree[i];
-      if (shown[i] === t2) continue;
-      shown[i] = t2;
+      const i = idx(x, y), t3 = W.road[i] === 2 ? 100 + mask(x, y) : W.road[i] || W.bid[i] ? 0 : W.tree[i];
+      if (shown[i] === t3) continue;
+      shown[i] = t3;
       D.add(blockAt(wx(x) + 0.5, wz(y) + 0.5).id);
     }
     for (const id of D) {
@@ -3210,9 +3257,9 @@ if(d.y<0.)c=mix(c,uHor*.6,smoothstep(0.,-.25,d.y)); gl_FragColor=vec4(c,1.);
       b.built = !!R.roads.blk[id] || b.set.size > 0;
       if (X0 < 0 || Y0 < 0 || X0 >= N || Y0 >= N) continue;
       for (let y = Y0; y < Y0 + BS; y++) for (let x = X0; x < X0 + BS; x++) {
-        const t2 = shown[idx(x, y)];
-        if (!t2 || t2 > 3) continue;
-        for (let k = 0; k < t2; k++) {
+        const t3 = shown[idx(x, y)];
+        if (!t3 || t3 > 3) continue;
+        for (let k = 0; k < t3; k++) {
           const u = hash2(x, y, 31 + k * 7) * 0.8 + 0.1, v = hash2(x, y, 57 + k * 7) * 0.8 + 0.1, X = wx(x) + u, Z = wz(y) + v, h = ground(X, Z);
           if (h < 0.08) continue;
           const q = hash2(x >> 2, y >> 2, 5) * 0.6 + hash2(x, y, 91 + k) * 0.4, kind = h > 2.2 || q < 0.3 ? 1 : q < 0.8 ? 0 : 2;
@@ -3254,8 +3301,8 @@ if(d.y<0.)c=mix(c,uHor*.6,smoothstep(0.,-.25,d.y)); gl_FragColor=vec4(c,1.);
   }
   var ramp = (st, v) => {
     v = clamp(v, 0, 1) * (st.length - 1);
-    const i = Math.min(st.length - 2, v | 0), t2 = v - i;
-    return st[i].map((a, k) => lerp(a, st[i + 1][k], t2));
+    const i = Math.min(st.length - 2, v | 0), t3 = v - i;
+    return st[i].map((a, k) => lerp(a, st[i + 1][k], t3));
   };
   var RAMP = { good: [[214, 60, 44], [236, 170, 60], [225, 218, 110], [92, 180, 90], [22, 130, 92]], bad: [[235, 240, 236], [246, 214, 120], [238, 130, 50], [190, 36, 48], [96, 12, 60]], cover: [[226, 232, 232], [150, 205, 225], [40, 130, 200], [14, 64, 150]] };
   function setOverlay(field, ramp_, alpha) {
@@ -3281,8 +3328,8 @@ if(d.y<0.)c=mix(c,uHor*.6,smoothstep(0.,-.25,d.y)); gl_FragColor=vec4(c,1.);
     h = R.ovT ? 11.5 : R.hour;
     let i = 0;
     while (KEYS[i + 1][0] < h) i++;
-    const a = KEYS[i], b = KEYS[i + 1], t2 = (h - a[0]) / (b[0] - a[0]), cl = R.ovT ? 0 : R.cloudy || 0;
-    const mix = (k, out) => out.copy(a[k]).lerp(b[k], t2);
+    const a = KEYS[i], b = KEYS[i + 1], t3 = (h - a[0]) / (b[0] - a[0]), cl = R.ovT ? 0 : R.cloudy || 0;
+    const mix = (k, out) => out.copy(a[k]).lerp(b[k], t3);
     mix(1, U.uSky.value);
     mix(2, U.uHor.value);
     mix(3, U.uSunCol.value);
@@ -3297,11 +3344,11 @@ if(d.y<0.)c=mix(c,uHor*.6,smoothstep(0.,-.25,d.y)); gl_FragColor=vec4(c,1.);
     const ang = day > 0.02 ? (h - 12) / 14 * Math.PI : ((h + 12) % 24 - 12) / 16 * Math.PI, el = Math.cos(ang) * 0.86 + 0.1;
     U.uSun.value.set(Math.sin(ang) * 0.95, Math.max(0.16, el), 0.48).normalize();
     R.sun.color.copy(U.uSunCol.value);
-    R.sun.intensity = lerp(a[4], b[4], t2) * (1 - cl * 0.72);
+    R.sun.intensity = lerp(a[4], b[4], t3) * (1 - cl * 0.72);
     R.hemi.color.copy(U.uSky.value).lerp(U.uHor.value, 0.8);
     R.hemi.groundColor.copy(U.uHor.value).multiplyScalar(0.5);
-    R.hemi.intensity = lerp(a[5], b[5], t2) * (0.95 + cl * 0.3);
-    R.scene.environmentIntensity = lerp(a[5], b[5], t2) * 0.45;
+    R.hemi.intensity = lerp(a[5], b[5], t3) * (0.95 + cl * 0.3);
+    R.scene.environmentIntensity = lerp(a[5], b[5], t3) * 0.45;
     R.scene.fog.color.copy(U.uHor.value);
     R.r.toneMappingExposure = lerp(1.15, 1, day);
     if (force || Math.abs(h - envH) > 0.3) {
@@ -3316,30 +3363,36 @@ if(d.y<0.)c=mix(c,uHor*.6,smoothstep(0.,-.25,d.y)); gl_FragColor=vec4(c,1.);
   function setQuality(q) {
     R.quality = q;
     const o = Q3[q];
-    R.r.setPixelRatio(Math.min(window.devicePixelRatio || 1, o.pr));
+    R.base = Math.min(window.devicePixelRatio || 1, o.pr);
     R.sun.shadow.mapSize.set(o.sh, o.sh);
     R.sun.shadow.map?.dispose();
     R.sun.shadow.map = null;
     R.far.on = q !== "low";
     V.q = RANGES[q];
     forget();
+    for (const p of R.comp?.passes || []) p.dispose?.();
     R.comp?.dispose?.();
+    R.ao = R.cockPass = null;
     R.comp = null;
     if (o.post) {
-      const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 }), c = R.comp = new THREE.EffectComposer(R.r, rt);
-      c.addPass(new THREE.RenderPass(R.scene, R.cam));
+      const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType }), c = R.comp = new THREE.EffectComposer(R.r, rt);
+      const city = new ScenePass(R.scene, R.cam);
+      c.addPass(city);
       if (o.ao) {
         const a = R.ao = new THREE.GTAOPass(R.scene, R.cam, 4, 4);
         a.updateGtaoMaterial({ radius: 0.55, distanceExponent: 1.4, thickness: 1.2, scale: 1.25, samples: o.aoF ? 16 : 10, distanceFallOff: 1 });
         a.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 5, rings: 2, samples: 12 });
         a.blendIntensity = 0.95;
         if (R.street) a.updateGtaoMaterial({ radius: 0.13, thickness: 0.4 });
+        const size = a.setSize.bind(a);
+        a.setSize = (w, h) => size(Math.ceil(w / 2), Math.ceil(h / 2));
+        const draw = a.render.bind(a);
+        a.render = (r, write, read2, ...k) => draw(r, write, city.rt, ...k);
+        city.direct = true;
         hideForAO(a);
         c.addPass(a);
       }
-      const cp = R.cockPass = new THREE.RenderPass(R.cs, R.ccam);
-      cp.clear = false;
-      cp.clearDepth = true;
+      const cp = R.cockPass = new OverPass(R.cs, R.ccam);
       cp.enabled = !!R.cockOn;
       c.addPass(cp);
       R.bloom = new THREE.UnrealBloomPass(new THREE.Vector2(4, 4), 0.3, 0.5, 0.9);
@@ -3366,8 +3419,15 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
       for (const m of R.noAO || []) m.visible = m.userData.v;
     };
   }
+  function setScale(v) {
+    v = Math.round(v * 100) / 100;
+    if (v === R.scale) return;
+    R.scale = v;
+    resize();
+  }
   function resize() {
     const w = R.r.domElement.clientWidth || innerWidth, h = R.r.domElement.clientHeight || innerHeight;
+    R.r.setPixelRatio(R.base * R.scale);
     R.r.setSize(w, h, false);
     R.cam.aspect = w / h;
     R.cam.fov = R.street ? R.cam.fov : w < h ? 50 : 38;
@@ -3466,7 +3526,10 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
   }
   function cockpit(on2) {
     R.cockOn = on2;
-    if (R.cockPass) R.cockPass.enabled = on2;
+    if (R.cockPass) {
+      R.cockPass.enabled = on2;
+      if (!on2) R.cockPass.shrink();
+    }
   }
   function streetLook(on2) {
     R.street = on2;
@@ -3523,19 +3586,19 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
   }
   function pick(px2, py2, topAt2) {
     const q = ray(px2, py2), o = q.origin, d = q.direction;
-    let t2 = 0;
+    let t3 = 0;
     const st = 0.18;
     if (d.y >= -0.01 && o.y > 25) return null;
-    if (o.y > 24) t2 = (o.y - 24) / -d.y;
-    for (let i = 0; i < 2600; i++, t2 += st * (t2 > 120 ? 2 : 1)) {
-      const x = o.x + d.x * t2, y = o.y + d.y * t2, z = o.z + d.z * t2, tx3 = Math.floor(x + HALF), ty = Math.floor(z + HALF), g = Math.max(0, ground(x, z));
+    if (o.y > 24) t3 = (o.y - 24) / -d.y;
+    for (let i = 0; i < 2600; i++, t3 += st * (t3 > 120 ? 2 : 1)) {
+      const x = o.x + d.x * t3, y = o.y + d.y * t3, z = o.z + d.z * t3, tx3 = Math.floor(x + HALF), ty = Math.floor(z + HALF), g = Math.max(0, ground(x, z));
       if (topAt2 && inMap(tx3, ty)) {
         const h = topAt2(idx(tx3, ty));
         if (h && y < h) return { x: tx3, y: ty, wx: x, wz: z, hit: 1 };
       }
       const rd = inMap(tx3, ty) && W.road[idx(tx3, ty)] ? Math.max(g, 0.42) : g;
       if (y <= rd) return { x: tx3, y: ty, wx: x, wz: z, in: inMap(tx3, ty) };
-      if (t2 > 500) break;
+      if (t3 > 500) break;
     }
     return null;
   }
@@ -3563,10 +3626,10 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     }
     const g = R.cursor.geometry;
     g.dispose();
-    const n2 = new THREE.BufferGeometry();
-    n2.setAttribute("position", new THREE.BufferAttribute(p, 3));
-    n2.setAttribute("color", new THREE.BufferAttribute(c, 3));
-    R.cursor.geometry = n2;
+    const n3 = new THREE.BufferGeometry();
+    n3.setAttribute("position", new THREE.BufferAttribute(p, 3));
+    n3.setAttribute("color", new THREE.BufferAttribute(c, 3));
+    R.cursor.geometry = n3;
     R.cursor.visible = true;
   }
   var ghosts = /* @__PURE__ */ new Map();
@@ -3816,20 +3879,20 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
   var at = (x, y) => inMap(x, y) ? C2.b.get(W.bid[idx(x, y)]) : void 0;
   var def = (b) => b.s ? S[b.s] : ZONES[b.z];
   var date = (d = C2.day + 90) => ({ y: 1 + Math.floor(d / 360), m: Math.floor(d / 30) % 12, d: d % 30 + 1 });
-  var afford = (n2) => C2.sandbox || C2.money >= n2;
-  function pay(n2, why = "Building") {
-    if (!C2.sandbox) C2.money -= n2;
-    C2.month[why] = (C2.month[why] || 0) - n2;
-    tell("pay", n2, why);
+  var afford = (n3) => C2.sandbox || C2.money >= n3;
+  function pay(n3, why = "Building") {
+    if (!C2.sandbox) C2.money -= n3;
+    C2.month[why] = (C2.month[why] || 0) - n3;
+    tell("pay", n3, why);
   }
-  function grant(n2) {
-    if (C2.sandbox || !n2) return;
-    C2.money += n2;
-    tell("grant", n2);
+  function grant(n3) {
+    if (C2.sandbox || !n3) return;
+    C2.money += n3;
+    tell("grant", n3);
   }
-  var earn = (n2, why) => {
-    if (!C2.sandbox || n2 > 0) C2.money += n2;
-    C2.month[why] = (C2.month[why] || 0) + n2;
+  var earn = (n3, why) => {
+    if (!C2.sandbox || n3 > 0) C2.money += n3;
+    C2.month[why] = (C2.month[why] || 0) + n3;
   };
   var CAPR = { R1: 5, R2: 30, C1: 6, C2: 24, IN: 11, OF: 28 };
   function capOf(b) {
@@ -3853,17 +3916,17 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
   function frontage(x, y, w, d) {
     let best = -1, bs = 0;
     for (let k = 0; k < 4; k++) {
-      let n2 = 0;
+      let n3 = 0;
       const L2 = k % 2 ? d : w;
       for (let i = 0; i < L2; i++) {
         const a = k === 0 ? [x + i, y + d] : k === 1 ? [x + w, y + i] : k === 2 ? [x + i, y - 1] : [x - 1, y + i];
         if (inMap(...a)) {
           const r = W.road[idx(...a)];
-          if (r && r < 3) n2 += 1 + r * 0.1;
+          if (r && r < 3) n3 += 1 + r * 0.1;
         }
       }
-      if (n2 / L2 > bs) {
-        bs = n2 / L2;
+      if (n3 / L2 > bs) {
+        bs = n3 / L2;
         best = k;
       }
     }
@@ -3922,24 +3985,24 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     if (b.s) dirty.cov = true;
     call("removed", b, burn);
   }
-  function roadOk(x, y, t2) {
+  function roadOk(x, y, t3) {
     const i = idx(x, y);
     if (!owned(x, y)) return "You do not own this land yet";
     if (W.bid[i]) return "A building is in the way";
     if (W.hwy[i]) return "The regional highway stays";
-    if (W.road[i] === t2) return "same";
+    if (W.road[i] === t3) return "same";
     const a = corner(x, y), b = corner(x + 1, y), c = corner(x, y + 1), d = corner(x + 1, y + 1);
     if (!W.water[i] && Math.max(a, b, c, d) - Math.min(a, b, c, d) > 1.1) return "Too steep for a road";
     return "";
   }
-  var roadCost = (x, y, t2) => {
-    const i = idx(x, y), base2 = ROADS[t2].cost * (W.water[i] ? 5 : 1);
+  var roadCost = (x, y, t3) => {
+    const i = idx(x, y), base2 = ROADS[t3].cost * (W.water[i] ? 5 : 1);
     return W.road[i] ? Math.max(0, base2 - ROADS[W.road[i]].cost * 0.5) : base2;
   };
-  function setRoad(x, y, t2) {
+  function setRoad(x, y, t3) {
     const i = idx(x, y);
-    W.road[i] = t2;
-    if (t2) {
+    W.road[i] = t3;
+    if (t3) {
       W.zone[i] = 0;
       W.tree[i] = 0;
     }
@@ -3949,12 +4012,12 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     W.ver.tree++;
   }
   function roadTile(b) {
-    const t2 = [];
-    for (let i = 0; i < b.w; i++) t2.push([b.x + i, b.y + b.d], [b.x + i, b.y - 1]);
-    for (let i = 0; i < b.d; i++) t2.push([b.x + b.w, b.y + i], [b.x - 1, b.y + i]);
+    const t3 = [];
+    for (let i = 0; i < b.w; i++) t3.push([b.x + i, b.y + b.d], [b.x + i, b.y - 1]);
+    for (let i = 0; i < b.d; i++) t3.push([b.x + b.w, b.y + i], [b.x - 1, b.y + i]);
     let any = -1;
     const fr2 = [[b.x + (b.w >> 1), b.y + b.d], [b.x + b.w, b.y + (b.d >> 1)], [b.x + (b.w >> 1), b.y - 1], [b.x - 1, b.y + (b.d >> 1)]][b.rot || 0];
-    for (const [x, y] of [fr2, ...t2]) if (inMap(x, y)) {
+    for (const [x, y] of [fr2, ...t3]) if (inMap(x, y)) {
       const i = idx(x, y), r = W.road[i];
       if (r && r < 3) return i;
     }
@@ -4027,13 +4090,13 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     hk[i] = k;
   }
   function pop() {
-    const t2 = heap[0], v = heap.pop(), n2 = heap.length, k = hk[n2];
-    if (n2) {
+    const t3 = heap[0], v = heap.pop(), n3 = heap.length, k = hk[n3];
+    if (n3) {
       let i = 0;
       for (; ; ) {
         let c = i * 2 + 1;
-        if (c >= n2) break;
-        if (c + 1 < n2 && hk[c + 1] < hk[c]) c++;
+        if (c >= n3) break;
+        if (c + 1 < n3 && hk[c + 1] < hk[c]) c++;
         if (hk[c] >= k) break;
         heap[i] = heap[c];
         hk[i] = hk[c];
@@ -4042,7 +4105,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
       heap[i] = v;
       hk[i] = k;
     }
-    return t2;
+    return t3;
   }
   function monthly() {
     const o = { R: 0, C: 0, I: 0, O: 0, power: 0, water: 0, waste: 0, safety: 0, health: 0, school: 0, parks: 0, transit: 0, marks: 0, roads: 0, policy: 0, staff: 0, loans: 0, visitors: 0 };
@@ -4295,10 +4358,10 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
       }
       g.restore();
     });
-    const t2 = new THREE.CanvasTexture(c);
-    t2.colorSpace = THREE.SRGBColorSpace;
-    t2.anisotropy = 4;
-    return t2;
+    const t3 = new THREE.CanvasTexture(c);
+    t3.colorSpace = THREE.SRGBColorSpace;
+    t3.anisotropy = 4;
+    return t3;
   }
   var ICON = { power: 0, water: 1, road: 2, trash: 3, sad: 4, fire: 5, left: 6, sewage: 7, workers: 8 };
   function emit(x, y, z, o) {
@@ -4314,25 +4377,25 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
   }
   var lanes = [0, [0.15], [0.135, 0.298], [0.095, 0.22, 0.34]];
   var P = { x: 0, z: 0, y: 0, h: 0 };
-  function lanePos(ti, din, dout, t2, lane, out) {
+  function lanePos(ti, din, dout, t3, lane, out) {
     const x = ti % N, y = ti / N | 0, r = W.road[ti] || 1, L2 = lanes[r], o = L2[Math.min(lane, L2.length - 1)], cx = x + 0.5, cy = y + 0.5;
     const ix = DX[din], iy = DY[din], ox = DX[dout], oy = DY[dout];
     const ax = cx - ix * 0.5 - iy * o, ay = cy - iy * 0.5 + ix * o, bx = cx + ox * 0.5 - oy * o, by = cy + oy * 0.5 + ox * o;
     let u, v;
     if (din === dout) {
-      u = ax + (bx - ax) * t2;
-      v = ay + (by - ay) * t2;
+      u = ax + (bx - ax) * t3;
+      v = ay + (by - ay) * t3;
       out.h = Math.atan2(ix, iy);
     } else if ((din + 2) % 4 === dout) {
-      const a = t2 * Math.PI;
-      u = lerp(ax, bx, t2) + ix * 0.3 * Math.sin(a);
-      v = lerp(ay, by, t2) + iy * 0.3 * Math.sin(a);
+      const a = t3 * Math.PI;
+      u = lerp(ax, bx, t3) + ix * 0.3 * Math.sin(a);
+      v = lerp(ay, by, t3) + iy * 0.3 * Math.sin(a);
       out.h = Math.atan2(ix * Math.cos(a) + iy * Math.sin(a), iy * Math.cos(a) - ix * Math.sin(a));
     } else {
-      const d = ix ? Math.abs(bx - ax) : Math.abs(by - ay), mx = ax + ix * d, my = ay + iy * d, s = 1 - t2;
-      u = s * s * ax + 2 * s * t2 * mx + t2 * t2 * bx;
-      v = s * s * ay + 2 * s * t2 * my + t2 * t2 * by;
-      out.h = Math.atan2(2 * s * (mx - ax) + 2 * t2 * (bx - mx), 2 * s * (my - ay) + 2 * t2 * (by - my));
+      const d = ix ? Math.abs(bx - ax) : Math.abs(by - ay), mx = ax + ix * d, my = ay + iy * d, s = 1 - t3;
+      u = s * s * ax + 2 * s * t3 * mx + t3 * t3 * bx;
+      v = s * s * ay + 2 * s * t3 * my + t3 * t3 * by;
+      out.h = Math.atan2(2 * s * (mx - ax) + 2 * t3 * (bx - mx), 2 * s * (my - ay) + 2 * t3 * (by - my));
     }
     out.x = u - HALF;
     out.z = v - HALF;
@@ -4367,10 +4430,10 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     if (q >= 0) kill(q);
   };
   function addCar(path, kind, extra) {
-    if (path.some((t2) => !W.road[t2])) return null;
+    if (path.some((t3) => !W.road[t3])) return null;
     const k = extra?.kind || (kind === "truck" ? pick2(["truck", "truck", "van", "garbage"]) : Math.random() < 0.035 && C2.pop > 800 ? pick2(["bus", "police", "amb"]) : (() => {
       let r = Math.random() * 74;
-      for (const [n2, w] of KINDS2) if ((r -= w) < 0) return n2;
+      for (const [n3, w] of KINDS2) if ((r -= w) < 0) return n3;
       return "sedan";
     })());
     const p = pool(k), c = { p: path, i: 0, t: 0.5, v: 0, lane: Math.random() * 3 | 0, k, pool: p, s: 0, wait: 0, len: k === "bus" ? 0.62 : k === "truck" || k === "fire" || k === "garbage" ? 0.54 : 0.34, ...extra };
@@ -4382,8 +4445,8 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
   }
   var GREEN = 7;
   var phase = (i) => {
-    const t2 = (U.uTime.value + hash2(i, 3) * GREEN * 2) % (GREEN * 2);
-    return t2 < GREEN - 1.2 ? 0 : t2 < GREEN ? -1 : t2 < GREEN * 2 - 1.2 ? 1 : -1;
+    const t3 = (U.uTime.value + hash2(i, 3) * GREEN * 2) % (GREEN * 2);
+    return t3 < GREEN - 1.2 ? 0 : t3 < GREEN ? -1 : t3 < GREEN * 2 - 1.2 ? 1 : -1;
   };
   var sigMask = new Uint8Array(N * N);
   var grid = /* @__PURE__ */ new Map();
@@ -4428,7 +4491,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
           const ph = phase(nx);
           let full = false;
           if (c.i + 2 < c.p.length && W.road[c.p[c.i + 2]]) {
-            const t2 = c.p[c.i + 2], l3 = grid.get(t2 * 16 + dirOf(nx, t2) * 4 + Math.min(c.lane, lanes[W.road[t2]].length - 1));
+            const t22 = c.p[c.i + 2], l3 = grid.get(t22 * 16 + dirOf(nx, t22) * 4 + Math.min(c.lane, lanes[W.road[t22]].length - 1));
             if (l3) {
               for (const o of l3) if (o.t < 0.42 && o.v < 0.12) full = true;
             }
@@ -4619,7 +4682,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     if (!A.boats.length) for (let k = 0, g = 0; k < 9 && g < 900; g++) {
       const x = rnd2(-70, 70), z = rnd2(-70, 90);
       if (ground(x, z) > -0.9) continue;
-      const t2 = k < 2 ? "ferry" : "boat", b = { x, z, h: rnd2(0, 6), v: t2 === "ferry" ? 0.5 : rnd2(0.35, 0.8), pool: pool(t2), turn: 0, t: t2 };
+      const t3 = k < 2 ? "ferry" : "boat", b = { x, z, h: rnd2(0, 6), v: t3 === "ferry" ? 0.5 : rnd2(0.35, 0.8), pool: pool(t3), turn: 0, t: t3 };
       b.pool.add(b);
       b.pool.data(b.slot, 1, 1, 1, Math.random());
       A.boats.push(b);
@@ -4707,7 +4770,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         o.p.putQ(o.slot, cx + x * c + z * s, b.h + y, cz - x * s + z * c, th2, 0, a, g);
         o.p.state(o.slot, b.pw, 0, 0, 0);
         o.pods?.forEach((q) => {
-          const t2 = a + q.i * 6.2832 / 9, X = Math.cos(t2) * 0.97, Y = Math.sin(t2) * 0.97;
+          const t3 = a + q.i * 6.2832 / 9, X = Math.cos(t3) * 0.97, Y = Math.sin(t3) * 0.97;
           A.pools.pod.put(q.slot, cx + X * c, b.h + y + Y - 0.03, cz - X * s, th2, g);
         });
       }
@@ -4785,7 +4848,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
   function particles(dt) {
     const d = U.uNight.value;
     pm2.m.uniforms.amb.value = lerp(1.05, 0.12, d);
-    let n2 = 0;
+    let n3 = 0;
     for (let i = parts.length - 1; i >= 0; i--) {
       const p = parts[i];
       p.t += dt;
@@ -4802,7 +4865,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     }
     const a = pm2.P.array, k = pm2.K.array;
     for (const p of parts) {
-      const o = n2++ * 4, q = p.t / p.l;
+      const o = n3++ * 4, q = p.t / p.l;
       a[o] = p.x;
       a[o + 1] = p.y;
       a[o + 2] = p.z;
@@ -4812,10 +4875,10 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
       k[o + 2] = p.k ? -1 : 0;
       k[o + 3] = p.a * Math.min(1, q * 8) * (1 - q);
     }
-    pm2.g.instanceCount = n2;
-    pm2.mesh.visible = n2 > 0;
+    pm2.g.instanceCount = n3;
+    pm2.mesh.visible = n3 > 0;
     pm2.P.needsUpdate = pm2.K.needsUpdate = true;
-    n2 = 0;
+    n3 = 0;
     const a2 = fw.P.array, k2 = fw.K.array;
     for (let i = sparks.length - 1; i >= 0; i--) {
       const p = sparks[i];
@@ -4835,7 +4898,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
       p.z += p.vz * dt;
     }
     for (const p of sparks) {
-      const o = n2++ * 4;
+      const o = n3++ * 4;
       a2[o] = p.x;
       a2[o + 1] = p.y;
       a2[o + 2] = p.z;
@@ -4845,17 +4908,17 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
       k2[o + 2] = p.c[2];
       k2[o + 3] = 1 - p.t / 1.7;
     }
-    fw.g.instanceCount = n2;
-    fw.mesh.visible = n2 > 0;
+    fw.g.instanceCount = n3;
+    fw.mesh.visible = n3 > 0;
     fw.P.needsUpdate = fw.K.needsUpdate = true;
   }
   function icons(height2, hide2) {
-    let n2 = 0;
+    let n3 = 0;
     if (!hide2) for (const b of C2.b.values()) {
       const k = b.fire ? "fire" : b.prob;
       if (!k || b.bt < 1) continue;
-      if (n2 >= 260) break;
-      const o = n2++ * 4;
+      if (n3 >= 260) break;
+      const o = n3++ * 4;
       ic.P.array[o] = b.x + b.w / 2 - HALF;
       ic.P.array[o + 1] = b.h + height2(b) + 0.12;
       ic.P.array[o + 2] = b.y + b.d / 2 - HALF;
@@ -4864,15 +4927,15 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
       ic.K.array[o + 1] = b.seed * 9;
       ic.K.array[o + 3] = 0.96;
     }
-    ic.g.instanceCount = n2;
-    ic.mesh.visible = n2 > 0;
+    ic.g.instanceCount = n3;
+    ic.mesh.visible = n3 > 0;
     ic.P.needsUpdate = ic.K.needsUpdate = true;
   }
   function furniture() {
-    const L2 = R.roads.lamps, p = pool("lampS", false), n2 = Math.min(L2.length, 6e3);
+    const L2 = R.roads.lamps, p = pool("lampS", false), n3 = Math.min(L2.length, 6e3);
     p.clear();
     const a = A.lampGlow.instanceMatrix.array;
-    for (let i = 0; i < n2; i++) {
+    for (let i = 0; i < n3; i++) {
       const [x, y, z, r] = L2[i];
       p.add(null);
       p.put(i, x, y, z, r);
@@ -4885,7 +4948,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
       a[o + 14] = gz;
       a[o + 15] = 1;
     }
-    A.lampGlow.count = n2;
+    A.lampGlow.count = n3;
     A.lampGlow.instanceMatrix.needsUpdate = true;
     const s = pool("signal", false), G4 = R.roads.signals;
     s.clear();
@@ -4949,8 +5012,8 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     for (const b of C2.b.values()) if (b.fire) {
       big = b;
       if (Math.random() < dt * 1.2) dispatch(b);
-      const H = height2(b), n2 = dt * 40 * Math.min(1, b.fire * 3 + 0.25);
-      for (let i = 0; i < n2 || Math.random() < n2 - i; i++) {
+      const H = height2(b), n3 = dt * 40 * Math.min(1, b.fire * 3 + 0.25);
+      for (let i = 0; i < n3 || Math.random() < n3 - i; i++) {
         const x = b.x + rnd2(0.15, b.w - 0.15) - HALF, z = b.y + rnd2(0.15, b.d - 0.15) - HALF, y = b.h + rnd2(0.3, 1) * H;
         Math.random() < 0.6 ? emit(x, y, z, { k: 1, vy: 0.55, s: 0.09, g: 0.05, l: 0.8, a: 0.85 }) : emit(x, y + 0.1, z, { vx: 0.14, vy: 0.55, s: 0.12, g: 0.26, l: 3.4, c: 0.16, b: 0.2, a: 0.5 });
       }
@@ -4964,9 +5027,9 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
   var events = [];
   function disaster(kind, x, y) {
     const B = [...C2.b.values()];
-    const t2 = B.length ? pick2(B) : { x: 46, y: 64 };
-    x ??= t2.x + 0.5;
-    y ??= t2.y + 0.5;
+    const t3 = B.length ? pick2(B) : { x: 46, y: 64 };
+    x ??= t3.x + 0.5;
+    y ??= t3.y + 0.5;
     if (kind === "quake") {
       events.push({ kind, t: 0 });
       R.shake = 2;
@@ -5052,8 +5115,8 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
   var rain;
   function weather(kind, dt) {
     if (!rain) {
-      const n2 = 2600, g = new THREE.BufferGeometry(), p = new Float32Array(n2 * 6), e = new Float32Array(n2 * 2);
-      for (let i = 0; i < n2; i++) {
+      const n3 = 2600, g = new THREE.BufferGeometry(), p = new Float32Array(n3 * 6), e = new Float32Array(n3 * 2);
+      for (let i = 0; i < n3; i++) {
         const x = rnd2(-1, 1), y = Math.random(), z = rnd2(-1, 1);
         p.set([x, y, z, x, y, z], i * 6);
         e[i * 2 + 1] = 1;
@@ -5142,23 +5205,23 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     ac2.resume?.();
     master.gain.setTargetAtTime(v ? 0.8 : 0, ac2.currentTime, 0.2);
   }
-  function tone(fq, t2, d, v, type = "sine", dst = master) {
+  function tone(fq, t3, d, v, type = "sine", dst = master) {
     const o = ac2.createOscillator(), g = ac2.createGain();
     o.type = type;
     o.frequency.value = fq;
-    g.gain.setValueAtTime(0, t2);
-    g.gain.linearRampToValueAtTime(v, t2 + 0.012);
-    g.gain.exponentialRampToValueAtTime(4e-4, t2 + d);
+    g.gain.setValueAtTime(0, t3);
+    g.gain.linearRampToValueAtTime(v, t3 + 0.012);
+    g.gain.exponentialRampToValueAtTime(4e-4, t3 + d);
     o.connect(g).connect(dst);
-    o.start(t2);
-    o.stop(t2 + d + 0.05);
+    o.start(t3);
+    o.stop(t3 + d + 0.05);
     return o;
   }
-  function noise(t2, d, v, fq, q = 0.8) {
-    const n2 = ac2.createBuffer(1, ac2.sampleRate * d, ac2.sampleRate), a = n2.getChannelData(0);
+  function noise(t3, d, v, fq, q = 0.8) {
+    const n3 = ac2.createBuffer(1, ac2.sampleRate * d, ac2.sampleRate), a = n3.getChannelData(0);
     for (let i = 0; i < a.length; i++) a[i] = (Math.random() * 2 - 1) * (1 - i / a.length) ** 2;
     const s = ac2.createBufferSource();
-    s.buffer = n2;
+    s.buffer = n3;
     const f2 = ac2.createBiquadFilter();
     f2.type = "bandpass";
     f2.frequency.value = fq;
@@ -5166,35 +5229,35 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     const g = ac2.createGain();
     g.gain.value = v;
     s.connect(f2).connect(g).connect(master);
-    s.start(t2);
+    s.start(t3);
   }
-  var FX = { tap: (t2) => tone(620, t2, 0.07, 0.07, "triangle"), road: (t2) => {
-    noise(t2, 0.12, 0.25, 900);
-    tone(150, t2, 0.12, 0.12);
-  }, zone: (t2) => {
-    tone(520, t2, 0.1, 0.06, "triangle");
-    tone(780, t2 + 0.04, 0.12, 0.05, "triangle");
-  }, build: (t2) => {
-    noise(t2, 0.28, 0.5, 260);
-    tone(90, t2, 0.3, 0.3);
-    tone(660, t2 + 0.09, 0.25, 0.07, "triangle");
-  }, raze: (t2) => {
-    noise(t2, 0.45, 0.6, 420);
-    noise(t2 + 0.08, 0.4, 0.4, 180);
-  }, no: (t2) => {
-    tone(190, t2, 0.14, 0.1, "square");
-    tone(150, t2 + 0.1, 0.16, 0.09, "square");
-  }, coin: (t2) => {
-    tone(990, t2, 0.12, 0.06);
-    tone(1480, t2 + 0.06, 0.2, 0.06);
-  }, level: (t2) => [523, 659, 784, 1047, 1319].forEach((f2, i) => tone(f2, t2 + i * 0.09, 0.7, 0.1, "triangle")), alarm: (t2) => {
-    for (let i = 0; i < 4; i++) tone(i % 2 ? 660 : 880, t2 + i * 0.17, 0.18, 0.07, "sawtooth");
-  }, boom: (t2) => {
-    noise(t2, 1.6, 1.4, 90, 0.4);
-    tone(48, t2, 1.4, 0.6);
-  }, note: (t2) => {
-    tone(740, t2, 0.18, 0.06);
-    tone(1110, t2 + 0.1, 0.3, 0.05);
+  var FX = { tap: (t3) => tone(620, t3, 0.07, 0.07, "triangle"), road: (t3) => {
+    noise(t3, 0.12, 0.25, 900);
+    tone(150, t3, 0.12, 0.12);
+  }, zone: (t3) => {
+    tone(520, t3, 0.1, 0.06, "triangle");
+    tone(780, t3 + 0.04, 0.12, 0.05, "triangle");
+  }, build: (t3) => {
+    noise(t3, 0.28, 0.5, 260);
+    tone(90, t3, 0.3, 0.3);
+    tone(660, t3 + 0.09, 0.25, 0.07, "triangle");
+  }, raze: (t3) => {
+    noise(t3, 0.45, 0.6, 420);
+    noise(t3 + 0.08, 0.4, 0.4, 180);
+  }, no: (t3) => {
+    tone(190, t3, 0.14, 0.1, "square");
+    tone(150, t3 + 0.1, 0.16, 0.09, "square");
+  }, coin: (t3) => {
+    tone(990, t3, 0.12, 0.06);
+    tone(1480, t3 + 0.06, 0.2, 0.06);
+  }, level: (t3) => [523, 659, 784, 1047, 1319].forEach((f2, i) => tone(f2, t3 + i * 0.09, 0.7, 0.1, "triangle")), alarm: (t3) => {
+    for (let i = 0; i < 4; i++) tone(i % 2 ? 660 : 880, t3 + i * 0.17, 0.18, 0.07, "sawtooth");
+  }, boom: (t3) => {
+    noise(t3, 1.6, 1.4, 90, 0.4);
+    tone(48, t3, 1.4, 0.6);
+  }, note: (t3) => {
+    tone(740, t3, 0.18, 0.06);
+    tone(1110, t3 + 0.1, 0.3, 0.05);
   } };
   function play(k) {
     if (snd.on && ac2) FX[k]?.(ac2.currentTime);
@@ -5203,11 +5266,11 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
   var PE = [523.3, 587.3, 659.3, 784, 880, 1046.5];
   function tick(zoom, pop2) {
     if (!snd.on || !ac2) return;
-    const t2 = ac2.currentTime;
-    amb.gain.setTargetAtTime(0.05 + 0.1 * Math.min(1, pop2 / 6e3) * Math.max(0.2, 1 - zoom / 90), t2, 0.6);
+    const t3 = ac2.currentTime;
+    amb.gain.setTargetAtTime(0.05 + 0.1 * Math.min(1, pop2 / 6e3) * Math.max(0.2, 1 - zoom / 90), t3, 0.6);
     if (!snd.music) return;
-    if (next < t2) next = t2 + 0.1;
-    while (next < t2 + 0.5) {
+    if (next < t3) next = t3 + 0.1;
+    while (next < t3 + 0.5) {
       const b = step % 16, c = CH[(step / 16 | 0) % 4];
       if (b === 0) c.forEach((f2, i) => {
         tone(f2 / 2, next + i * 0.05, 5.6, 0.15, "sine", mus);
@@ -5236,27 +5299,27 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
       f2.connect(g).connect(master);
       eng = { g, f: f2, o };
     }
-    const t2 = ac2.currentTime;
+    const t3 = ac2.currentTime;
     if (rev < 0) {
-      eng.g.gain.setTargetAtTime(0, t2, 0.12);
+      eng.g.gain.setTargetAtTime(0, t3, 0.12);
       return;
     }
     const hz = 34 + rev * 92;
-    for (const [q, m] of eng.o) q.frequency.setTargetAtTime(hz * m, t2, 0.06);
-    eng.f.frequency.setTargetAtTime(190 + rev * 620 + load * 520, t2, 0.08);
-    eng.g.gain.setTargetAtTime(0.055 + load * 0.05, t2, 0.08);
+    for (const [q, m] of eng.o) q.frequency.setTargetAtTime(hz * m, t3, 0.06);
+    eng.f.frequency.setTargetAtTime(190 + rev * 620 + load * 520, t3, 0.08);
+    eng.g.gain.setTargetAtTime(0.055 + load * 0.05, t3, 0.08);
   }
-  Object.assign(FX, { step: (t2) => noise(t2, 0.07, 0.22, 340), door: (t2) => {
-    noise(t2, 0.12, 0.6, 210);
-    tone(95, t2, 0.1, 0.2);
-  }, horn: (t2) => {
-    tone(392, t2, 0.34, 0.07, "sawtooth");
-    tone(494, t2, 0.34, 0.06, "sawtooth");
-  }, crash: (t2) => {
-    noise(t2, 0.4, 1.1, 240, 0.5);
-    noise(t2 + 0.02, 0.3, 0.5, 1900);
-    tone(60, t2, 0.25, 0.4);
-  }, skid: (t2) => noise(t2, 0.3, 0.16, 1500, 3) });
+  Object.assign(FX, { step: (t3) => noise(t3, 0.07, 0.22, 340), door: (t3) => {
+    noise(t3, 0.12, 0.6, 210);
+    tone(95, t3, 0.1, 0.2);
+  }, horn: (t3) => {
+    tone(392, t3, 0.34, 0.07, "sawtooth");
+    tone(494, t3, 0.34, 0.06, "sawtooth");
+  }, crash: (t3) => {
+    noise(t3, 0.4, 1.1, 240, 0.5);
+    noise(t3 + 0.02, 0.3, 0.5, 1900);
+    tone(60, t3, 0.25, 0.4);
+  }, skid: (t3) => noise(t3, 0.3, 0.16, 1500, 3) });
 
   // src/street.js
   var $ = (s) => document.querySelector(s);
@@ -5290,8 +5353,8 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         const a = q[i], c = q[(i + 1) % q.length], ia = (a[1] - y) * s >= 0, ic3 = (c[1] - y) * s >= 0;
         if (ia) o.push(a);
         if (ia !== ic3) {
-          const t2 = (y - a[1]) / (c[1] - a[1]);
-          o.push([a[0] + (c[0] - a[0]) * t2, y, a[2] + (c[2] - a[2]) * t2]);
+          const t3 = (y - a[1]) / (c[1] - a[1]);
+          o.push([a[0] + (c[0] - a[0]) * t3, y, a[2] + (c[2] - a[2]) * t3]);
         }
       }
       return o;
@@ -5302,9 +5365,9 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
       let q = clip([[p[i], p[i + 1], p[i + 2]], [p[i + 3], p[i + 4], p[i + 5]], [p[i + 6], p[i + 7], p[i + 8]]], lo, 1);
       if (q.length > 2) q = clip(q, hi2, -1);
       for (let k = 1; k < q.length - 1; k++) {
-        const a = q[0], e = q[k], c = q[k + 1], m = Math.max(Math.hypot(e[0] - a[0], e[2] - a[2]), Math.hypot(c[0] - a[0], c[2] - a[2]), Math.hypot(c[0] - e[0], c[2] - e[2])), n2 = Math.ceil(m / (CELL2 * 0.6)) || 1;
-        for (let u = 0; u <= n2; u++) for (let v = 0; v <= n2 - u; v++) {
-          const s = u / n2, t2 = v / n2, x = a[0] + (e[0] - a[0]) * s + (c[0] - a[0]) * t2, z = a[2] + (e[2] - a[2]) * s + (c[2] - a[2]) * t2, ix = Math.floor((x + w / 2) / CELL2), iz = Math.floor((z + d / 2) / CELL2);
+        const a = q[0], e = q[k], c = q[k + 1], m = Math.max(Math.hypot(e[0] - a[0], e[2] - a[2]), Math.hypot(c[0] - a[0], c[2] - a[2]), Math.hypot(c[0] - e[0], c[2] - e[2])), n3 = Math.ceil(m / (CELL2 * 0.6)) || 1;
+        for (let u = 0; u <= n3; u++) for (let v = 0; v <= n3 - u; v++) {
+          const s = u / n3, t3 = v / n3, x = a[0] + (e[0] - a[0]) * s + (c[0] - a[0]) * t3, z = a[2] + (e[2] - a[2]) * s + (c[2] - a[2]) * t3, ix = Math.floor((x + w / 2) / CELL2), iz = Math.floor((z + d / 2) / CELL2);
           if (ix >= 0 && iz >= 0 && ix < gw && iz < gd) b[iz * gw + ix] = 1;
         }
       }
@@ -5331,8 +5394,8 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
       return ix >= 0 && iz >= 0 && ix < g.gw && iz < g.gd ? g.b[iz * g.gw + ix] : 0;
     }
     if (ground(x, z) < -0.015) return 2;
-    const t2 = W.tree[i];
-    for (let k = 0; k < t2; k++) if (Math.hypot(u - tx3 - hash2(tx3, ty, 31 + k * 7) * 0.8 - 0.1, v - ty - hash2(tx3, ty, 57 + k * 7) * 0.8 - 0.1) < 0.035) return 1;
+    const t3 = W.tree[i];
+    for (let k = 0; k < t3; k++) if (Math.hypot(u - tx3 - hash2(tx3, ty, 31 + k * 7) * 0.8 - 0.1, v - ty - hash2(tx3, ty, 57 + k * 7) * 0.8 - 0.1) < 0.035) return 1;
     return 0;
   }
   function surf(x, z) {
@@ -5351,9 +5414,9 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     }
     return ground(x, z);
   }
-  var ring = (x, z, r, n2 = 8) => {
-    for (let i = 0; i < n2; i++) {
-      const a = i / n2 * TAU;
+  var ring = (x, z, r, n3 = 8) => {
+    for (let i = 0; i < n3; i++) {
+      const a = i / n3 * TAU;
       if (solid(x + Math.cos(a) * r, z + Math.sin(a) * r)) return true;
     }
     return false;
@@ -5421,12 +5484,12 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     o.lat += o.v * yaw * dt * (hb ? 0.95 : 0.2);
     o.lat *= Math.exp(-grip * dt);
     const s = Math.sin(h), c = Math.cos(h), vx = s * o.v + c * o.lat, vz = c * o.v - s * o.lat;
-    const n2 = Math.max(1, Math.ceil(Math.hypot(vx, vz) * dt / 0.02));
+    const n3 = Math.max(1, Math.ceil(Math.hypot(vx, vz) * dt / 0.02));
     let hit = 0;
     const x0 = o.x, z0 = o.z;
     const stuck = boxHit(o, o.x, o.z, o.h);
-    for (let i = 0; i < n2; i++) {
-      const x = o.x + vx * dt / n2, z = o.z + vz * dt / n2, q = stuck ? solid(x, z) === 3 ? 3 : 0 : boxHit(o, x, z, h);
+    for (let i = 0; i < n3; i++) {
+      const x = o.x + vx * dt / n3, z = o.z + vz * dt / n3, q = stuck ? solid(x, z) === 3 ? 3 : 0 : boxHit(o, x, z, h);
       if (!q) {
         o.x = x;
         o.z = z;
@@ -5523,9 +5586,9 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     o.thr = thr;
   }
   function bump(f2) {
-    const t2 = performance.now();
-    if (t2 - (P2.bt || 0) < 350) return;
-    P2.bt = t2;
+    const t3 = performance.now();
+    if (t3 - (P2.bt || 0) < 350) return;
+    P2.bt = t3;
     R.shake = Math.min(1.2, 0.25 + f2 * 0.5);
     play("crash");
     const o = P2.car;
@@ -5543,9 +5606,9 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     const k = 1 - Math.exp(-dt * 11);
     o.vx = lerp(o.vx, (s * f2 - c * r) * sp, k);
     o.vz = lerp(o.vz, (c * f2 + s * r) * sp, k);
-    const n2 = Math.max(1, Math.ceil(Math.hypot(o.vx, o.vz) * dt / 0.012)), stuck = ring(o.x, o.z, 0.021);
-    for (let i = 0; i < n2; i++) {
-      const x = o.x + o.vx * dt / n2, z = o.z + o.vz * dt / n2, ok = (a, b) => (stuck ? solid(a, b) !== 3 : !ring(a, b, 0.021)) && !carAt(a, b);
+    const n3 = Math.max(1, Math.ceil(Math.hypot(o.vx, o.vz) * dt / 0.012)), stuck = ring(o.x, o.z, 0.021);
+    for (let i = 0; i < n3; i++) {
+      const x = o.x + o.vx * dt / n3, z = o.z + o.vz * dt / n3, ok = (a, b) => (stuck ? solid(a, b) !== 3 : !ring(a, b, 0.021)) && !carAt(a, b);
       if (ok(x, z)) {
         o.x = x;
         o.z = z;
@@ -5580,15 +5643,15 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     engine(-1);
   }
   function carAt(x, z) {
-    const t2 = (q, L2, w) => {
+    const t3 = (q, L2, w) => {
       const dx = x - q.x, dz = z - q.z;
       if (dx * dx + dz * dz > 0.12) return false;
       const s = Math.sin(q.h), c = Math.cos(q.h);
       return Math.abs(dx * s + dz * c) < L2 / 2 + 0.018 && Math.abs(dx * c - dz * s) < w + 0.018;
     };
     const cur = P2.foot;
-    for (const q of cars2) if (t2(q, q.L, q.wd) && !(cur && t2({ ...q }, q.L, q.wd) && Math.hypot(cur.x - q.x, cur.z - q.z) < Math.hypot(x - q.x, z - q.z))) return true;
-    for (const q of A.cars) if (q.x !== void 0 && t2(q, q.len, 0.06) && Math.hypot(cur.x - q.x, cur.z - q.z) > Math.hypot(x - q.x, z - q.z)) return true;
+    for (const q of cars2) if (t3(q, q.L, q.wd) && !(cur && t3({ ...q }, q.L, q.wd) && Math.hypot(cur.x - q.x, cur.z - q.z) < Math.hypot(x - q.x, z - q.z))) return true;
+    for (const q of A.cars) if (q.x !== void 0 && t3(q, q.len, 0.06) && Math.hypot(cur.x - q.x, cur.z - q.z) > Math.hypot(x - q.x, z - q.z)) return true;
     return false;
   }
   function nearestCar() {
@@ -5646,9 +5709,9 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
       }
       let o = q;
       if (!q.K) {
-        const D = q.pool.D.array, i = q.slot * 4, t2 = [D[i], D[i + 1], D[i + 2]], { x, z, h, k } = q;
+        const D = q.pool.D.array, i = q.slot * 4, t3 = [D[i], D[i + 1], D[i + 2]], { x, z, h, k } = q;
         dropCar(q);
-        o = makeCar(k, x, z, h, t2);
+        o = makeCar(k, x, z, h, t3);
         const far2 = cars2.filter((a) => a !== o).sort((a, b) => Math.hypot(b.x - x, b.z - z) - Math.hypot(a.x - x, a.z - z));
         while (far2.length > 4) dropMine(far2.shift());
       }
@@ -5752,17 +5815,17 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
   var swIn;
   function boom(x, y, z, yaw, pitch, L2) {
     const cp = Math.cos(pitch), dx = -Math.sin(yaw) * cp, dz = -Math.cos(yaw) * cp, dy = -Math.sin(pitch);
-    let t2 = 0;
-    while (t2 < L2) {
-      t2 += 0.03;
-      const X1 = x + dx * t2, Z1 = z + dz * t2, Y1 = y + dy * t2, tx3 = Math.floor(X1 + HALF), ty = Math.floor(Z1 + HALF), b = at(tx3, ty);
+    let t3 = 0;
+    while (t3 < L2) {
+      t3 += 0.03;
+      const X1 = x + dx * t3, Z1 = z + dz * t3, Y1 = y + dy * t3, tx3 = Math.floor(X1 + HALF), ty = Math.floor(Z1 + HALF), b = at(tx3, ty);
       if (Y1 < ground(X1, Z1) + 0.03 || b && Y1 < b.h + model(modelId(b)).h && solid(X1, Z1)) {
-        t2 -= 0.05;
+        t3 -= 0.05;
         break;
       }
     }
-    t2 = Math.max(0.06, Math.min(t2, L2));
-    return [x + dx * t2, Math.max(y + dy * t2, surf(x + dx * t2, z + dz * t2) + 0.025), z + dz * t2];
+    t3 = Math.max(0.06, Math.min(t3, L2));
+    return [x + dx * t3, Math.max(y + dy * t3, surf(x + dx * t3, z + dz * t3) + 0.025), z + dz * t3];
   }
   var NM = ["Harbour", "Linden", "Foundry", "Orchard", "Kestrel", "Station", "Mill", "Juniper", "Beacon", "Quarry", "Willow", "Market", "Lantern", "Chapel", "Heron", "Copper", "Meadow", "Ferry", "Garnet", "Aspen", "Bridge", "Saddler", "Tanner", "Cedar", "Observatory", "Pilot", "Rowan", "Sailmaker", "Thistle", "Weaver", "Amber", "Dovecote"];
   function streetName(x, y) {
@@ -5844,12 +5907,12 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     g.fill();
     g.restore();
   }
-  var tx = (s, t2) => {
+  var tx = (s, t3) => {
     const e = $(s);
-    if (e.textContent !== t2) e.textContent = t2;
+    if (e.textContent !== t3) e.textContent = t3;
   };
-  function say(t2) {
-    tx("#st-say", t2);
+  function say(t3) {
+    tx("#st-say", t3);
     $("#st-say").hidden = false;
     hint = 3;
   }
@@ -5869,8 +5932,8 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
       drawMap();
       const p = P2.car || P2.foot, v = P2.car ? Math.abs(P2.car.v) * KMH : P2.foot.v * KMH;
       tx("#st-v", String(Math.round(v)));
-      const n2 = streetName(Math.floor(p.x + HALF), Math.floor(p.z + HALF));
-      if (n2) tx("#st-name", n2);
+      const n3 = streetName(Math.floor(p.x + HALF), Math.floor(p.z + HALF));
+      if (n3) tx("#st-name", n3);
       const h = R.hour;
       tx("#st-time", String(Math.floor(h)).padStart(2, "0") + ":" + String(Math.floor(h % 1 * 6) * 10).padStart(2, "0"));
       if (P2.foot) {
@@ -5924,13 +5987,13 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     let dir = ew ? 1 : 0;
     {
       const far2 = (d) => {
-        let n2 = 0, x2 = bx, y = by;
-        while (n2 < 40 && inMap(x2 + DX[d], y + DY[d]) && W.road[idx(x2 + DX[d], y + DY[d])]) {
+        let n3 = 0, x2 = bx, y = by;
+        while (n3 < 40 && inMap(x2 + DX[d], y + DY[d]) && W.road[idx(x2 + DX[d], y + DY[d])]) {
           x2 += DX[d];
           y += DY[d];
-          n2++;
+          n3++;
         }
-        return n2;
+        return n3;
       };
       if (far2(dir + 2) > far2(dir)) dir += 2;
     }
@@ -6092,7 +6155,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
       P2.hb = true;
       if (P2.foot) key.add(" ");
     });
-    for (const n2 of ["pointerup", "pointercancel", "pointerleave"]) ab.addEventListener(n2, () => {
+    for (const n3 of ["pointerup", "pointercancel", "pointerleave"]) ab.addEventListener(n3, () => {
       P2.hb = false;
       key.delete(" ");
     });
@@ -6107,10 +6170,10 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
       var HALF2 = N2 / 2;
       var AREA2 = 32;
       var clamp2 = (v, a, b) => v < a ? a : v > b ? b : v;
-      var lerp2 = (a, b, t2) => a + (b - a) * t2;
+      var lerp2 = (a, b, t3) => a + (b - a) * t3;
       var sstep2 = (a, b, v) => {
-        const t2 = clamp2((v - a) / (b - a), 0, 1);
-        return t2 * t2 * (3 - 2 * t2);
+        const t3 = clamp2((v - a) / (b - a), 0, 1);
+        return t3 * t3 * (3 - 2 * t3);
       };
       var DX2 = [0, 1, 0, -1];
       var DY2 = [1, 0, -1, 0];
@@ -6121,9 +6184,9 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         const f22 = () => {
           a |= 0;
           a = a + 1831565813 | 0;
-          let t2 = Math.imul(a ^ a >>> 15, 1 | a);
-          t2 = t2 + Math.imul(t2 ^ t2 >>> 7, 61 | t2) ^ t2;
-          return ((t2 ^ t2 >>> 14) >>> 0) / 4294967296;
+          let t3 = Math.imul(a ^ a >>> 15, 1 | a);
+          t3 = t3 + Math.imul(t3 ^ t3 >>> 7, 61 | t3) ^ t3;
+          return ((t3 ^ t3 >>> 14) >>> 0) / 4294967296;
         };
         f22.r = (a2, b) => a2 + (b - a2) * f22();
         f22.i = (a2, b) => Math.floor(a2 + (b - a2 + 1) * f22());
@@ -6141,15 +6204,15 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         return lerp2(lerp2(hash22(xi, yi, s), hash22(xi + 1, yi, s), u), lerp2(hash22(xi, yi + 1, s), hash22(xi + 1, yi + 1, s), u), v);
       }
       function fbm2(x, y, s = 0, o = 4) {
-        let a = 0.5, r = 0, t2 = 0;
+        let a = 0.5, r = 0, t3 = 0;
         for (let i = 0; i < o; i++) {
           r += a * vnoise(x, y, s + i * 17);
-          t2 += a;
+          t3 += a;
           a *= 0.5;
           x = x * 2.03 + 11.3;
           y = y * 2.03 + 7.7;
         }
-        return r / t2 * 2 - 1;
+        return r / t3 * 2 - 1;
       }
       var MAPS2 = {
         delta: { name: "River delta", text: "A wide river runs south to the sea. Flat, easy land on the west bank.", seed: 7 },
@@ -6342,19 +6405,19 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
       }
       var warned2 = {};
       var dirty2 = { net: true, cov: true, lots: true };
-      function pay2(n2, why = "Building") {
-        if (!C22.sandbox) C22.money -= n2;
-        C22.month[why] = (C22.month[why] || 0) - n2;
-        tell2("pay", n2, why);
+      function pay2(n3, why = "Building") {
+        if (!C22.sandbox) C22.money -= n3;
+        C22.month[why] = (C22.month[why] || 0) - n3;
+        tell2("pay", n3, why);
       }
-      function grant2(n2) {
-        if (C22.sandbox || !n2) return;
-        C22.money += n2;
-        tell2("grant", n2);
+      function grant2(n3) {
+        if (C22.sandbox || !n3) return;
+        C22.money += n3;
+        tell2("grant", n3);
       }
-      var earn2 = (n2, why) => {
-        if (!C22.sandbox || n2 > 0) C22.money += n2;
-        C22.month[why] = (C22.month[why] || 0) + n2;
+      var earn2 = (n3, why) => {
+        if (!C22.sandbox || n3 > 0) C22.money += n3;
+        C22.month[why] = (C22.month[why] || 0) + n3;
       };
       var CAPR2 = { R1: 5, R2: 30, C1: 6, C2: 24, IN: 11, OF: 28 };
       function capOf2(b) {
@@ -6377,17 +6440,17 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
       function frontage2(x, y, w, d) {
         let best = -1, bs = 0;
         for (let k = 0; k < 4; k++) {
-          let n2 = 0;
+          let n3 = 0;
           const L2 = k % 2 ? d : w;
           for (let i = 0; i < L2; i++) {
             const a = k === 0 ? [x + i, y + d] : k === 1 ? [x + w, y + i] : k === 2 ? [x + i, y - 1] : [x - 1, y + i];
             if (inMap2(...a)) {
               const r = W2.road[idx2(...a)];
-              if (r && r < 3) n2 += 1 + r * 0.1;
+              if (r && r < 3) n3 += 1 + r * 0.1;
             }
           }
-          if (n2 / L2 > bs) {
-            bs = n2 / L2;
+          if (n3 / L2 > bs) {
+            bs = n3 / L2;
             best = k;
           }
         }
@@ -6436,20 +6499,20 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         if (b.s) dirty2.cov = true;
         call2("removed", b, burn);
       }
-      function roadOk2(x, y, t2) {
+      function roadOk2(x, y, t3) {
         const i = idx2(x, y);
         if (!owned2(x, y)) return "You do not own this land yet";
         if (W2.bid[i]) return "A building is in the way";
         if (W2.hwy[i]) return "The regional highway stays";
-        if (W2.road[i] === t2) return "same";
+        if (W2.road[i] === t3) return "same";
         const a = corner2(x, y), b = corner2(x + 1, y), c = corner2(x, y + 1), d = corner2(x + 1, y + 1);
         if (!W2.water[i] && Math.max(a, b, c, d) - Math.min(a, b, c, d) > 1.1) return "Too steep for a road";
         return "";
       }
-      function setRoad2(x, y, t2) {
+      function setRoad2(x, y, t3) {
         const i = idx2(x, y);
-        W2.road[i] = t2;
-        if (t2) {
+        W2.road[i] = t3;
+        if (t3) {
           W2.zone[i] = 0;
           W2.tree[i] = 0;
         }
@@ -6459,12 +6522,12 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         W2.ver.tree++;
       }
       function roadTile2(b) {
-        const t2 = [];
-        for (let i = 0; i < b.w; i++) t2.push([b.x + i, b.y + b.d], [b.x + i, b.y - 1]);
-        for (let i = 0; i < b.d; i++) t2.push([b.x + b.w, b.y + i], [b.x - 1, b.y + i]);
+        const t3 = [];
+        for (let i = 0; i < b.w; i++) t3.push([b.x + i, b.y + b.d], [b.x + i, b.y - 1]);
+        for (let i = 0; i < b.d; i++) t3.push([b.x + b.w, b.y + i], [b.x - 1, b.y + i]);
         let any = -1;
         const fr2 = [[b.x + (b.w >> 1), b.y + b.d], [b.x + b.w, b.y + (b.d >> 1)], [b.x + (b.w >> 1), b.y - 1], [b.x - 1, b.y + (b.d >> 1)]][b.rot || 0];
-        for (const [x, y] of [fr2, ...t2]) if (inMap2(x, y)) {
+        for (const [x, y] of [fr2, ...t3]) if (inMap2(x, y)) {
           const i = idx2(x, y), r = W2.road[i];
           if (r && r < 3) return i;
         }
@@ -6537,13 +6600,13 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         hk2[i] = k;
       }
       function pop2() {
-        const t2 = heap2[0], v = heap2.pop(), n2 = heap2.length, k = hk2[n2];
-        if (n2) {
+        const t3 = heap2[0], v = heap2.pop(), n3 = heap2.length, k = hk2[n3];
+        if (n3) {
           let i = 0;
           for (; ; ) {
             let c = i * 2 + 1;
-            if (c >= n2) break;
-            if (c + 1 < n2 && hk2[c + 1] < hk2[c]) c++;
+            if (c >= n3) break;
+            if (c + 1 < n3 && hk2[c + 1] < hk2[c]) c++;
             if (hk2[c] >= k) break;
             heap2[i] = heap2[c];
             hk2[i] = hk2[c];
@@ -6552,7 +6615,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
           heap2[i] = v;
           hk2[i] = k;
         }
-        return t2;
+        return t3;
       }
       function monthly2() {
         const o = { R: 0, C: 0, I: 0, O: 0, power: 0, water: 0, waste: 0, safety: 0, health: 0, school: 0, parks: 0, transit: 0, marks: 0, roads: 0, policy: 0, staff: 0, loans: 0, visitors: 0 };
@@ -6605,19 +6668,19 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         R2 = rng2(C22.seed + 5);
         nAcc = 0;
       };
-      var fresh = /* @__PURE__ */ new Set();
-      var touch3 = (...k) => k.forEach((q) => fresh.add(q));
+      var fresh2 = /* @__PURE__ */ new Set();
+      var touch3 = (...k) => k.forEach((q) => fresh2.add(q));
       function grow(z, x, y, w, d, rot, lv = 1) {
         const k = ZONES2[z].k, odd = rot % 2;
         return put22({ z, x, y, w, d, fw: odd ? d : w, fd: odd ? w : d, rot, lv, v: R2.i(0, k === "R1" ? 5 : 2), pop: 0, job: 0, bt: 0, pw: 1, wa: 1 });
       }
       function network() {
         comp2.fill(0);
-        let n2 = 0;
+        let n3 = 0;
         const st = [];
         for (let i = 0; i < N2 * N2; i++) {
           if (!W2.road[i] || comp2[i]) continue;
-          comp2[i] = ++n2;
+          comp2[i] = ++n3;
           st.push(i);
           while (st.length) {
             const c = st.pop(), x = c % N2, y = c / N2 | 0;
@@ -6626,7 +6689,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
               if (inMap2(a, b)) {
                 const j = idx2(a, b);
                 if (W2.road[j] && !comp2[j]) {
-                  comp2[j] = n2;
+                  comp2[j] = n3;
                   st.push(j);
                 }
               }
@@ -6723,9 +6786,9 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
             if (c.pol) radial(pol, cx, cy, c.pol[0], c.pol[1]);
             if (c.noise) radial(noi, cx, cy, c.noise[0], c.noise[1]);
           } else if (b.z === 5) {
-            const t2 = tier2(b.lv);
-            radial(pol, cx, cy, 3 + b.w, [0.42, 0.24, 0.05][t2] * clean * Math.sqrt(b.w * b.d) / 2);
-            radial(noi, cx, cy, 4, [0.35, 0.25, 0.12][t2]);
+            const t3 = tier2(b.lv);
+            radial(pol, cx, cy, 3 + b.w, [0.42, 0.24, 0.05][t3] * clean * Math.sqrt(b.w * b.d) / 2);
+            radial(noi, cx, cy, 4, [0.35, 0.25, 0.12][t3]);
           } else if (b.z === 4) radial(noi, cx, cy, 3.5, 0.16 + (C22.pol.shops ? 0.08 : 0));
           else if (b.z === 3) radial(noi, cx, cy, 2.5, 0.07);
         }
@@ -6775,7 +6838,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
       }
       function utilities() {
         const net = {};
-        const U2 = { pw: [0, 0], wa: [0, 0], se: [0, 0], tr: [0, 0] }, G42 = (n2) => net[n2] ||= { p: 0, w: 0, s: 0 };
+        const U2 = { pw: [0, 0], wa: [0, 0], se: [0, 0], tr: [0, 0] }, G42 = (n3) => net[n3] ||= { p: 0, w: 0, s: 0 };
         for (const b of C22.b.values()) if (b.s && live2(b) && b.net) {
           const c = S2[b.s], g = G42(b.net), fund = 1;
           if (c.power) {
@@ -6891,8 +6954,8 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
             }
             if (!okLot(X, Y, WW, D, z)) continue;
             let fr2 = 0;
-            for (let t2 = 0; t2 < w; t2++) {
-              const a = k === 0 ? [X + t2, Y + D] : k === 2 ? [X + t2, Y - 1] : k === 1 ? [X + WW, Y + t2] : [X - 1, Y + t2];
+            for (let t3 = 0; t3 < w; t3++) {
+              const a = k === 0 ? [X + t3, Y + D] : k === 2 ? [X + t3, Y - 1] : k === 1 ? [X + WW, Y + t3] : [X - 1, Y + t3];
               if (inMap2(...a) && W2.road[idx2(...a)] && W2.road[idx2(...a)] < 3) fr2++;
             }
             if (fr2 < w) continue;
@@ -6922,8 +6985,8 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         traffic();
       }
       function traffic() {
-        const n2 = C22.fast ? 4 : 14;
-        for (let q = 0; q < n2; q++) {
+        const n3 = C22.fast ? 4 : 14;
+        for (let q = 0; q < n3; q++) {
           let a, b, kind = "car", p = R2();
           if (p < 0.5) {
             a = wpick(homes, "pop");
@@ -6948,22 +7011,22 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
           if (a.x !== void 0 && kind === "car" && R2() < avg2(a, "transit") * (C22.pol.transit ? 0.6 : 0.45)) continue;
           const r = route2(a.rt ?? -1, b.rt ?? -1);
           if (!r) continue;
-          for (const t2 of r) acc2[t2] += 1;
+          for (const t3 of r) acc2[t3] += 1;
           call2("path", r, kind, a, b);
         }
         if (nAcc >= 168) {
           const trips = C22.pop * 0.42 + C22.jobs * 0.25 + C22.tour * 0.4, k = trips / nAcc * 1.3;
-          let tot = 0, bad = 0;
+          let tot = 0, bad2 = 0;
           for (let i = 0; i < N2 * N2; i++) if (W2.road[i]) {
             f2.load[i] = lerp2(f2.load[i], acc2[i] * k, 0.4);
             const c = f2.load[i] / ROADS2[W2.road[i]].cap;
             if (f2.load[i] > 5) {
               tot += f2.load[i];
-              bad += f2.load[i] * clamp2(c - 0.65, 0, 1);
+              bad2 += f2.load[i] * clamp2(c - 0.65, 0, 1);
             }
             acc2[i] = 0;
           }
-          C22.flow = Math.round(100 * (1 - (tot ? bad / tot : 0)));
+          C22.flow = Math.round(100 * (1 - (tot ? bad2 / tot : 0)));
           nAcc = 0;
         }
       }
@@ -6976,7 +7039,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         if (d % 2 === 0) utilities();
         if (d % 5 === 1) environment();
         if (d % 5 === 3) value();
-        let pop22 = 0, hap = 0, jobs = { C: 0, I: 0, O: 0 }, cap = 0, hc = { health: 0, edu1: 0, edu2: 0, edu3: 0 };
+        let pop22 = 0, hap = 0, jobs = { C: 0, I: 0, O: 0 }, cap2 = 0, hc = { health: 0, edu1: 0, edu2: 0, edu3: 0 };
         homes = [];
         works = [];
         shops = [];
@@ -7010,53 +7073,53 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
             continue;
           }
           if ((d + b.id) % 4 === 0) {
-            const gr = clamp2((C22.pop - 90) / 260, 0, 1), t2 = {};
+            const gr = clamp2((C22.pop - 90) / 260, 0, 1), t3 = {};
             const util = (b.pw ? 0 : -34) + (b.wa ? 0 : -34) + (b.net ? 0 : -30), sew = C22.sew > 1.02 ? -Math.min(16, (C22.sew - 1) * 26) * gr : 0;
             b.trash = clamp2(b.trash + (trashOver * gr > 0.02 ? trashOver * gr * 4 : -8), 0, 40);
             const cs = (k) => avg2(b, k) * (C22.capf[k] ?? 1);
             let h;
             if (b.z <= 2 || b.s) {
               const big = C22.pop > 350 ? 1 : C22.pop / 350;
-              t2.Parks = avg2(b, "park") * 16;
-              t2.Health = cs("health") * 15 - 5 * big;
-              t2.Schools = cs("edu1") * 9 + cs("edu2") * 5 + cs("edu3") * 4 - 4 * big;
-              t2.Police = -avg2(b, "crime") * 34;
-              t2["Fire cover"] = avg2(b, "fire") * 6 - 3 * big;
-              t2.Transit = avg2(b, "transit") * 6;
-              t2.Pollution = -avg2(b, "pol") * 52;
-              t2.Noise = -avg2(b, "noise") * 20;
-              t2.Garbage = -b.trash * 0.5;
-              t2.Sewage = sew;
-              t2.Utilities = util;
-              t2.Taxes = (9 - C22.tax.R) * 2.4;
-              t2.Jobs = -unemp * 34 + (unemp < 0.06 ? 4 : 0);
-              t2.Traffic = (C22.flow - 86) * 0.22;
+              t3.Parks = avg2(b, "park") * 16;
+              t3.Health = cs("health") * 15 - 5 * big;
+              t3.Schools = cs("edu1") * 9 + cs("edu2") * 5 + cs("edu3") * 4 - 4 * big;
+              t3.Police = -avg2(b, "crime") * 34;
+              t3["Fire cover"] = avg2(b, "fire") * 6 - 3 * big;
+              t3.Transit = avg2(b, "transit") * 6;
+              t3.Pollution = -avg2(b, "pol") * 52;
+              t3.Noise = -avg2(b, "noise") * 20;
+              t3.Garbage = -b.trash * 0.5;
+              t3.Sewage = sew;
+              t3.Utilities = util;
+              t3.Taxes = (9 - C22.tax.R) * 2.4;
+              t3.Jobs = -unemp * 34 + (unemp < 0.06 ? 4 : 0);
+              t3.Traffic = (C22.flow - 86) * 0.22;
               h = 52;
-              for (const k in t2) h += t2[k];
+              for (const k in t3) h += t3[k];
             } else {
               const tx3 = { C: C22.tax.C, I: C22.tax.I, O: C22.tax.O }[b.z <= 4 ? "C" : b.z === 5 ? "I" : "O"];
-              t2.Taxes = (9 - tx3) * 2.6;
-              t2.Utilities = util;
-              t2.Workers = (emp - 0.75) * 50;
-              t2.Traffic = (C22.flow - 84) * 0.3;
-              t2.Garbage = -b.trash * 0.4;
-              t2.Crime = -avg2(b, "crime") * 26;
-              t2["Fire cover"] = avg2(b, "fire") * 7 - 2;
+              t3.Taxes = (9 - tx3) * 2.6;
+              t3.Utilities = util;
+              t3.Workers = (emp - 0.75) * 50;
+              t3.Traffic = (C22.flow - 84) * 0.3;
+              t3.Garbage = -b.trash * 0.4;
+              t3.Crime = -avg2(b, "crime") * 26;
+              t3["Fire cover"] = avg2(b, "fire") * 7 - 2;
               if (b.z <= 4) {
-                t2.Location = avg2(b, "value") * 22 - 5;
-                t2.Visitors = Math.min(10, C22.tour / 90);
-                t2.Noise = 0;
-              } else if (b.z === 5) t2.Skills = C22.edu * 14;
+                t3.Location = avg2(b, "value") * 22 - 5;
+                t3.Visitors = Math.min(10, C22.tour / 90);
+                t3.Noise = 0;
+              } else if (b.z === 5) t3.Skills = C22.edu * 14;
               else {
-                t2.Skills = C22.edu * 26 - 8;
-                t2.Location = avg2(b, "value") * 18 - 5;
+                t3.Skills = C22.edu * 26 - 8;
+                t3.Location = avg2(b, "value") * 18 - 5;
               }
-              t2.Sewage = sew;
+              t3.Sewage = sew;
               h = 56;
-              for (const k in t2) h += t2[k];
+              for (const k in t3) h += t3[k];
             }
             b.hap = lerp2(b.hap, clamp2(h + (C22.hBonus || 0), 0, 100), 0.5);
-            b.t = t2;
+            b.t = t3;
             b.val = avg2(b, "value");
             if (util < 0 || b.hap < 16) b.bad += 1;
             else b.bad = Math.max(0, b.bad - 2);
@@ -7095,7 +7158,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
             hap += b.hap * b.pop;
             eduSum += b.pop * (avg2(b, "edu1") * C22.capf.edu1 * 0.4 + avg2(b, "edu2") * C22.capf.edu2 * 0.35 + avg2(b, "edu3") * C22.capf.edu3 * 0.25);
             if (b.rt >= 0) homes.push(b);
-            cap += cp;
+            cap2 += cp;
           } else {
             b.job += clamp2(cp * clamp2(0.3 + b.hap / 75, 0, 1) - b.job, -cp * 0.05, cp * 0.1);
             jobs[b.z <= 4 ? "C" : b.z === 5 ? "I" : "O"] += b.job;
@@ -7116,17 +7179,17 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         C22.happy = pop22 ? hap / pop22 : 60;
         C22.edu = lerp2(C22.edu, pop22 ? eduSum / pop22 : 0, 0.05);
         C22.worst = worst;
-        C22.homes = cap;
+        C22.homes = cap2;
         C22.stats.best = Math.max(C22.stats.best, C22.pop);
         demand(jobs);
         const spd = 1 + Math.sqrt(C22.pop) / 26;
         for (const [z, k] of [[1, "R"], [2, "R"], [3, "C"], [4, "C"], [5, "I"], [6, "O"]]) {
           const D = C22.dem[k];
           if (D <= 4) continue;
-          let n2 = D / 100 * spd * (C22.pop < 120 ? 1.5 : 0.6);
-          while (n2 > 0) {
-            if (R2() < n2) tryGrow(z);
-            n2--;
+          let n3 = D / 100 * spd * (C22.pop < 120 ? 1.5 : 0.6);
+          while (n3 > 0) {
+            if (R2() < n3) tryGrow(z);
+            n3--;
           }
         }
         traffic();
@@ -7176,7 +7239,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         call2("notify", text, tone2, k);
       }
       function advise() {
-        const u = C22.util, w = C22.worst || {}, n2 = C22.b.size || 1;
+        const u = C22.util, w = C22.worst || {}, n3 = C22.b.size || 1;
         if (u.pw[0] > u.pw[1] * 0.92 && u.pw[0] > 3) warn("pw", u.pw[0] > u.pw[1] ? "Parts of the city have no power. Build another plant." : "Power is nearly maxed out.", "bad");
         if (u.wa[0] > u.wa[1] * 0.92 && u.wa[0] > 10) warn("wa", u.wa[0] > u.wa[1] ? "Taps are running dry. Add a water tower or pump." : "Water supply is nearly maxed out.", "bad");
         if (C22.sew > 1.02 && C22.pop > 100) warn("se", "Sewage is backing up. Build a sewage works.", "bad");
@@ -7219,9 +7282,9 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
           let miss = 0;
           const n0 = C22.b.size;
           while (miss < 160 && lots[z].length && C22.b.size - n0 < 2400) {
-            const n2 = C22.nid;
+            const n3 = C22.nid;
             if (tryGrow(z)) {
-              const b = C22.b.get(n2);
+              const b = C22.b.get(n3);
               if (b) {
                 b.lv = clamp2(Math.round(lvAt(b)), 1, 5);
                 b.bt = 1;
@@ -7230,7 +7293,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
                 call2("remodel", b, 0);
               }
             } else miss++;
-            if (n2 % 40 === 0) scanLots();
+            if (n3 % 40 === 0) scanLots();
           }
           scanLots();
         }
@@ -7245,8 +7308,8 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         const cx = 48, cy = 64, x0 = big ? 21 : 37, x1 = big ? 116 : 60, y0 = big ? 22 : 49, y1 = big ? 106 : 80, step3 = big ? 7 : 6;
         W2.ver.own++;
         const free2 = (x, y) => owned2(x, y) && !W2.hwy[idx2(x, y)] && !roadOk2(x, y, 1) && !W2.water[idx2(x, y)];
-        const lay = (x, y, t2) => {
-          if (free2(x, y) && W2.road[idx2(x, y)] < t2) setRoad2(x, y, t2);
+        const lay = (x, y, t3) => {
+          if (free2(x, y) && W2.road[idx2(x, y)] < t3) setRoad2(x, y, t3);
         };
         const col = [], row = [];
         for (let x = cx; x >= x0; x -= step3) col.push(x);
@@ -7254,8 +7317,8 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         for (let y = cy; y >= y0; y -= step3) row.push(y);
         for (let y = cy + step3; y <= y1; y += step3) row.push(y);
         const main = big ? [cy, cy - step3 * 3, cy + step3 * 3] : [cy], mainX = big ? [cx, cx + step3 * 3, cx - step3 * 2, cx + step3 * 7] : [cx];
-        const bridge = (x, y, t2) => {
-          if (owned2(x, y) && !W2.hwy[idx2(x, y)]) setRoad2(x, y, t2);
+        const bridge = (x, y, t3) => {
+          if (owned2(x, y) && !W2.hwy[idx2(x, y)]) setRoad2(x, y, t3);
         };
         const xs = [Math.min(...col), Math.max(...col)], ys = [Math.min(...row), Math.max(...row)];
         for (const y of row) for (let x = xs[0]; x <= xs[1]; x++) {
@@ -7298,9 +7361,9 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
           const i = idx2(x, y);
           if (W2.road[i] || W2.bid[i] || W2.water[i] || !W2.build[i]) continue;
           let z;
-          const d = dist2(x, y), n2 = hash22(Math.floor((x - cx + 70) / step3), Math.floor((y - cy + 70) / step3), 4);
-          if (big) z = x < 31 && y > 52 ? 5 : d < 11 ? n2 < 0.5 ? 6 : 4 : d < 19 ? n2 < 0.3 ? 4 : n2 < 0.5 ? 6 : 2 : d < 29 ? n2 < 0.16 ? 3 : 2 : n2 < 0.12 ? 3 : 1;
-          else z = y < 55 ? 5 : y < 61 ? n2 < 0.75 ? 3 : 0 : n2 < 0.14 && d < 14 ? 3 : 1;
+          const d = dist2(x, y), n3 = hash22(Math.floor((x - cx + 70) / step3), Math.floor((y - cy + 70) / step3), 4);
+          if (big) z = x < 31 && y > 52 ? 5 : d < 11 ? n3 < 0.5 ? 6 : 4 : d < 19 ? n3 < 0.3 ? 4 : n3 < 0.5 ? 6 : 2 : d < 29 ? n3 < 0.16 ? 3 : 2 : n3 < 0.12 ? 3 : 1;
+          else z = y < 55 ? 5 : y < 61 ? n3 < 0.75 ? 3 : 0 : n3 < 0.14 && d < 14 ? 3 : 1;
           W2.zone[i] = z;
         }
         W2.ver.zone++;
@@ -7343,9 +7406,9 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         for (let q = 0; q < 8; q++) for (let i = 0; i < N2 * N2; i++) {
           if (!W2.road[i] || W2.hwy[i]) continue;
           const x = i % N2, y = i / N2 | 0;
-          let n2 = 0;
-          for (let k = 0; k < 4; k++) if (inMap2(x + DX2[k], y + DY2[k]) && W2.road[idx2(x + DX2[k], y + DY2[k])]) n2++;
-          if (n2 < 2 && W2.water[i]) W2.road[i] = 0;
+          let n3 = 0;
+          for (let k = 0; k < 4; k++) if (inMap2(x + DX2[k], y + DY2[k]) && W2.road[idx2(x + DX2[k], y + DY2[k])]) n3++;
+          if (n3 < 2 && W2.water[i]) W2.road[i] = 0;
         }
         W2.ver.road++;
       }
@@ -7398,9 +7461,9 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
       ev2.changed = (b) => quiet || touched.add(b);
       ev2.remodel = (b, up) => say3("mod", b.id, b.lv, up);
       ev2.path = (p, kind) => say3("path", p, kind);
-      ev2.notify = (t2, tone2, k) => say3("note", t2, tone2, k);
+      ev2.notify = (t3, tone2, k) => say3("note", t3, tone2, k);
       ev2.fire = (b) => say3("fire", b.id);
-      ev2.level = (n2, L2) => say3("level", n2, L2);
+      ev2.level = (n3, L2) => say3("level", n3, L2);
       ev2.disaster = (k) => say3("dis", k);
       ev2.cover = () => say3("cover");
       var ids = () => {
@@ -7415,14 +7478,14 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
       };
       var maps2 = (all) => {
         const o = {};
-        for (const k of all ? Object.keys(f2) : fresh) {
+        for (const k of all ? Object.keys(f2) : fresh2) {
           if (k === "load") o[k] = f2[k].slice();
           else {
             const a = f2[k], u = o[k] = new Uint8Array(N2 * N2);
             for (let i = 0; i < u.length; i++) u[i] = clamp2(a[i], 0, 1) * 255 + 0.5;
           }
         }
-        fresh.clear();
+        fresh2.clear();
         return o;
       };
       var numbers = () => {
@@ -7511,11 +7574,11 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         built() {
           C22.stats.built++;
         },
-        pay(n2, why) {
-          pay2(n2, why);
+        pay(n3, why) {
+          pay2(n3, why);
         },
-        grant(n2) {
-          grant2(n2);
+        grant(n3) {
+          grant2(n3);
         },
         loan(i) {
           loan2(i);
@@ -7537,8 +7600,8 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         need(list2) {
           for (const id of list2) if (C22.b.has(id)) log.push(["add", record2(C22.b.get(id))]);
         },
-        tick(n2) {
-          for (let i = 0; i < n2; i++) dayTick();
+        tick(n3) {
+          for (let i = 0; i < n3; i++) dayTick();
           return "days";
         },
         traffic() {
@@ -7579,7 +7642,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
             out.c = scalars(SEND);
             out.days = days;
             if (days) out.n = numbers();
-            if (fresh.size) out.f = maps2();
+            if (fresh2.size) out.f = maps2();
             const last4 = C22.hist[C22.hist.length - 1];
             if (days && last4 && last4[0] !== histN) {
               histN = last4[0];
@@ -7622,10 +7685,10 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
   var rle = (a) => {
     const o = [];
     for (let i = 0; i < a.length; ) {
-      let n2 = 1;
-      while (n2 < 255 && a[i + n2] === a[i]) n2++;
-      o.push(n2, a[i]);
-      i += n2;
+      let n3 = 1;
+      while (n3 < 255 && a[i + n3] === a[i]) n3++;
+      o.push(n3, a[i]);
+      i += n3;
     }
     return b64(Uint8Array.from(o));
   };
@@ -7642,7 +7705,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
   function pack() {
     const c = {};
     for (const k of KEYS2) c[k] = C2[k];
-    const r1 = (n2) => Math.round(n2 * 10) / 10;
+    const r1 = (n3) => Math.round(n3 * 10) / 10;
     return { v: 1, map: W.map, at: Date.now(), c, road: rle(W.road), zone: rle(W.zone), tree: rle(W.tree), burnt: rle(W.burnt), own: [...W.own], h: [...edits].flatMap(([k, v]) => [k, Math.round(v * 100) / 100]), b: [...C2.b.values()].map((b) => [b.id, b.s || b.z, b.x, b.y, b.rot, b.lv, b.v, r1(b.pop), r1(b.job), r1(b.hap), b.ab ? 1 : 0, r1(b.bt), b.w, b.d].join()).join(";") };
   }
   var PRE = "brightwater.save.";
@@ -7687,9 +7750,9 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     const out = {};
     for (const k of SLOTS) {
       try {
-        const t2 = localStorage.getItem(PRE + k);
-        if (t2) {
-          const s = JSON.parse(t2);
+        const t3 = localStorage.getItem(PRE + k);
+        if (t3) {
+          const s = JSON.parse(t3);
           out[k] = { ...meta(s), get: () => s };
         }
       } catch {
@@ -7742,13 +7805,13 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
   }
   async function connectSim() {
     const ping = (p, ms) => new Promise((ok, no) => {
-      const t2 = setTimeout(() => no(new Error("slow")), ms);
+      const t3 = setTimeout(() => no(new Error("slow")), ms);
       p.onerror = (e) => {
-        clearTimeout(t2);
+        clearTimeout(t3);
         no(e);
       };
       p.onmessage = () => {
-        clearTimeout(t2);
+        clearTimeout(t3);
         ok();
       };
       p.postMessage({ seq: 0, gen: -1, cmds: [["ping"]] });
@@ -7813,8 +7876,8 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
   hook.cmd = (c) => {
     if (hold) return;
     queue.push(c);
-    const n2 = c[0] === "pay" ? -c[1] : c[0] === "grant" ? c[1] : c[0] === "loan" ? LOANS[c[1]].sum : 0;
-    if (n2 && !(c[0] === "pay" && C2.sandbox)) owing.push({ seq: seq + 1, n: n2, loan: c[0] === "loan" });
+    const n3 = c[0] === "pay" ? -c[1] : c[0] === "grant" ? c[1] : c[0] === "loan" ? LOANS[c[1]].sum : 0;
+    if (n3 && !(c[0] === "pay" && C2.sandbox)) owing.push({ seq: seq + 1, n: n3, loan: c[0] === "loan" });
   };
   hook.id = () => {
     while (pool2.length && pool2[0][0] >= pool2[0][1]) pool2.shift();
@@ -7979,21 +8042,134 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     }
   }
 
+  // src/smooth.js
+  var KEY = "brightwater.smooth";
+  var FLOOR = 0.6;
+  var LOW = 45;
+  var AIM = 54;
+  var read = () => {
+    try {
+      return localStorage.getItem(KEY) !== "0";
+    } catch {
+      return true;
+    }
+  };
+  var smooth = { on: read(), told: "" };
+  var clock = 0;
+  var t = 0;
+  var n = 0;
+  var skip = 3;
+  var good = 0;
+  var bad = 0;
+  var cap = 1;
+  var capEnd = 0;
+  var raised = -99;
+  var before = 0;
+  var useless = 0;
+  var rest = 0;
+  var step2 = null;
+  function smoothOn(v) {
+    smooth.on = v;
+    try {
+      localStorage.setItem(KEY, v ? "1" : "0");
+    } catch {
+    }
+    fresh();
+    setScale(1);
+  }
+  function fresh() {
+    t = n = good = bad = before = useless = rest = 0;
+    cap = 1;
+    skip = 2;
+  }
+  var onStep = (f2) => step2 = f2;
+  function govern(real) {
+    if (document.visibilityState !== "visible" || real > 1.5) {
+      t = n = 0;
+      return;
+    }
+    clock += real;
+    t += real;
+    n++;
+    if (t < 1) return;
+    const fps2 = n / t, s = R.scale;
+    t = n = 0;
+    if (skip > 0) {
+      skip--;
+      return;
+    }
+    if (before) {
+      useless = fps2 < before * 1.06 ? useless + 1 : 0;
+      before = 0;
+      if (useless > 1) {
+        useless = 0;
+        rest = clock + 60;
+        skip = 2;
+        setScale(1);
+        return;
+      }
+    }
+    if (clock > capEnd) cap = 1;
+    const can = smooth.on && clock > rest && s > FLOOR;
+    if (fps2 < LOW && can) {
+      if (clock - raised < 8) {
+        cap = s - 0.05;
+        capEnd = clock + 120;
+      }
+      before = fps2;
+      good = 0;
+      skip = 1;
+      setScale(Math.max(FLOOR, s * Math.max(0.75, Math.sqrt(fps2 / AIM))));
+      return;
+    }
+    bad = fps2 < (smooth.on ? 38 : 26) && !can ? bad + 1 : 0;
+    if (bad >= 4) {
+      bad = 0;
+      const q = ["ultra", "high", "medium", "low"], i = q.indexOf(R.quality);
+      if (i < 3 && R.auto) {
+        setQuality(q[i + 1]);
+        setScale(1);
+        fresh();
+        step2?.(R.quality, true);
+      } else if (i < 3 && smooth.told !== R.quality) step2?.(smooth.told = R.quality, false);
+      return;
+    }
+    good = fps2 > 57 && s < cap - 0.01 ? good + 1 : 0;
+    if (good >= 6) {
+      good = 0;
+      raised = clock;
+      skip = 1;
+      setScale(Math.min(cap, s + 0.1));
+    }
+  }
+  function firstQuality(mobile) {
+    let g = "";
+    try {
+      const gl = document.createElement("canvas").getContext("webgl2"), e = gl.getExtension("WEBGL_debug_renderer_info");
+      g = String(gl.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+      gl.getExtension("WEBGL_lose_context")?.loseContext();
+    } catch {
+    }
+    if (/swiftshader|llvmpipe|basic render|HD Graphics(?! \d{4}.*RTX)/i.test(g) && !/UHD|Iris|Xe/i.test(g)) return "low";
+    if (mobile || /Intel(?!.*Arc\(TM\) [AB]\d)|Radeon\(TM\) Graphics|Vega \d+ Graphics|Mali|Adreno|PowerVR/i.test(g)) return "medium";
+    return "high";
+  }
+
   // src/perf.js
-  var KEY = "brightwater.perf";
+  var KEY2 = "brightwater.perf";
   var times = [];
   var box = null;
   var on = false;
-  var t = 0;
-  var n = 0;
+  var t2 = 0;
+  var n2 = 0;
   var tri = 0;
   var top = 0;
   var calls = 0;
   var last2 = {};
   var store = (v) => {
     try {
-      if (v === void 0) return localStorage.getItem(KEY) === "1";
-      localStorage.setItem(KEY, v ? "1" : "0");
+      if (v === void 0) return localStorage.getItem(KEY2) === "1";
+      localStorage.setItem(KEY2, v ? "1" : "0");
     } catch {
     }
     return false;
@@ -8004,7 +8180,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     on = v;
     box ||= document.querySelector("#perf");
     box.hidden = !v;
-    t = n = tri = top = calls = times.length = 0;
+    t2 = n2 = tri = top = calls = times.length = 0;
     if (keep) store(v);
     const c = document.querySelector("#o-perf");
     if (c) c.checked = v;
@@ -8013,20 +8189,20 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
   function perfFrame(dt) {
     if (!on) return;
     const i = R.r.info.render;
-    n++;
-    t += dt;
+    n2++;
+    t2 += dt;
     tri += i.triangles;
     calls += i.calls;
     if (i.triangles > top) top = i.triangles;
     if (dt < 1) times.push(dt);
     if (times.length > 400) times.splice(0, times.length - 300);
-    if (t < 0.5) return;
+    if (t2 < 0.5) return;
     const s = times.slice().sort((a, b) => b - a);
-    last2 = { fps: n / t, low: 1 / (s[Math.floor(s.length * 0.01)] || t / n), tri: tri / n, top, calls: calls / n };
-    t = n = tri = top = calls = 0;
+    last2 = { fps: n2 / t2, low: 1 / (s[Math.floor(s.length * 0.01)] || t2 / n2), tri: tri / n2, top, calls: calls / n2 };
+    t2 = n2 = tri = top = calls = 0;
     const c = R.r.domElement;
     box.querySelector("b").textContent = (last2.fps < 10 ? last2.fps.toFixed(1) : Math.round(last2.fps)) + " fps";
-    box.querySelector("p").textContent = [`${M2(last2.tri)} triangles`, `${M2(last2.top)} at most`, `${Math.round(last2.calls)} draw calls`, `lowest ${Math.round(last2.low)} fps`, `${R.quality[0].toUpperCase() + R.quality.slice(1)}, ${c.width}×${c.height}`, `city update ${L.tick.toFixed(1)} ms${L.mode === "worker" ? "" : " (on page)"}`].join("\n");
+    box.querySelector("p").textContent = [`${M2(last2.tri)} triangles`, `${M2(last2.top)} at most`, `${Math.round(last2.calls)} draw calls`, `lowest ${Math.round(last2.low)} fps`, `${R.quality[0].toUpperCase() + R.quality.slice(1)}, ${c.width}×${c.height}${R.scale < 1 ? ` (${Math.round(R.scale * 100)}%)` : ""}`, `city update ${L.tick.toFixed(1)} ms${L.mode === "worker" ? "" : " (on page)"}`].join("\n");
   }
   function gpu() {
     try {
@@ -8038,7 +8214,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
   }
   async function copyPerf(btn) {
     const c = R.r.domElement, text = `Brightwater: ${Math.round(last2.fps || 0)} fps (lowest ${Math.round(last2.low || 0)}), ${M2(last2.tri || 0)} triangles (most ${M2(last2.top || 0)}), ${Math.round(last2.calls || 0)} draw calls
-${R.quality} graphics, ${c.width}x${c.height}, ${P2.on ? P2.car ? "driving" : "walking" : "city view, zoom " + Math.round(R.c.dist)}
+${R.quality} graphics, ${c.width}x${c.height}${R.scale < 1 ? ` (${Math.round(R.scale * 100)}% resolution)` : ""}, ${P2.on ? P2.car ? "driving" : "walking" : "city view, zoom " + Math.round(R.c.dist)}
 ${C2.b.size} buildings, ${C2.pop} residents, city update ${L.tick.toFixed(1)} ms in ${L.mode}
 Graphics card: ${gpu()}
 ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMemory || "?"} GB memory or more, ${/Firefox|Edg|Chrome|Safari/.exec(navigator.userAgent)?.[0].replace("Edg", "Edge") || "other"} browser`;
@@ -8088,7 +8264,7 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     setTool: () => setTool,
     setView: () => setView2,
     setView2: () => setView2,
-    step: () => step2,
+    step: () => step22,
     titleScene: () => titleScene,
     undoCount: () => undoCount,
     wipe: () => wipe
@@ -8111,7 +8287,6 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     levelUp: () => levelUp,
     moveCost: () => moveCost,
     photo: () => photo,
-    quality: () => quality,
     refresh: () => refresh,
     refreshSaves: () => refreshSaves,
     showTitle: () => showTitle,
@@ -8167,8 +8342,8 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
   function build() {
     G3 = G2;
     $2("#cats").innerHTML = CATS.map((c) => `<button class="cat" data-a="cat" data-v="${c.k}" data-k="${c.k}" aria-label="${c.n}">${ic2(c.k)}<span>${c.n}</span></button>`).join("") + `<button class="cat" data-a="raze" data-k="raze" id="b-raze" aria-label="Bulldoze">${ic2("raze")}<span>Bulldoze</span></button>`;
-    $2("#tools").innerHTML = [["view", "Info views"], ["budget", "Budget"], ["undo", "Undo"], ["photo", "Photo mode"], ["mute", "Sound"], ["menu", "Menu"]].map(([k, n2]) => `<button class="rb" data-a="${k === "mute" ? "sound" : k}" id="b-${k}" title="${n2}" aria-label="${n2}">${ic2(k)}</button>`).join("");
-    $2("#spd").innerHTML = [["pause", 0, "Pause"], ["p1", 1, "Normal speed"], ["p2", 2, "Fast"], ["p3", 4, "Very fast"]].map(([k, v, n2]) => `<button data-a="speed" data-v="${v}" title="${n2}" aria-label="${n2}">${ic2(k, 18)}</button>`).join("");
+    $2("#tools").innerHTML = [["view", "Info views"], ["budget", "Budget"], ["undo", "Undo"], ["photo", "Photo mode"], ["mute", "Sound"], ["menu", "Menu"]].map(([k, n3]) => `<button class="rb" data-a="${k === "mute" ? "sound" : k}" id="b-${k}" title="${n3}" aria-label="${n3}">${ic2(k)}</button>`).join("");
+    $2("#spd").innerHTML = [["pause", 0, "Pause"], ["p1", 1, "Normal speed"], ["p2", 2, "Fast"], ["p3", 4, "Very fast"]].map(([k, v, n3]) => `<button data-a="speed" data-v="${v}" title="${n3}" aria-label="${n3}">${ic2(k, 18)}</button>`).join("");
     $2("#chips").innerHTML = `<button class="chip" data-a="budget" title="Treasury">${ic2("coin", 20)}<b id="s-money"></b><i id="s-net"></i></button><button class="chip" data-a="stats" title="Residents">${ic2("people", 20)}<b id="s-pop"></b></button><button class="chip" data-a="viewset" data-v="happy" title="Happiness">${ic2("smile", 20)}<b id="s-hap"></b></button>`;
     document.querySelectorAll("[data-ic]").forEach((e) => e.insertAdjacentHTML("afterbegin", ic2(e.dataset.ic, 26)));
     document.addEventListener("click", (e) => {
@@ -8189,11 +8364,11 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     refresh();
   }
   function refresh() {
-    const n2 = C2.inc.net || 0, d = date(), L2 = LEVELS[C2.lvl - 1], nx = LEVELS[C2.lvl];
+    const n3 = C2.inc.net || 0, d = date(), L2 = LEVELS[C2.lvl - 1], nx = LEVELS[C2.lvl];
     tx2("#s-money", C2.sandbox ? "No limit" : money(C2.money));
     $2("#s-money").classList.toggle("neg", C2.money < 0);
-    tx2("#s-net", (n2 >= 0 ? "+" : "−") + fmt(Math.abs(n2)));
-    $2("#s-net").className = n2 < 0 ? "neg" : "pos";
+    tx2("#s-net", (n3 >= 0 ? "+" : "−") + fmt(Math.abs(n3)));
+    $2("#s-net").className = n3 < 0 ? "neg" : "pos";
     tx2("#s-pop", fmt(C2.pop));
     tx2("#s-hap", C2.pop ? Math.round(C2.happy) + "%" : "–");
     tx2("#s-name", C2.name);
@@ -8212,15 +8387,15 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     else if (sheet === "budget" && tab === "sum") budget2(true);
     if (cat) lockTray();
   }
-  var tx2 = (s, t2) => {
+  var tx2 = (s, t3) => {
     const e = $2(s);
-    if (e && e.textContent !== t2) e.textContent = t2;
+    if (e && e.textContent !== t3) e.textContent = t3;
   };
   function speed(s) {
     document.querySelectorAll("#spd button").forEach((b) => b.setAttribute("aria-pressed", +b.dataset.v === s));
   }
-  function undoState(n2) {
-    $2("#b-undo").disabled = !n2;
+  function undoState(n3) {
+    $2("#b-undo").disabled = !n3;
   }
   function openCat(k) {
     if (cat === k && !$2("#tray").hidden) {
@@ -8245,14 +8420,14 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
       thumbs[im.dataset.t] = u;
       im.src = u;
     }));
-    const t2 = { roads: "Drag to lay a road. It carries power and water to everything beside it.", zones: "Drag a box beside a street. Buildings arrive when there is demand.", land: "Expand, plant and shape the land." }[k];
-    tipD = t2 || "Pick a building, then click a spot that touches a street.";
+    const t3 = { roads: "Drag to lay a road. It carries power and water to everything beside it.", zones: "Drag a box beside a street. Buildings arrive when there is demand.", land: "Expand, plant and shape the land." }[k];
+    tipD = t3 || "Pick a building, then click a spot that touches a street.";
     tip(tipD);
   }
   var tipD = "";
-  var tip = (t2) => {
+  var tip = (t3) => {
     const e = $2("#tip");
-    if (e) e.textContent = t2;
+    if (e) e.textContent = t3;
   };
   function lockTray() {
     document.querySelectorAll("#tray .card").forEach((c) => {
@@ -8261,23 +8436,23 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
       c.classList.toggle("poor", !lk && +c.dataset.c > 0 && !afford(+c.dataset.c));
       const s = c.querySelector("small");
       if (!s.dataset.o) s.dataset.o = s.textContent;
-      const t2 = one ? "Built" : lk ? "At " + LEVELS[+c.dataset.l - 1][1].toLowerCase() : s.dataset.o;
-      if (s.textContent !== t2) s.textContent = t2;
+      const t3 = one ? "Built" : lk ? "At " + LEVELS[+c.dataset.l - 1][1].toLowerCase() : s.dataset.o;
+      if (s.textContent !== t3) s.textContent = t3;
     });
   }
   var ZCOL = ["", "#5bbd4f", "#1d8a52", "#4ba5f2", "#2358cf", "#f2b824", "#1bb5ad"];
   var zonePic = (z) => `<svg viewBox="0 0 48 40" width="60" height="50" fill="#fff">${["", '<path d="M8 38V22l10-8 10 8v16zM32 38V26h9v12z"/>', '<path d="M8 38V10h13v28zM25 38V4h14v34z"/>', '<path d="M6 38V18h36v20zM4 18l4-7h32l4 7z"/>', '<path d="M6 38V14h11v24zM19 38V3h12v35zM33 38V18h10v20z"/>', '<path d="M4 38V20l10 6v-6l10 6v-6l10 6V8h8v30z"/>', '<path d="M9 38V6l14-4v36zM26 38V14h13v24z"/>'][z]}</svg>`;
-  var roadPic = (t2) => `<svg viewBox="0 0 88 60" width="88" height="60"><path fill="#b9b6ac" d="M0 0h88v60H0z"/><path fill="#45484b" d="M0 ${[0, 14, 9, 5][t2]}h88v${[0, 32, 42, 50][t2]}H0z"/>${t2 === 1 ? '<path stroke="#fff" stroke-width="2" stroke-dasharray="9 8" d="M0 30h88"/>' : t2 === 2 ? '<path fill="#5f8a3a" d="M0 27h88v6H0z"/><path stroke="#fff" stroke-width="1.600" stroke-dasharray="9 8" d="M0 18h88M0 42h88"/>' : '<path stroke="#e0b43a" stroke-width="3" d="M0 30h88"/><path stroke="#fff" stroke-width="1.600" stroke-dasharray="9 8" d="M0 14h88M0 22h88M0 38h88M0 46h88"/>'}</svg>`;
-  function toolState(t2) {
+  var roadPic = (t3) => `<svg viewBox="0 0 88 60" width="88" height="60"><path fill="#b9b6ac" d="M0 0h88v60H0z"/><path fill="#45484b" d="M0 ${[0, 14, 9, 5][t3]}h88v${[0, 32, 42, 50][t3]}H0z"/>${t3 === 1 ? '<path stroke="#fff" stroke-width="2" stroke-dasharray="9 8" d="M0 30h88"/>' : t3 === 2 ? '<path fill="#5f8a3a" d="M0 27h88v6H0z"/><path stroke="#fff" stroke-width="1.600" stroke-dasharray="9 8" d="M0 18h88M0 42h88"/>' : '<path stroke="#e0b43a" stroke-width="3" d="M0 30h88"/><path stroke="#fff" stroke-width="1.600" stroke-dasharray="9 8" d="M0 14h88M0 22h88M0 38h88M0 46h88"/>'}</svg>`;
+  function toolState(t3) {
     document.querySelectorAll("#tray .card").forEach((c) => {
       const a = c.dataset.a, v = c.dataset.v;
-      c.setAttribute("aria-pressed", !!t2 && (a === "road" && t2.k === "road" && t2.t === +v || a === "zone" && t2.k === "zone" && t2.z === +v || a === "svc" && t2.s === v || a === "land" && t2.m === v || a === "area" && t2.k === "area"));
+      c.setAttribute("aria-pressed", !!t3 && (a === "road" && t3.k === "road" && t3.t === +v || a === "zone" && t3.k === "zone" && t3.z === +v || a === "svc" && t3.s === v || a === "land" && t3.m === v || a === "area" && t3.k === "area"));
     });
-    $2("#b-raze").setAttribute("aria-pressed", t2?.k === "raze");
+    $2("#b-raze").setAttribute("aria-pressed", t3?.k === "raze");
     confirmBar(false);
-    document.body.classList.toggle("tool", !!t2);
+    document.body.classList.toggle("tool", !!t3);
     legend();
-    if (t2) tip(t2.k === "road" ? ROADS[t2.t].text : t2.k === "zone" && t2.z ? ZONES[t2.z].text : t2.s ? svcTip(S[t2.s]) : tipD);
+    if (t3) tip(t3.k === "road" ? ROADS[t3.t].text : t3.k === "zone" && t3.z ? ZONES[t3.z].text : t3.s ? svcTip(S[t3.s]) : tipD);
   }
   var svcTip = (s) => [s.t, s.power && `Makes ${s.power} MW.`, s.water && `Supplies ${fmt(s.water)} kL.`, s.sewage && `Treats ${fmt(s.sewage)} kL.`, s.trash && `Handles ${fmt(s.trash)} t.`, `Upkeep ${money(s.up)} a month.`].filter(Boolean).join(" ");
   function closeTray() {
@@ -8288,15 +8463,15 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
   function confirmBar(on2) {
     $2("#conf").hidden = !on2;
   }
-  function cost(n2, why, x, y, cnt2) {
+  function cost(n3, why, x, y, cnt2) {
     const e = $2("#cost");
-    if (n2 === null || x === void 0) {
+    if (n3 === null || x === void 0) {
       e.hidden = true;
       return;
     }
-    e.hidden = !(n2 || why);
+    e.hidden = !(n3 || why);
     e.className = why ? "bad" : "";
-    e.textContent = (n2 ? n2 < 0 ? "Refund " + money(-n2) : money(n2) : "") + (n2 && why ? " · " : "") + (why || "") + (cnt2 > 1 && !why ? ` · ${cnt2} tiles` : "");
+    e.textContent = (n3 ? n3 < 0 ? "Refund " + money(-n3) : money(n3) : "") + (n3 && why ? " · " : "") + (why || "") + (cnt2 > 1 && !why ? ` · ${cnt2} tiles` : "");
     moveCost(x, y);
   }
   function moveCost(x, y) {
@@ -8328,7 +8503,7 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     closeTray();
     $2("#modal").hidden = true;
   }
-  var head = (t2, s = "") => `<header><div><h2>${t2}</h2>${s ? `<p>${s}</p>` : ""}</div><button class="x" data-a="close" aria-label="Close">${ic2("close", 20)}</button></header>`;
+  var head = (t3, s = "") => `<header><div><h2>${t3}</h2>${s ? `<p>${s}</p>` : ""}</div><button class="x" data-a="close" aria-label="Close">${ic2("close", 20)}</button></header>`;
   var bar = (v, c) => `<span class="bar"><i style="width:${clamp(v, 0, 100)}%;background:${c || (v < 35 ? "#d8402a" : v < 60 ? "#e8a72c" : "#1b8f5a")}"></i></span>`;
   function inspect(b, quiet) {
     if (!b) {
@@ -8338,7 +8513,7 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
       }
       return;
     }
-    const s = b.s && S[b.s], cap = capOf(b);
+    const s = b.s && S[b.s], cap2 = capOf(b);
     let h = head(esc(bname(b)), s ? "City service" : `${ZONES[b.z].name}, level ${b.lv} of 5`) + '<div class="body">';
     if (b.bt < 1) h += `<p>Under construction</p>${bar(b.bt * 100, "#e8792c")}`;
     else if (b.fire) h += `<p class="al">On fire. ${b.hose ? "Crews are fighting it." : "Engines are on the way if a station can reach it."}</p>${bar(b.fire * 100, "#d8402a")}`;
@@ -8357,9 +8532,9 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
       h += `<p>${s.t}</p>${prob(b)}<dl>${r.map((a) => `<dt>${a[0]}</dt><dd>${a[1]}</dd>`).join("")}</dl>`;
     } else {
       const occ = b.z <= 2 ? b.pop : b.job;
-      h += `${prob(b)}<dl><dt>${b.z <= 2 ? "Residents" : "Workers"}</dt><dd>${fmt(occ)} of ${fmt(cap)}</dd><dt>Happiness</dt><dd>${Math.round(b.hap)}%</dd></dl>${bar(b.hap)}`;
-      const t2 = Object.entries(b.t || {}).filter((a) => Math.abs(a[1]) >= 1).sort((a, c) => c[1] - a[1]);
-      if (t2.length) h += `<h3>What people here feel</h3><ul class="fac">${t2.map(([k, v]) => `<li class="${v > 0 ? "p" : "n"}"><span>${k}</span><i style="--w:${Math.min(50, Math.abs(v) * 2.4)}%"></i><b>${v > 0 ? "+" : "−"}${Math.abs(Math.round(v))}</b></li>`).join("")}</ul>`;
+      h += `${prob(b)}<dl><dt>${b.z <= 2 ? "Residents" : "Workers"}</dt><dd>${fmt(occ)} of ${fmt(cap2)}</dd><dt>Happiness</dt><dd>${Math.round(b.hap)}%</dd></dl>${bar(b.hap)}`;
+      const t3 = Object.entries(b.t || {}).filter((a) => Math.abs(a[1]) >= 1).sort((a, c) => c[1] - a[1]);
+      if (t3.length) h += `<h3>What people here feel</h3><ul class="fac">${t3.map(([k, v]) => `<li class="${v > 0 ? "p" : "n"}"><span>${k}</span><i style="--w:${Math.min(50, Math.abs(v) * 2.4)}%"></i><b>${v > 0 ? "+" : "−"}${Math.abs(Math.round(v))}</b></li>`).join("")}</ul>`;
       if (b.lv < 5 && b.need) h += `<h3>Progress to level ${b.lv + 1}</h3>${bar((b.sc || 0) / b.need * 100, "#2b66c9")}<p>${hint2(b)}</p>`;
     }
     open("insp", h + `</div><footer><button class="btn red" data-a="raze-sel">Bulldoze${s ? " and recover " + money(s.cost * 0.25) : ""}</button></footer>`);
@@ -8370,8 +8545,8 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     if ((b.sc || 0) >= b.need) return "Ready. Work starts once the building is full and content.";
     const a = (k) => avg(b, k) * (C2.capf?.[k] ?? 1);
     const o = b.z <= 2 ? [["a park nearby", 1 - a("park")], ["a school in reach", 1 - a("edu1")], ["health care", 1 - a("health")], ["less pollution", a("pol") * 3], ["a police station", 0.8 - a("police")], ["a high school", C2.pop > 2400 ? 0.95 - a("edu2") : 0]] : b.z <= 4 ? [["more residents around", C2.pop < 5e3 ? 0.8 : 0], ["better transit", 0.8 - a("transit")], ["a nicer location with parks", 1 - b.val], ["educated residents", 0.9 - C2.edu]] : [["educated workers", 1 - C2.edu], ["fire cover", 1 - a("fire")], ["better transit", 0.7 - a("transit")]];
-    const t2 = o.sort((x, y) => y[1] - x[1]).slice(0, 2).map((x) => x[0]);
-    return `Would help most: ${t2.join(" and ")}.`;
+    const t3 = o.sort((x, y) => y[1] - x[1]).slice(0, 2).map((x) => x[0]);
+    return `Would help most: ${t3.join(" and ")}.`;
   }
   function tileInfo(p) {
   }
@@ -8383,31 +8558,31 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     const T = [["sum", "Summary"], ["tax", "Taxes"], ["fund", "Services"], ["pol", "Policies"], ["loan", "Loans"]];
     if (tab === "sum") {
       const inc = [["Homes", m.R], ["Shops", m.C], ["Industry", m.I], ["Offices", m.O], ["Visitors", m.visitors]].filter((a) => a[1]), out = [["Roads", m.roads], ...CATS.filter((c) => m[c.k] && c.k !== "roads").map((c) => [c.n, m[c.k]]), ["City staff", m.staff], ["Policies", m.policy], ["Loan payments", m.loans]].filter((a) => a[1]).sort((a, c) => a[1] - c[1]), mx = Math.max(1, ...inc.map((a) => a[1]), ...out.map((a) => -a[1]));
-      const rows = (L2, c) => L2.map(([n2, v]) => `<li><span>${n2}</span><i style="--w:${Math.abs(v) / mx * 100}%;--c:${c}"></i><b>${money(Math.abs(v))}</b></li>`).join("") || "<li><span>Nothing yet</span></li>";
+      const rows = (L2, c) => L2.map(([n3, v]) => `<li><span>${n3}</span><i style="--w:${Math.abs(v) / mx * 100}%;--c:${c}"></i><b>${money(Math.abs(v))}</b></li>`).join("") || "<li><span>Nothing yet</span></li>";
       b = `<p class="big ${m.net < 0 ? "neg" : "pos"}">${m.net < 0 ? "−" : "+"}${money(Math.abs(m.net)).replace("−", "")}<small> a month</small></p><h3>Coming in</h3><ul class="rows">${rows(inc, "#1b8f5a")}</ul><h3>Going out</h3><ul class="rows">${rows(out, "#d8402a")}</ul>${chart()}`;
-    } else if (tab === "tax") b = "<p>Higher taxes bring money now, but slow growth and sour moods. 9% is neutral.</p>" + [["R", "Homes"], ["C", "Shops"], ["I", "Industry"], ["O", "Offices"]].map(([k, n2]) => slider("tax-" + k, n2, C2.tax[k], 0, 20, "%", money(m[k]) + " a month")).join("");
-    else if (tab === "fund") b = "<p>Cut funding to save money, or overspend to stretch coverage.</p>" + [["safety", "Police and fire"], ["health", "Health"], ["school", "Schools"], ["parks", "Parks"], ["transit", "Transit"], ["roads", "Road upkeep"]].map(([k, n2]) => slider("fund-" + k, n2, C2.fund[k], 50, 150, "%", money(Math.abs(m[k])) + " a month")).join("");
+    } else if (tab === "tax") b = "<p>Higher taxes bring money now, but slow growth and sour moods. 9% is neutral.</p>" + [["R", "Homes"], ["C", "Shops"], ["I", "Industry"], ["O", "Offices"]].map(([k, n3]) => slider("tax-" + k, n3, C2.tax[k], 0, 20, "%", money(m[k]) + " a month")).join("");
+    else if (tab === "fund") b = "<p>Cut funding to save money, or overspend to stretch coverage.</p>" + [["safety", "Police and fire"], ["health", "Health"], ["school", "Schools"], ["parks", "Parks"], ["transit", "Transit"], ["roads", "Road upkeep"]].map(([k, n3]) => slider("fund-" + k, n3, C2.fund[k], 50, 150, "%", money(Math.abs(m[k])) + " a month")).join("");
     else if (tab === "pol") {
       const ok = C2.sandbox || [...C2.b.values()].some((x) => x.s === "cityhall");
       b = (ok ? "<p>Each policy costs a little for every resident.</p>" : '<p class="al">Build a city hall to pass policies.</p>') + Object.entries(POLICIES).map(([k, p]) => `<label class="sw"><input type="checkbox" id="pol-${k}" data-i="pol-${k}" ${C2.pol[k] ? "checked" : ""} ${ok ? "" : "disabled"}><span><b>${p.n}</b><small>${p.t} ${money(C2.pop * p.per)} a month.</small></span></label>`).join("");
     } else b = `<p>You can hold three loans at once.</p>` + LOANS.map((l, i) => `<div class="loan"><span><b>${money(l.sum)}</b><small>${money(l.pay)} a month for ${l.left} months</small></span><button class="btn" data-a="loan" data-v="${i}" ${C2.loans.length >= 3 ? "disabled" : ""}>Borrow</button></div>`).join("") + (C2.loans.length ? "<h3>Outstanding</h3>" + C2.loans.map((l) => `<p>${money(l.pay)} a month, ${l.left} months left</p>`).join("") : "");
-    open("budget", head("Budget", C2.sandbox ? "Sandbox: money is unlimited" : "Treasury " + money(C2.money)) + `<nav class="tabs">${T.map(([k, n2]) => `<button data-a="tab" data-v="${k}" aria-pressed="${tab === k}">${n2}</button>`).join("")}</nav><div class="body">${b}</div>`);
+    open("budget", head("Budget", C2.sandbox ? "Sandbox: money is unlimited" : "Treasury " + money(C2.money)) + `<nav class="tabs">${T.map(([k, n3]) => `<button data-a="tab" data-v="${k}" aria-pressed="${tab === k}">${n3}</button>`).join("")}</nav><div class="body">${b}</div>`);
   }
-  var slider = (id, n2, v, a, z, u, sub) => `<label class="sl"><span>${n2}<b id="v-${id}">${v}${u}</b></span><input type="range" id="${id}" data-i="${id}" min="${a}" max="${z}" value="${v}"><small id="m-${id}">${sub}</small></label>`;
+  var slider = (id, n3, v, a, z, u, sub) => `<label class="sl"><span>${n3}<b id="v-${id}">${v}${u}</b></span><input type="range" id="${id}" data-i="${id}" min="${a}" max="${z}" value="${v}"><small id="m-${id}">${sub}</small></label>`;
   function chart() {
     const H = C2.hist.slice(-60);
     if (H.length < 2) return "";
-    const w = 300, h = 84, mk = (k, col, n2, f2) => {
+    const w = 300, h = 84, mk = (k, col, n3, f2) => {
       const v = H.map((a) => a[k]), mn = Math.min(0, ...v), mx = Math.max(1, ...v), y = (q) => h - 4 - (q - mn) / (mx - mn) * (h - 10);
       const L2 = v.map((q, i) => `${i ? "L" : "M"}${(i / (v.length - 1) * w).toFixed(1)} ${y(q).toFixed(1)}`).join("");
-      return `<figure><figcaption>${n2}<b>${f2(v[v.length - 1])}</b></figcaption><svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"><path d="${L2}L${w} ${h}L0 ${h}z" fill="${col}" opacity=".16"/><path d="${L2}" fill="none" stroke="${col}" stroke-width="2" vector-effect="non-scaling-stroke"/></svg></figure>`;
+      return `<figure><figcaption>${n3}<b>${f2(v[v.length - 1])}</b></figcaption><svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"><path d="${L2}L${w} ${h}L0 ${h}z" fill="${col}" opacity=".16"/><path d="${L2}" fill="none" stroke="${col}" stroke-width="2" vector-effect="non-scaling-stroke"/></svg></figure>`;
     };
     return `<h3>Last ${H.length} months</h3>` + mk(1, "#2b66c9", "Residents", fmt) + mk(2, "#1b8f5a", "Treasury", money) + mk(3, "#e8792c", "Happiness", (v) => v + "%");
   }
   function stats() {
-    const u = C2.util, r = (n2, a, z) => {
+    const u = C2.util, r = (n3, a, z) => {
       const p = z ? a / z * 100 : a > 0 ? 100 : 0;
-      return `<li><span>${n2}</span><i style="--w:${clamp(p, 0, 100)}%;--c:${p > 98 ? "#d8402a" : p > 85 ? "#e8a72c" : "#2b66c9"}"></i><b>${fmt(a)} / ${fmt(z)}</b></li>`;
+      return `<li><span>${n3}</span><i style="--w:${clamp(p, 0, 100)}%;--c:${p > 98 ? "#d8402a" : p > 85 ? "#e8a72c" : "#2b66c9"}"></i><b>${fmt(a)} / ${fmt(z)}</b></li>`;
     };
     open("stats", head("City report", LEVELS[C2.lvl - 1][1]) + `<div class="body"><dl><dt>Residents</dt><dd>${fmt(C2.pop)}</dd><dt>Workers</dt><dd>${fmt(C2.workers)}</dd><dt>Jobs</dt><dd>${fmt(C2.jobs)}</dd><dt>Unemployed</dt><dd>${fmt(Math.max(0, C2.workers - C2.employed))}</dd><dt>Education</dt><dd>${Math.round(C2.edu * 100)}%</dd><dt>Traffic flow</dt><dd>${C2.flow}%</dd><dt>Visitors a month</dt><dd>${fmt(C2.tour)}</dd><dt>Buildings</dt><dd>${fmt(C2.b.size)}</dd></dl><h3>Demand against supply</h3><ul class="rows">${r("Power, MW", u.pw[0], u.pw[1])}${r("Water, kL", u.wa[0], u.wa[1])}${r("Sewage, kL", u.se[0], u.se[1])}${r("Garbage, t", u.tr[0], u.tr[1])}</ul>${chart()}</div>`);
   }
@@ -8427,22 +8602,17 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     e.innerHTML = `<b>${v[0]}</b><span>${v[2]}</span><i style="background:linear-gradient(90deg,${r.map((c) => `rgb(${c})`).join()})"></i><span>${v[3]}</span>`;
   }
   async function menu() {
-    open("menu", head("Menu", esc(C2.name)) + `<div class="body"><label class="tf">City name<input id="cname" data-i="name" maxlength="28" value="${esc(C2.name)}"></label><h3>Saved cities</h3><div id="slots"><p>Looking for saves…</p></div><div class="two"><button class="btn" data-a="export">Export file</button><label class="btn">Import file<input type="file" id="imp" data-i="import" accept=".json,application/json" hidden></label></div><h3>Graphics</h3><div class="vg" id="qual">${qbtn()}</div><label class="sw"><input type="checkbox" id="o-tilt" data-i="tilt" ${R.tilt ? "checked" : ""}><span><b>Miniature look</b><small>Soft focus at the edges, like a scale model.</small></span></label><label class="sw"><input type="checkbox" id="o-perf" data-i="perf" ${perfOn() ? "checked" : ""}><span><b>Show performance</b><small>Frame rate and triangle count, with a report to copy.</small></span></label><h3>Time of day</h3><div class="vg">${[["cycle", "Moves"], ["9.5", "Morning"], ["13", "Noon"], ["18.1", "Sunset"], ["21.5", "Night"]].map(([k, n2]) => `<button data-a="tod" data-v="${k}" aria-pressed="${R.dayMode === k}">${n2}</button>`).join("")}</div><label class="sw"><input type="checkbox" id="o-wea" data-i="weather" ${G3.weather ? "checked" : ""}><span><b>Weather and seasons</b><small>Rain, cloud and winter snow.</small></span></label><label class="sw"><input type="checkbox" id="o-dis" data-i="disasters" ${C2.disasters ? "checked" : ""}><span><b>Random disasters</b><small>Rare, once the city passes 2,500 residents.</small></span></label><label class="sw"><input type="checkbox" id="o-mus" data-i="music" ${snd.music ? "checked" : ""}><span><b>Music</b><small>Plays when sound is on.</small></span></label><h3>Controls</h3><dl class="keys"><dt>Move</dt><dd>Drag, WASD or arrows</dd><dt>Turn and tilt</dt><dd>Right-drag, Q and E</dd><dt>Zoom</dt><dd>Wheel or pinch</dd><dt>Pause, speed</dt><dd>Space, 1 2 3</dd><dt>Bulldoze</dt><dd>B</dd><dt>Turn a building</dt><dd>R</dd><dt>Bend a road the other way</dt><dd>Shift</dd><dt>Hide the interface</dt><dd>H</dd><dt>Show performance</dt><dd>P</dd></dl><h3>Street mode</h3><dl class="keys"><dt>Drive or walk</dt><dd>WASD or arrows</dd><dt>Look around</dt><dd>Mouse</dd><dt>Get in or out</dt><dd>E</dd><dt>Change view</dt><dd>V</dd><dt>Handbrake or jump</dt><dd>Space</dd><dt>Run</dt><dd>Shift</dd><dt>Back to planning</dt><dd>M</dd></dl><div class="two"><button class="btn red" data-a="totitle">Leave city</button><claude-share></claude-share></div></div>`);
+    open("menu", head("Menu", esc(C2.name)) + `<div class="body"><label class="tf">City name<input id="cname" data-i="name" maxlength="28" value="${esc(C2.name)}"></label><h3>Saved cities</h3><div id="slots"><p>Looking for saves…</p></div><div class="two"><button class="btn" data-a="export">Export file</button><label class="btn">Import file<input type="file" id="imp" data-i="import" accept=".json,application/json" hidden></label></div><h3>Graphics</h3><div class="vg" id="qual">${qbtn()}</div><label class="sw"><input type="checkbox" id="o-smooth" data-i="smooth" ${smooth.on ? "checked" : ""}><span><b>Keep it smooth</b><small>Draws the city a little less sharply when the frame rate drops.</small></span></label><label class="sw"><input type="checkbox" id="o-tilt" data-i="tilt" ${R.tilt ? "checked" : ""}><span><b>Miniature look</b><small>Soft focus at the edges, like a scale model.</small></span></label><label class="sw"><input type="checkbox" id="o-perf" data-i="perf" ${perfOn() ? "checked" : ""}><span><b>Show performance</b><small>Frame rate and triangle count, with a report to copy.</small></span></label><h3>Time of day</h3><div class="vg">${[["cycle", "Moves"], ["9.5", "Morning"], ["13", "Noon"], ["18.1", "Sunset"], ["21.5", "Night"]].map(([k, n3]) => `<button data-a="tod" data-v="${k}" aria-pressed="${R.dayMode === k}">${n3}</button>`).join("")}</div><label class="sw"><input type="checkbox" id="o-wea" data-i="weather" ${G3.weather ? "checked" : ""}><span><b>Weather and seasons</b><small>Rain, cloud and winter snow.</small></span></label><label class="sw"><input type="checkbox" id="o-dis" data-i="disasters" ${C2.disasters ? "checked" : ""}><span><b>Random disasters</b><small>Rare, once the city passes 2,500 residents.</small></span></label><label class="sw"><input type="checkbox" id="o-mus" data-i="music" ${snd.music ? "checked" : ""}><span><b>Music</b><small>Plays when sound is on.</small></span></label><h3>Controls</h3><dl class="keys"><dt>Move</dt><dd>Drag, WASD or arrows</dd><dt>Turn and tilt</dt><dd>Right-drag, Q and E</dd><dt>Zoom</dt><dd>Wheel or pinch</dd><dt>Pause, speed</dt><dd>Space, 1 2 3</dd><dt>Bulldoze</dt><dd>B</dd><dt>Turn a building</dt><dd>R</dd><dt>Bend a road the other way</dt><dd>Shift</dd><dt>Hide the interface</dt><dd>H</dd><dt>Show performance</dt><dd>P</dd></dl><h3>Street mode</h3><dl class="keys"><dt>Drive or walk</dt><dd>WASD or arrows</dd><dt>Look around</dt><dd>Mouse</dd><dt>Get in or out</dt><dd>E</dd><dt>Change view</dt><dd>V</dd><dt>Handbrake or jump</dt><dd>Space</dd><dt>Run</dt><dd>Shift</dd><dt>Back to planning</dt><dd>M</dd></dl><div class="two"><button class="btn red" data-a="totitle">Leave city</button><claude-share></claude-share></div></div>`);
     slots("#slots", true);
   }
   var qbtn = () => ["low", "medium", "high", "ultra"].map((q) => `<button data-a="qual" data-v="${q}" aria-pressed="${R.quality === q}">${q[0].toUpperCase() + q.slice(1)}</button>`).join("");
-  function quality() {
-    const e = $2("#qual");
-    if (e) e.innerHTML = qbtn();
-    toast("Graphics set to " + R.quality + " to keep things smooth.", "", "qual");
-  }
   var found = {};
   async function slots(sel2, canSave) {
     found = await list();
     const e = $2(sel2);
     if (!e) return;
-    const ago = (t2) => {
-      const m = (Date.now() - t2) / 6e4;
+    const ago = (t3) => {
+      const m = (Date.now() - t3) / 6e4;
       return m < 2 ? "just now" : m < 60 ? Math.round(m) + " min ago" : m < 2880 ? Math.round(m / 60) + " h ago" : Math.round(m / 1440) + " days ago";
     };
     const L2 = SLOTS.filter((k) => canSave || found[k]);
@@ -8452,21 +8622,21 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     }).join("") || "<p>No saved cities yet.</p>";
     return found;
   }
-  function levelUp(n2, L2) {
-    const un = [...ZONES.slice(1).filter((z) => z.lvl === n2).map((z) => z.name), ...ROADS.slice(1).filter((r, i) => [0, 2, 4][i] === n2).map((r) => r.name), ...Object.values(S).filter((s) => s.lvl === n2).map((s) => s.n)];
+  function levelUp(n3, L2) {
+    const un = [...ZONES.slice(1).filter((z) => z.lvl === n3).map((z) => z.name), ...ROADS.slice(1).filter((r, i) => [0, 2, 4][i] === n3).map((r) => r.name), ...Object.values(S).filter((s) => s.lvl === n3).map((s) => s.n)];
     const m = $2("#modal");
     m.innerHTML = `<div class="limit"><h2>${esc(C2.name)}</h2><p>${esc(L2[1])}</p><p class="pop">Pop. ${fmt(C2.pop)}</p></div><div class="after">${L2[2] && !C2.sandbox ? `<p>Grant received: <b>${money(L2[2])}</b></p>` : ""}${un.length ? `<p>Now available: ${un.join(", ")}.</p>` : ""}<button class="btn go" data-a="modal">Carry on</button></div>`;
     m.hidden = false;
     clearTimeout(levelUp.t);
     levelUp.t = setTimeout(() => m.hidden = true, 14e3);
   }
-  function toast(t2, tone2 = "", key2, b) {
+  function toast(t3, tone2 = "", key2, b) {
     const box2 = $2("#toasts");
     if (key2) box2.querySelector(`[data-key="${key2}"]`)?.remove();
     const e = document.createElement("div");
     e.className = "toast " + tone2;
     e.dataset.key = key2 || "";
-    e.textContent = t2;
+    e.textContent = t3;
     if (b) {
       const g = document.createElement("button");
       g.textContent = "Go there";
@@ -8596,6 +8766,8 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     else if (a === "qual") {
       R.auto = false;
       setQuality(v);
+      setScale(1);
+      fresh();
       $2("#qual").innerHTML = qbtn();
     } else if (a === "tod") {
       R.dayMode = v;
@@ -8627,10 +8799,10 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
       document.querySelectorAll(`[data-g="${el.dataset.g}"]`).forEach((b) => b.setAttribute("aria-pressed", b === el));
       if (el.dataset.g === "map") tx2("#map-t", MAPS[v].text);
     } else if (a === "start") {
-      const n2 = $2("#nname").value.trim() || "New Brightwater";
+      const n3 = $2("#nname").value.trim() || "New Brightwater";
       $2("#go").textContent = "Surveying the land…";
       setTimeout(() => {
-        newCity({ ...opt, name: n2 }).catch((e) => e?.message === "replaced" || toast("The city could not be started. Reload the page and try again.", "bad", "save")).then(() => $2("#go").textContent = "Found the city");
+        newCity({ ...opt, name: n3 }).catch((e) => e?.message === "replaced" || toast("The city could not be started. Reload the page and try again.", "bad", "save")).then(() => $2("#go").textContent = "Found the city");
       }, 40);
     } else if (a === "cont") {
       const s0 = Object.entries(found).sort((x, y) => y[1].at - x[1].at)[0];
@@ -8679,31 +8851,32 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     else if (k === "weather") {
       G3.weather = e.checked;
     } else if (k === "disasters") C2.disasters = e.checked;
+    else if (k === "smooth") smoothOn(e.checked);
     else if (k === "perf") showPerf(e.checked);
     else if (k === "music") snd.music = e.checked;
     else if (k === "import") {
       const f2 = e.files[0];
-      if (f2) f2.text().then((t2) => {
-        const s = JSON.parse(t2);
+      if (f2) f2.text().then((t3) => {
+        const s = JSON.parse(t3);
         if (!s.c || !MAPS[s.map]) throw 0;
         return loadCity(s);
       }).catch(() => toast("That file is not a Brightwater city.", "bad", "save"));
     }
   }
   async function exportFile() {
-    const t2 = JSON.stringify(pack()), n2 = (C2.name.replace(/[^\w -]/g, "") || "city") + ".json";
+    const t3 = JSON.stringify(pack()), n3 = (C2.name.replace(/[^\w -]/g, "") || "city") + ".json";
     try {
       const d = await window.claude?.use?.("downloads");
       if (d) {
-        await d.save({ filename: n2, data: t2 });
+        await d.save({ filename: n3, data: t3 });
         return;
       }
     } catch {
       return;
     }
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([t2], { type: "application/json" }));
-    a.download = n2;
+    a.href = URL.createObjectURL(new Blob([t3], { type: "application/json" }));
+    a.download = n3;
     a.click();
   }
   function showTitle() {
@@ -8717,9 +8890,9 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
   }
   async function refreshSaves() {
     found = await list();
-    const n2 = Object.keys(found).length;
-    $2("#t-cont").hidden = $2("#t-loadb").hidden = !n2;
-    if (n2) {
+    const n3 = Object.keys(found).length;
+    $2("#t-cont").hidden = $2("#t-loadb").hidden = !n3;
+    if (n3) {
       const s = Object.values(found).sort((a, b) => b.at - a.at)[0];
       tx2("#t-cn", s.name);
     }
@@ -8746,8 +8919,8 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     if (!p) pools2.set(id, p = new LodPool(R.scene, id, R.city, "b"));
     b.pool = p;
     p.add(b);
-    const t2 = b.s ? [1, 1, 1] : TINT[ZONES[b.z].k][Math.floor(b.seed * 97) % TINT[ZONES[b.z].k].length];
-    p.data(b.slot, ...t2, b.seed);
+    const t3 = b.s ? [1, 1, 1] : TINT[ZONES[b.z].k][Math.floor(b.seed * 97) % TINT[ZONES[b.z].k].length];
+    p.data(b.slot, ...t3, b.seed);
     pose(b);
     joinBlock(b);
     state(b);
@@ -8808,9 +8981,9 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     if (up > 0 && G2.on) for (let i = 0; i < 14; i++) emit(b.x + Math.random() * b.w - HALF, b.h + Math.random() * mod(b).h, b.y + Math.random() * b.d - HALF, { vy: 0.5, s: 0.03, g: 0.02, l: 1.3, c: 1.3, a: 0.8 });
   };
   ev.path = (p, k) => notePath(p, k);
-  ev.notify = (t2, tone2, k) => {
+  ev.notify = (t3, tone2, k) => {
     if (G2.on) {
-      toast(t2, tone2, k);
+      toast(t3, tone2, k);
       play(tone2 === "bad" ? "no" : "note");
     }
   };
@@ -8820,9 +8993,9 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
       play("alarm");
     }
   };
-  ev.level = (n2, L2) => {
+  ev.level = (n3, L2) => {
     if (!G2.on) return;
-    levelUp(n2, L2);
+    levelUp(n3, L2);
     play("level");
     for (let i = 0; i < 9; i++) setTimeout(() => {
       firework(R.c.x + (Math.random() - 0.5) * 16, 6 + Math.random() * 4, R.c.z + (Math.random() - 0.5) * 16);
@@ -8884,12 +9057,14 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
   async function newCity(o) {
     await swap("new", o);
     leaveTitle();
+    fresh();
     begin();
     home(o.start === "town" ? 34 : 26);
   }
   async function loadCity(s) {
     await swap("load", s);
     leaveTitle();
+    fresh();
     begin();
     home(36);
   }
@@ -8902,13 +9077,13 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     enter2();
   }
   function home(d) {
-    let x = 0, y = 0, n2 = 0;
+    let x = 0, y = 0, n3 = 0;
     for (const b of C2.b.values()) {
       x += b.x;
       y += b.y;
-      n2++;
+      n3++;
     }
-    Object.assign(R.c, { tx: n2 ? x / n2 - HALF : 44 - HALF, tz: n2 ? y / n2 - HALF : 0, tyaw: 0.62, tpitch: 0.8, tdist: d });
+    Object.assign(R.c, { tx: n3 ? x / n3 - HALF : 44 - HALF, tz: n3 ? y / n3 - HALF : 0, tyaw: 0.62, tpitch: 0.8, tdist: d });
   }
   function setSpeed(s) {
     G2.speed = s;
@@ -8926,11 +9101,11 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     undoState(undo.length);
     if (!u) return;
     if (u.tiles) {
-      for (const [i, r, z, t2] of u.tiles) {
+      for (const [i, r, z, t3] of u.tiles) {
         if (W.bid[i] && r) continue;
         W.road[i] = r;
         if (!W.road[i]) W.zone[i] = z;
-        W.tree[i] = t2;
+        W.tree[i] = t3;
       }
       dirty.net = dirty.cov = dirty.lots = true;
       W.ver.road++;
@@ -8949,23 +9124,23 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     play("tap");
   }
   var undoCount = () => undo.length;
-  function setTool(t2) {
-    G2.tool = t2;
+  function setTool(t3) {
+    G2.tool = t3;
     drag = null;
     G2.gp = null;
     ghost(null);
     showTiles(null);
     cost(null);
-    R.gridT = t2 ? t2.k === "road" || t2.k === "place" || t2.k === "land" ? 0.8 : 1 : 0;
-    R.zoneT = t2 && (t2.k === "zone" || t2.k === "road" || t2.k === "place") ? 1 : 0;
-    if (t2?.k === "place") {
-      const c = S[t2.s];
+    R.gridT = t3 ? t3.k === "road" || t3.k === "place" || t3.k === "land" ? 0.8 : 1 : 0;
+    R.zoneT = t3 && (t3.k === "zone" || t3.k === "road" || t3.k === "place") ? 1 : 0;
+    if (t3?.k === "place") {
+      const c = S[t3.s];
       G2.autoView = c.cov ? c.cov[0] : c.park ? "park" : c.pol && c.pol[1] > 0.5 ? "pol" : "";
-    } else if (t2) G2.autoView = t2.k === "road" && t2.up ? "traffic" : "";
+    } else if (t3) G2.autoView = t3.k === "road" && t3.up ? "traffic" : "";
     else G2.autoView = "";
     G2.viewD = true;
-    if (t2) select(null);
-    toolState(t2);
+    if (t3) select(null);
+    toolState(t3);
   }
   function setView2(v) {
     G2.view = v;
@@ -9046,11 +9221,11 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     }
     return false;
   };
-  function plan(t2, a, b, flip) {
+  function plan(t3, a, b, flip) {
     const o = { list: [], cost: 0, why: "", show: [] };
-    if (t2.k === "road") {
+    if (t3.k === "road") {
       for (const [x, y] of line(a, b, flip)) {
-        const e = roadOk(x, y, t2.t);
+        const e = roadOk(x, y, t3.t);
         if (e === "same" || inMap(x, y) && W.hwy[idx(x, y)]) {
           o.show.push([x, y, DIM]);
           continue;
@@ -9061,7 +9236,7 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
           o.stop = true;
         } else {
           o.list.push([x, y]);
-          o.cost += roadCost(x, y, t2.t);
+          o.cost += roadCost(x, y, t3.t);
           o.show.push([x, y, OK]);
         }
       }
@@ -9069,15 +9244,15 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
         const i = o.show.findIndex((s) => s[2] === NO);
         const keep = new Set(o.show.slice(0, i).map((s) => s[0] + "," + s[1]));
         o.list = o.list.filter((s) => keep.has(s[0] + "," + s[1]));
-        o.cost = o.list.reduce((s, [x, y]) => s + roadCost(x, y, t2.t), 0);
+        o.cost = o.list.reduce((s, [x, y]) => s + roadCost(x, y, t3.t), 0);
       }
-    } else if (t2.k === "zone") {
-      const c = t2.z ? ZC[t2.z] : [1, 0.5, 0.4];
+    } else if (t3.k === "zone") {
+      const c = t3.z ? ZC[t3.z] : [1, 0.5, 0.4];
       let far2 = 0;
       for (const [x, y] of rect(a, b)) {
         const i = idx(x, y);
         if (!owned(x, y) || W.road[i] || W.water[i]) continue;
-        if (!t2.z) {
+        if (!t3.z) {
           if (W.zone[i]) {
             o.list.push([x, y]);
             o.show.push([x, y, c]);
@@ -9085,18 +9260,18 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
           continue;
         }
         const g = W.bid[i] ? C2.b.get(W.bid[i]) : null;
-        if (!W.build[i] || g && g.s || g && g.z === t2.z || W.zone[i] === t2.z) continue;
+        if (!W.build[i] || g && g.s || g && g.z === t3.z || W.zone[i] === t3.z) continue;
         if (!nearRoad(x, y)) {
           far2++;
           o.show.push([x, y, DIM]);
           continue;
         }
         o.list.push([x, y]);
-        o.cost += ZONES[t2.z].cost;
+        o.cost += ZONES[t3.z].cost;
         o.show.push([x, y, c]);
       }
-      if (!o.list.length) o.why = !owned(b.x, b.y) ? "You do not own this land yet" : far2 ? "Zones must be within 3 tiles of a street" : t2.z ? "Nothing to zone here" : "No zoning here";
-    } else if (t2.k === "raze") {
+      if (!o.list.length) o.why = !owned(b.x, b.y) ? "You do not own this land yet" : far2 ? "Zones must be within 3 tiles of a street" : t3.z ? "Nothing to zone here" : "No zoning here";
+    } else if (t3.k === "raze") {
       const bs = /* @__PURE__ */ new Set();
       for (const [x, y] of rect(a, b)) {
         const i = idx(x, y);
@@ -9117,15 +9292,15 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
       o.cost = -o.b.reduce((s, g) => s + (g.s ? S[g.s].cost * 0.25 : 0), 0) + o.b.filter((g) => g.z && !g.ab).length * 20;
       for (const g of o.b) for (let j = g.y; j < g.y + g.d; j++) for (let i = g.x; i < g.x + g.w; i++) o.show.push([i, j, NO]);
       if (!o.show.length) o.why = owned(b.x, b.y) ? "Nothing to clear here" : "You do not own this land yet";
-    } else if (t2.k === "land") {
-      const r = t2.m === "tree" ? 1 : 1;
+    } else if (t3.k === "land") {
+      const r = t3.m === "tree" ? 1 : 1;
       for (const [x, y] of rect({ x: b.x - r, y: b.y - r }, { x: b.x + r, y: b.y + r })) {
         const i = idx(x, y);
         if (!owned(x, y)) {
           o.why = "You do not own this land yet";
           continue;
         }
-        if (t2.m === "tree") {
+        if (t3.m === "tree") {
           if (!W.road[i] && !W.bid[i] && !W.water[i] && W.tree[i] < 2) {
             o.list.push([x, y]);
             o.cost += 12;
@@ -9139,7 +9314,7 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
         }
       }
       if (o.list.length) o.why = "";
-    } else if (t2.k === "area") {
+    } else if (t3.k === "area") {
       const ax = b.x / AREA | 0, ay = b.y / AREA | 0;
       o.area = ay * 4 + ax;
       if (W.own[o.area]) o.why = "You already own this district";
@@ -9166,7 +9341,7 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     const i = idx(x, y);
     return [i, W.road[i], W.zone[i], W.tree[i]];
   });
-  function commit(t2, o) {
+  function commit(t3, o) {
     if (o.poor || o.why && !o.list.length && !o.b?.length) {
       if (o.why) {
         toast(o.why, "warn", "tool");
@@ -9174,27 +9349,27 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
       }
       return;
     }
-    if (t2.k === "road") {
+    if (t3.k === "road") {
       if (!o.list.length) return;
       const u = snap(o.list);
-      for (const [x, y] of o.list) setRoad(x, y, t2.t);
+      for (const [x, y] of o.list) setRoad(x, y, t3.t);
       pay(o.cost, "Construction");
       pushUndo({ tiles: u, cost: o.cost });
       play("road");
       if (o.why) toast(o.why, "warn", "tool");
-    } else if (t2.k === "zone") {
+    } else if (t3.k === "zone") {
       const u = snap(o.list);
       for (const [x, y] of o.list) {
         const g = at(x, y);
-        if (g && !g.s && t2.z) removeB(g);
-        W.zone[idx(x, y)] = t2.z;
+        if (g && !g.s && t3.z) removeB(g);
+        W.zone[idx(x, y)] = t3.z;
       }
       pay(o.cost, "Construction");
       dirty.lots = true;
       W.ver.zone++;
       pushUndo({ tiles: u, cost: o.cost });
       play("zone");
-    } else if (t2.k === "raze") {
+    } else if (t3.k === "raze") {
       if (!o.list.length && !o.b.length) return;
       const u = snap(o.list);
       for (const b of o.b) removeB(b);
@@ -9208,7 +9383,7 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
       pay(o.cost, "Construction");
       if (!o.b.length) pushUndo({ tiles: u, cost: 0 });
       play("raze");
-    } else if (t2.k === "area") {
+    } else if (t3.k === "area") {
       if (o.why) return;
       W.own[o.area] = 1;
       C2.areas++;
@@ -9221,13 +9396,13 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     }
   }
   var landT = 0;
-  function landStroke(t2, b, dt) {
+  function landStroke(t3, b, dt) {
     if ((landT -= dt) > 0) return;
     landT = 0.11;
-    const o = plan(t2, b, b);
+    const o = plan(t3, b, b);
     if (!o.list.length || o.poor) return;
     pay(o.cost, "Construction");
-    if (t2.m === "tree") {
+    if (t3.m === "tree") {
       for (const [x, y] of o.list) if (Math.random() < 0.7) {
         W.tree[idx(x, y)] = Math.min(3, W.tree[idx(x, y)] + 1);
       }
@@ -9253,7 +9428,7 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     for (const [k, [x, y]] of cs) {
       const d = Math.hypot(x - b.x - 0.5, y - b.y - 0.5), w = clamp(1.25 - d * 0.45, 0.1, 1);
       uh.push([k, W.H[k]]);
-      W.H[k] = t2.m === "up" ? Math.min(9, W.H[k] + 0.16 * w) : t2.m === "down" ? Math.max(-2, W.H[k] - 0.16 * w) : W.H[k] + (tgt - W.H[k]) * 0.5;
+      W.H[k] = t3.m === "up" ? Math.min(9, W.H[k] + 0.16 * w) : t3.m === "down" ? Math.max(-2, W.H[k] - 0.16 * w) : W.H[k] + (tgt - W.H[k]) * 0.5;
       edits.set(k, W.H[k]);
     }
     if (drag) {
@@ -9272,7 +9447,7 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     terrD = true;
   }
   function ghostAt(p) {
-    const t2 = G2.tool, c = S[t2.s];
+    const t3 = G2.tool, c = S[t3.s];
     if (!p) return;
     let r = G2.rot, w = r % 2 ? c.d : c.w, d = r % 2 ? c.w : c.d, x = Math.round(p.wx + HALF - w / 2), y = Math.round(p.wz + HALF - d / 2);
     const fr2 = frontage(x, y, w, d);
@@ -9288,11 +9463,11 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
         y = Y2;
       }
     } else r = fr2;
-    const why = canPlace(t2.s, x, y, r);
+    const why = canPlace(t3.s, x, y, r);
     G2.gp = { x, y, r, w, d, why };
     const ok = !why;
     const h = inMap(x, y) && inMap(x + w, y + d) ? Math.max(0, lotHeight(x, y, w, d)) : 0.3;
-    ghost("S_" + t2.s, x + w / 2 - HALF, h, y + d / 2 - HALF, r * Math.PI / 2, ok);
+    ghost("S_" + t3.s, x + w / 2 - HALF, h, y + d / 2 - HALF, r * Math.PI / 2, ok);
     const L2 = [];
     for (let j = y; j < y + d; j++) for (let i = x; i < x + w; i++) if (inMap(i, j)) L2.push([i, j, ok ? OK : NO]);
     const rad = c.park ? c.park[0] : 0;
@@ -9300,17 +9475,17 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     cost(c.cost, why, px, py);
   }
   function confirmGhost() {
-    const g = G2.gp, t2 = G2.tool;
-    if (!g || t2?.k !== "place") return;
+    const g = G2.gp, t3 = G2.tool;
+    if (!g || t3?.k !== "place") return;
     if (g.why) {
       toast(g.why, "warn", "tool");
       play("no");
       return;
     }
-    const b = place(t2.s, g.x, g.y, g.r);
-    pushUndo({ b, cost: S[t2.s].cost });
+    const b = place(t3.s, g.x, g.y, g.r);
+    pushUndo({ b, cost: S[t3.s].cost });
     play("build");
-    if (S[t2.s].one) setTool(null);
+    if (S[t3.s].one) setTool(null);
     else if (touch2) {
       G2.gp = null;
       ghost(null);
@@ -9334,10 +9509,10 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     return b ? b.h + height(b) : 0;
   };
   var planePt = (x, y) => {
-    const q = ray(x, y), t2 = (R.c.y - q.origin.y) / q.direction.y;
-    return t2 > 0 && t2 < 600 ? [q.origin.x + q.direction.x * t2, q.origin.z + q.direction.z * t2] : null;
+    const q = ray(x, y), t3 = (R.c.y - q.origin.y) / q.direction.y;
+    return t3 > 0 && t3 < 600 ? [q.origin.x + q.direction.x * t3, q.origin.z + q.direction.z * t3] : null;
   };
-  var isDrag = (t2) => t2 && t2.k !== "place" && t2.k !== "area";
+  var isDrag = (t3) => t3 && t3.k !== "place" && t3.k !== "area";
   function bindInput(cv) {
     cv.addEventListener("contextmenu", (e) => e.preventDefault());
     cv.addEventListener("pointerdown", (e) => {
@@ -9361,16 +9536,16 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
         gest = { d: Math.hypot(a.x - b.x, a.y - b.y), an: Math.atan2(b.y - a.y, b.x - a.x), dist: R.c.tdist, yaw: R.c.tyaw, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2, p: R.c.tpitch };
         return;
       }
-      const t2 = G2.tool;
-      if (e.button === 0 && isDrag(t2)) {
+      const t3 = G2.tool;
+      if (e.button === 0 && isDrag(t3)) {
         const p = pick(px, py, null);
         if (p?.in) {
           drag = { a: p, b: p, lv: corner(p.x, p.y) };
           hov = p;
         }
-      } else if (e.button === 0 && t2) {
+      } else if (e.button === 0 && t3) {
         hov = pick(px, py);
-        if (t2.k === "place") ghostAt(hov);
+        if (t3.k === "place") ghostAt(hov);
       }
       if (!drag && (e.button === 0 || e.button === 1)) {
         const g = planePt(px, py);
@@ -9442,26 +9617,26 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
         return;
       }
       if (!q || !G2.on) return;
-      const t2 = G2.tool;
+      const t3 = G2.tool;
       if (drag) {
-        if (t2?.k === "land") {
+        if (t3?.k === "land") {
           if (drag.uh) pushUndo({ h: [...drag.uh], cost: drag.uc });
-        } else if (e.type !== "pointercancel") commit(t2, plan(t2, drag.a, drag.b, e.shiftKey));
+        } else if (e.type !== "pointercancel") commit(t3, plan(t3, drag.a, drag.b, e.shiftKey));
         drag = null;
         showTiles(null);
         cost(null);
         return;
       }
       if (q.moved || Math.hypot(e.clientX - q.sx, e.clientY - q.sy) > 8) {
-        if (!(touch2 && t2?.k === "place")) return;
+        if (!(touch2 && t3?.k === "place")) return;
       }
       if (q.b === 2) {
-        if (t2) setTool(null);
+        if (t3) setTool(null);
         else select(null);
         return;
       }
       if (q.b !== 0) return;
-      if (t2?.k === "place") {
+      if (t3?.k === "place") {
         if (touch2) confirmBar(true);
         else {
           hov = pick(e.clientX, e.clientY);
@@ -9470,15 +9645,15 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
         }
         return;
       }
-      if (t2?.k === "area") {
+      if (t3?.k === "area") {
         const p2 = pick(e.clientX, e.clientY);
         if (p2?.in) {
-          const o = plan(t2, p2, p2);
+          const o = plan(t3, p2, p2);
           if (touch2 && G2.areaPick !== o.area) {
             G2.areaPick = o.area;
             showTiles(o.show);
             cost(o.cost, o.why || "Tap again to buy", px, py);
-          } else commit(t2, o);
+          } else commit(t3, o);
         }
         return;
       }
@@ -9571,14 +9746,14 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     if (keys.has("-")) c.tdist *= 1 + dt * 1.4;
   }
   function toolFrame(dt) {
-    const t2 = G2.tool;
-    if (!t2) return;
+    const t3 = G2.tool;
+    if (!t3) return;
     if (drag) {
-      if (t2.k === "land") {
+      if (t3.k === "land") {
         const p = pick(px, py);
         if (p?.in) {
-          landStroke(t2, p, dt);
-          showTiles(plan(t2, p, p).show);
+          landStroke(t3, p, dt);
+          showTiles(plan(t3, p, p).show);
           cost(null);
         }
         return;
@@ -9586,7 +9761,7 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
       const key2 = drag.b.x + "," + drag.b.y + keys.has("shift");
       if (key2 !== drag.key) {
         drag.key = key2;
-        const o = plan(t2, drag.a, drag.b, keys.has("shift"));
+        const o = plan(t3, drag.a, drag.b, keys.has("shift"));
         showTiles(o.show);
         cost(o.cost, o.why, px, py, o.list.length);
       } else moveCost(px, py);
@@ -9596,9 +9771,9 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     hovD = false;
     hov = pick(px, py);
     if (!hov) return;
-    if (t2.k === "place") ghostAt(hov);
+    if (t3.k === "place") ghostAt(hov);
     else if (hov.in) {
-      const o = plan(t2, hov, hov);
+      const o = plan(t3, hov, hov);
       showTiles(o.show.length ? o.show : [[hov.x, hov.y, NO]]);
       cost(o.cost, o.why, px, py);
     } else {
@@ -9607,19 +9782,19 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     }
   }
   var cnt = (s) => {
-    let n2 = 0;
-    for (const b of C2.b.values()) if (b.s === s || Array.isArray(s) && s.includes(b.s)) n2++;
-    return n2;
+    let n3 = 0;
+    for (const b of C2.b.values()) if (b.s === s || Array.isArray(s) && s.includes(b.s)) n3++;
+    return n3;
   };
   var roads = () => {
-    let n2 = 0;
-    for (let i = 0; i < N * N; i++) if (W.road[i] && !W.hwy[i]) n2++;
-    return n2;
+    let n3 = 0;
+    for (let i = 0; i < N * N; i++) if (W.road[i] && !W.hwy[i]) n3++;
+    return n3;
   };
   var zoned = (z) => {
-    let n2 = 0;
-    for (let i = 0; i < N * N; i++) if (z.includes(W.zone[i])) n2++;
-    return n2;
+    let n3 = 0;
+    for (let i = 0; i < N * N; i++) if (z.includes(W.zone[i])) n3++;
+    return n3;
   };
   var GOALS = [
     ["Lay 12 tiles of street from the end of the highway", () => roads() / 12, 1500, "roads"],
@@ -9634,9 +9809,9 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     ["Open a primary school and a clinic", () => (Math.min(1, cnt("school")) + Math.min(1, cnt(["clinic", "hospital"]))) / 2, 3500, "school"],
     ["Reach 1,000 residents", () => C2.pop / 1e3, 8e3, ""],
     ["Turn a busy street into an avenue: 10 tiles", () => {
-      let n2 = 0;
-      for (let i = 0; i < N * N; i++) if (W.road[i] === 2) n2++;
-      return n2 / 10;
+      let n3 = 0;
+      for (let i = 0; i < N * N; i++) if (W.road[i] === 2) n3++;
+      return n3 / 10;
     }, 4e3, "roads"],
     ["Lift average happiness to 70", () => C2.happy / 70, 6e3, "parks"],
     ["Buy a new district", () => C2.areas - 2, 5e3, "land"],
@@ -9687,7 +9862,6 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
   var saveT = 0;
   var goalT = 0;
   var fps = 60;
-  var slow = 0;
   G2.fps = () => fps;
   function sync() {
     const v = W.ver;
@@ -9748,7 +9922,7 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     }
     P2.lock?.();
   }
-  function step2(dt, draw = true) {
+  function step22(dt, draw = true) {
     const sp = G2.speed, st = P2.on;
     let days = 0, cars3 = false;
     if (G2.on) {
@@ -9798,25 +9972,16 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
       tick(R.c.dist, C2.pop);
     }
   }
-  function loop(t2) {
+  onStep((q, done) => toast(done ? "Graphics set to " + q + " to keep things smooth." : `${q[0].toUpperCase() + q.slice(1)} graphics are heavy for this computer. A lower setting will look sharper and run faster.`, "", "qual"));
+  function loop(t3) {
     requestAnimationFrame(loop);
     if (G2.hold) return;
-    const real = (t2 - last3) / 1e3 || 0.016, dt = Math.min(0.1, real);
-    last3 = t2;
+    const real = (t3 - last3) / 1e3 || 0.016, dt = Math.min(0.1, real);
+    last3 = t3;
     fps = fps * 0.95 + 0.05 / Math.max(1e-3, dt);
-    step2(dt);
+    step22(dt);
     perfFrame(real);
-    if (R.auto && document.visibilityState === "visible" && dt < 0.1) {
-      slow = fps < 26 ? slow + dt : Math.max(0, slow - dt);
-      if (slow > 5) {
-        slow = -8;
-        const q = ["ultra", "high", "medium", "low"], i = q.indexOf(R.quality);
-        if (i < 3) {
-          setQuality(q[i + 1]);
-          quality();
-        }
-      }
-    }
+    govern(real);
   }
   async function titleScene() {
     G2.title = false;
@@ -9841,8 +10006,8 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
 
   // src/main.js
   var { initAgents: initAgents2 } = agents_exports;
-  var say2 = (t2) => {
-    document.querySelector("#t-load0").textContent = t2;
+  var say2 = (t3) => {
+    document.querySelector("#t-load0").textContent = t3;
   };
   var wait = () => new Promise((r) => setTimeout(r, 16));
   async function boot(data) {
@@ -9854,7 +10019,7 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
       const cv = document.querySelector("#view");
       const q = new URLSearchParams(location.search).get("q");
       const mob = matchMedia("(pointer:coarse)").matches;
-      R.quality = q || (mob ? "medium" : "high");
+      R.quality = q || firstQuality(mob);
       R.auto = !q;
       init(cv);
       initAgents2();
