@@ -18,8 +18,9 @@ and the first handoff are gone.
 Edit `src/` and `dist/index.html`. `dist/game.js` is generated. `dist/three-bundle.js` is three.js with the
 post-processing passes, as a global `THREE`.
 
-Netlify serves the top level of the GitHub repo (`muteeb360/citybuilder`), one folder above this one. The build
-copies the three files in `dist/` there, so commit both. The claude.ai artifact is published separately.
+The GitHub repo is `muteeb360/citybuilder`, with this folder as its top level. Netlify deploys each push to `main` and
+serves `dist/` (set in `netlify.toml`), so run the build and commit `dist/` too. The claude.ai artifact is published
+separately.
 
 ## Files
 

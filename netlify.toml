@@ -1,0 +1,3 @@
+# Netlify serves the built game from dist/. It is committed, so there is nothing to build there.
+[build]
+  publish = "dist"
