@@ -3,13 +3,14 @@
 // when told to, and answers each message with what changed. build.mjs wraps this file in a function that
 // takes `self`, so the same code can also run on the page if a browser refuses to start a worker.
 import { N, hash2, idx, clamp } from "./util.js";
-import { W, generate, lotHeight, refreshTiles } from "./world.js";
+import { W, generate, refreshTiles } from "./world.js";
 import { sums } from "./check.js";
-import { C2, dirty, ev, f, grant, loan, pay, put2, record, removeB, reset, setB } from "./city.js";
+import { C2, box, boxesMeet, cells, clash, dirty, ev, f, frees, grant, loan, pay, put2, record, removeB, reset, setB, unrecord } from "./city.js";
 import { dayTick, fresh, prime, traffic_ } from "./sim.js";
 import { planTown } from "./town.js";
 import { edits } from "./save.js";
 import { unpack } from "./restore.js";
+import { fromTiles, list, packNet, refreshNet, settle, unpackNet } from "./net.js";
 
 const IDS = 512;
 // values the page decides; everything else in the city state comes from here
@@ -22,7 +23,7 @@ ev.added = (b) => say("add", record(b));
 ev.removed = (b, burn) => say("rem", b.id, burn ? 1 : 0);
 ev.changed = (b) => quiet || touched.add(b);
 ev.remodel = (b, up) => say("mod", b.id, b.lv, up);
-ev.path = (p, kind) => say("path", p, kind);
+ev.path = (a, b, kind) => say("path", a, b, kind);
 ev.notify = (t, tone, k) => say("note", t, tone, k);
 ev.fire = (b) => say("fire", b.id);
 ev.level = (n, L) => say("level", n, L);
@@ -67,6 +68,16 @@ const numbers = () => {
   return a;
 };
 
+const loads = () => {
+  const a = new Float32Array(list.length * 2);
+  list.forEach((s, i) => a.set(s.ld, i * 2));
+  return a;
+};
+const raise = (i, h) => {
+  W.H[i] = h;
+  edits.set(i, h);
+};
+
 // the whole city, after a new game or a load
 function full() {
   log = [];
@@ -74,13 +85,12 @@ function full() {
   histN = C2.hist.length;
   const c = {};
   for (const k in C2) if (k !== "b") c[k] = C2[k];
-  return { full: 1, map: W.map, ids: ids(), c, H: W.H.slice(), road: W.road.slice(), zone: W.zone.slice(), tree: W.tree.slice(), burnt: W.burnt.slice(), own: W.own.slice(), hwy: W.hwy.slice(), edits: [...edits], b: [...C2.b.values()].map(record), f: maps(true) };
+  return { full: 1, map: W.map, ids: ids(), c, H: W.H.slice(), net: packNet(), ld: loads(), zone: W.zone.slice(), tree: W.tree.slice(), burnt: W.burnt.slice(), own: W.own.slice(), hwy: W.hwy.slice(), edits: [...edits], b: [...C2.b.values()].map(record), f: maps(true) };
 }
 
 function load(s) {
   unpack(s, (b) => {
     b.seed = hash2(b.x, b.y, b.id);
-    b.h = lotHeight(b.x, b.y, b.w, b.d);
     b.trash = b.bad = b.fire = 0;
     b.prob = "";
     b.pw = b.wa = 1;
@@ -96,7 +106,7 @@ const doing = {
     if (o.start === "town") {
       planTown(1);
       C2.goal = 99;
-    }
+    } else roads();
     return full();
   },
   title() {
@@ -113,13 +123,16 @@ const doing = {
   },
   grid(k, a) {
     W[k].set(a);
-    if (k === "road") {
-      dirty.net = dirty.cov = true;
-      // a house may have gone up here a moment before the page heard about it: the road wins
-      for (let i = 0; i < N * N; i++) if (W.road[i] && W.bid[i]) drop(W.bid[i]);
-    }
     if (k === "tree") for (let i = 0; i < N * N; i++) if (W.bid[i]) W.tree[i] = 0;
     dirty.lots = true;
+  },
+  net(o) {
+    unpackNet(o);
+    refreshNet();
+    refreshTiles();
+    dirty.net = dirty.cov = dirty.lots = true;
+    // a house may have gone up here a moment before the page heard about it: the road wins
+    for (const b of [...C2.b.values()]) if (clash(b)) removeB(b);
   },
   height(a) {
     W.H.set(a);
@@ -128,7 +141,11 @@ const doing = {
     dirty.lots = true;
   },
   put(r) {
-    for (let y = r[3]; y < r[3] + r[5]; y++) for (let x = r[2]; x < r[2] + r[4]; x++) if (W.bid[idx(x, y)]) drop(W.bid[idx(x, y)]);
+    const n = unrecord(r);
+    for (const i of cells(n)) if (W.bid[i]) drop(W.bid[i]);
+    if (n.o) {
+      for (const b of [...frees]) if (boxesMeet(box(b), box(n))) removeB(b);
+    }
     quiet = true;
     put2(null, r);
     quiet = false;
@@ -178,6 +195,13 @@ const doing = {
   }
 };
 
+// the tile map of a new region becomes a road network
+function roads() {
+  fromTiles(W.road.slice(), W.hwy);
+  settle(raise);
+  refreshTiles();
+}
+
 const drop = (id) => {
   const b = C2.b.get(id);
   if (b) removeB(b);
@@ -213,6 +237,7 @@ self.onmessage = (e) => {
       out.c = scalars(SEND);
       out.days = days;
       if (days) out.n = numbers();
+      if (fresh.delete("ld")) out.ld = loads();
       if (fresh.size) out.f = maps();
       const last = C2.hist[C2.hist.length - 1];
       if (days && last && last[0] !== histN) {

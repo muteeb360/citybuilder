@@ -1,8 +1,9 @@
 // Brightwater: render.js
 import { G, HALF, M, N, clamp, hash2, idx, inMap, lerp, sstep, wx, wz } from "./util.js";
-import { W, corner, ground, owned, roadCorner } from "./world.js";
-import { RoadLayer, roadTexture } from "./roads.js";
-import { mask } from "./roadinfo.js";
+import { W, corner, ground, owned } from "./world.js";
+import { RoadLayer, holes, roadTexture } from "./roads.js";
+import { along, roadAt } from "./net.js";
+import { boxDist, box, frees } from "./city.js";
 import { BS, RANGES, SHADOW, TreeSet, V, addStatic, bakeInit, blockAt, blocks, forget, look, update } from "./blocks.js";
 import { OverPass, ScenePass } from "./passes.js";
 import { Terrain } from "./terrain.js";
@@ -112,11 +113,25 @@ function buildTrees() {
 
 // what each tile showed last time, so only blocks with changed trees are rebuilt
 var shown = new Uint8Array(N * N);
+var near = (u, v) => {
+  for (const b of frees) if (Math.abs(b.x + b.w / 2 - u) < 3 && boxDist(box(b), u, v) < 0.05) return true;
+  return false;
+};
+
+// after the roads change: tunnel mouths and dry cuttings
+function updateRoads(ids) {
+  if (!R.roads.build(ids)) return false;
+  R.ground.open(holes());
+  R.ground.drain();
+  return true;
+}
 
 function updateTrees(ids) {
   const D = new Set(ids || []);
+  for (const id of R.roads.redone || []) D.add(id);
+  R.roads.redone = null;
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-    const i = idx(x, y), t = W.road[i] === 2 ? 100 + mask(x, y) : W.road[i] || W.bid[i] ? 0 : W.tree[i];
+    const i = idx(x, y), t = W.road[i] || W.bid[i] || W.over[i] ? 0 : W.tree[i] + (W.tree[i] && (W.edge[i] || W.brim[i]) ? 10 : 0);
     if (shown[i] === t) continue;
     shown[i] = t;
     D.add(blockAt(wx(x) + 0.5, wz(y) + 0.5).id);
@@ -126,19 +141,20 @@ function updateTrees(ids) {
     R.trees.start(b);
     R.trees.dirt = true;
     b.built = !!R.roads.blk[id] || b.set.size > 0;
+    R.ground.dirt = true; // built blocks keep finer ground
     if (X0 < 0 || Y0 < 0 || X0 >= N || Y0 >= N) continue;
     for (let y = Y0; y < Y0 + BS; y++) for (let x = X0; x < X0 + BS; x++) {
-      const t = shown[idx(x, y)];
-      if (!t || t > 3) continue;
+      const tight = shown[idx(x, y)] > 9, t = shown[idx(x, y)] % 10;
       for (let k = 0; k < t; k++) {
         const u = hash2(x, y, 31 + k * 7) * 0.8 + 0.1, v = hash2(x, y, 57 + k * 7) * 0.8 + 0.1, X = wx(x) + u, Z = wz(y) + v, h = ground(X, Z);
         if (h < 0.08) continue;
+        if (tight && (roadAt(x + u, y + v, undefined, 0.1) || near(x + u, y + v))) continue;
         const q = hash2(x >> 2, y >> 2, 5) * 0.6 + hash2(x, y, 91 + k) * 0.4, kind = h > 2.2 || q < 0.3 ? 1 : q < 0.8 ? 0 : 2;
         const s = 1.1 + hash2(x, y, 13 + k) * 0.9;
         R.trees.add(kind, b, X, h - 0.02, Z, q * 40, s, s * (0.9 + hash2(x, y, 17 + k) * 0.35));
       }
     }
-    for (const a of R.roads.blk[id]?.med || []) for (const o of [-0.25, 0.25]) R.trees.add(2, b, a[0] + (a[3] ? o : 0), a[1], a[2] + (a[3] ? 0 : o), a[0] * 3, 0.62, 0.72);
+    for (const [x, h, z, i, k = 1] of R.roads.blk[id]?.med || []) R.trees.add(i % 3 === 1 && k > 1 ? 0 : 2, b, x, h, z, x * 3, 0.62 * k, 0.72 * k);
   }
 }
 
@@ -493,8 +509,12 @@ function pick(px2, py2, topAt2) {
       const h = topAt2(idx(tx3, ty));
       if (h && y < h) return { x: tx3, y: ty, wx: x, wz: z, hit: 1 };
     }
-    const rd = inMap(tx3, ty) && W.road[idx(tx3, ty)] ? Math.max(g, 0.42) : g;
-    if (y <= rd) return { x: tx3, y: ty, wx: x, wz: z, in: inMap(tx3, ty) };
+    let rd = g;
+    if (inMap(tx3, ty) && y < g + 4) {
+      const i = idx(tx3, ty);
+      if (W.road[i] || W.over[i] || W.edge[i]) rd = Math.max(g, roadAt(x + HALF, z + HALF)?.h ?? g);
+    }
+    if (y <= rd) return { x: tx3, y: ty, wx: x, wz: z, wy: rd, in: inMap(tx3, ty) };
     if (t > 500) break;
   }
   return null;
@@ -509,8 +529,7 @@ function showTiles(list2) {
   let k = 0;
   for (const [x, y, col] of list2) {
     const H = (a, b) => {
-      const r = W.road[idx(clamp(a - 1, 0, N - 1), clamp(b - 1, 0, N - 1))] || W.road[idx(clamp(a, 0, N - 1), clamp(b, 0, N - 1))];
-      return Math.max(0.05, r ? roadCorner(a, b) : corner(a, b)) + 0.045;
+      return Math.max(0.05, corner(a, b), inMap(x, y) && (W.road[idx(x, y)] || W.over[idx(x, y)]) ? (roadAt(x + 0.5, y + 0.5)?.h ?? 0) : 0) + 0.06;
     }, X = wx(x), Z = wz(y), e = 0.03;
     for (const [u, v] of [[0, 0], [0, 1], [1, 1], [0, 0], [1, 1], [1, 0]]) {
       p[k] = X + (u ? 1 - e : e);
@@ -532,6 +551,46 @@ function showTiles(list2) {
 }
 
 var ghosts = /* @__PURE__ */ new Map();
+
+// road previews: strips along curves. L: [{ g, tw, h(d), col, a, b }]
+function showRoad(L, spot) {
+  if (!R.lane) {
+    R.lane = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.62, depthWrite: false, depthTest: false, toneMapped: false, fog: false, side: THREE.DoubleSide }));
+    R.lane.frustumCulled = false;
+    R.lane.renderOrder = 5;
+    R.scene.add(R.lane);
+    R.noAO.push(R.lane);
+  }
+  if (!L?.length && !spot) {
+    R.lane.visible = false;
+    return;
+  }
+  const P = [], C3 = [], put = (p, c) => {
+    P.push(p[0] - HALF, p[1], p[2] - HALF);
+    C3.push(c[0] ** 2.2, c[1] ** 2.2, c[2] ** 2.2);
+  }, p = {};
+  for (const s of L || []) {
+    const a = s.a ?? 0, b = s.b ?? s.g.L, n = Math.max(1, Math.ceil((b - a) / (s.g.straight ? 1 : 0.4)));
+    let o = null;
+    for (let i = 0; i <= n; i++) {
+      const d = a + (b - a) * i / n, h = s.h(d) + 0.05;
+      along(s.g, d, p);
+      const l = [p.x + p.ty * s.tw, h, p.y - p.tx * s.tw], r = [p.x - p.ty * s.tw, h, p.y + p.tx * s.tw];
+      if (o) for (const q of [o[0], o[1], r, o[0], r, l]) put(q, s.col);
+      o = [l, r];
+    }
+  }
+  if (spot) for (let i = 0; i < 24; i++) {
+    const q = (k, r) => [spot.x + Math.cos(k / 24 * 6.2832) * r, spot.h + 0.06, spot.y + Math.sin(k / 24 * 6.2832) * r], a = spot.r - 0.07;
+    for (const v of [q(i, a), q(i, spot.r), q(i + 1, spot.r), q(i, a), q(i + 1, spot.r), q(i + 1, a)]) put(v, spot.col);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(P, 3));
+  g.setAttribute("color", new THREE.Float32BufferAttribute(C3, 3));
+  R.lane.geometry.dispose();
+  R.lane.geometry = g;
+  R.lane.visible = true;
+}
 
 function ghost(id, x, y, z, ry, ok) {
   for (const [k, g2] of ghosts) g2.mesh.visible = k === id;
@@ -614,4 +673,4 @@ function thumbStep() {
   res(cv.toDataURL());
 }
 
-export { setScale, R, RAMP, ZC, camUpdate, cockpit, frame, ghost, init, pick, ray, resize, setHour, setOverlay, setQuality, showTiles, streetCam, streetLook, thumb, thumbStep, updateFar, updateTerrain, updateTrees, updateZones };
+export { setScale, R, RAMP, ZC, camUpdate, cockpit, frame, ghost, init, pick, ray, resize, setHour, setOverlay, setQuality, showRoad, showTiles, streetCam, streetLook, thumb, thumbStep, updateFar, updateRoads, updateTerrain, updateTrees, updateZones };

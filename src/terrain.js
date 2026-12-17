@@ -2,7 +2,7 @@
 // One vertex grid for the whole region. Each block picks a triangle pattern: full detail where the ground is
 // rough or close, coarser where the error would be under a pixel or so. Block edges always keep every vertex,
 // so neighbours with different detail meet without cracks.
-import { G, N } from "./util.js";
+import { G, M, N } from "./util.js";
 import { W } from "./world.js";
 import { BN, BS, Picked, SHADOW, V, blocks } from "./blocks.js";
 
@@ -73,6 +73,53 @@ export class Terrain {
     this.idx = blocks.map((b) => STEPS.map(() => null));
     this.old = null;
     this.dirt = true;
+    // the ground around tunnel mouths, cut finer so it can have a hole (see holes in roads.js)
+    this.patch = new THREE.Mesh(new THREE.BufferGeometry(), mat);
+    this.patch.receiveShadow = true;
+    this.patch.visible = false;
+    scene.add(this.patch);
+    this.gone = blocks.map(() => null);
+    this.dry = "";
+  }
+  open({ tiles, P, N: nn }) {
+    const now = blocks.map(() => null);
+    for (const t of tiles) {
+      const [x, y] = t.split(",").map(Number), i = x + M, j = y + M, b = (j / BS | 0) * BN + (i / BS | 0);
+      (now[b] ||= new Set()).add((j % BS) * BS + i % BS);
+    }
+    blocks.forEach((b) => {
+      const k = (s) => s ? [...s].sort().join() : "";
+      if (k(now[b.id]) !== k(this.gone[b.id])) {
+        this.idx[b.id] = STEPS.map(() => null);
+        this.dirt = true;
+        this.pm.key = "";
+      }
+    });
+    this.gone = now;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(P, 3));
+    g.setAttribute("normal", new THREE.Float32BufferAttribute(nn, 3));
+    this.patch.geometry.dispose();
+    this.patch.geometry = g;
+    this.patch.visible = P.length > 0;
+  }
+  // Road cuttings may lie below the sea. The water is told they are dry.
+  drain() {
+    const d = this.tex.image.data, now = [];
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      const i = y * N + x;
+      if (!W.road[i] && !W.edge[i]) continue;
+      for (const [u, v] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
+        const a = (y + v + M) * Qn + x + u + M;
+        if (W.H[a] < 0.06) now.push(a);
+      }
+    }
+    const k = now.join();
+    if (k === this.dry) return;
+    for (const a of this.dry ? this.dry.split(",") : []) d[a] = THREE.DataUtils.toHalfFloat(W.H[a]);
+    for (const a of now) d[a] = THREE.DataUtils.toHalfFloat(1);
+    this.dry = k;
+    this.tex.needsUpdate = true;
   }
   // Reads the height map again; returns the ids of blocks that changed.
   refresh() {
@@ -107,6 +154,7 @@ export class Terrain {
       this.at[k].needsUpdate = true;
     }
     this.tex.needsUpdate = true;
+    this.dry = "";
     const out = [];
     for (let j = Math.max(0, (r0 - 1) / BS | 0); j <= Math.min(BN - 1, r1 / BS | 0); j++) for (let i = Math.max(0, (c0 - 1) / BS | 0); i <= Math.min(BN - 1, c1 / BS | 0); i++) {
       const b = blocks[j * BN + i];
@@ -139,7 +187,11 @@ export class Terrain {
     }
   }
   list(b, k) {
-    return this.idx[b.id][k] ||= tmpl[k].map((v) => v + b.j * BS * Qn + b.i * BS);
+    if (this.idx[b.id][k]) return this.idx[b.id][k];
+    const base = b.j * BS * Qn + b.i * BS, gone = this.gone[b.id];
+    let t = tmpl[k];
+    if (gone) t = t.filter((_, i) => !gone.has(i / 6 | 0)); // full detail: 6 numbers for each tile, row by row
+    return this.idx[b.id][k] = t.map((v) => v + base);
   }
   gather() {
     this.dirt = false;
@@ -148,9 +200,10 @@ export class Terrain {
     for (const b of blocks) {
       const e = this.err[b.id];
       if (b.vis && b.gh > -1.15) {
-        const tol = Math.min(b.d * V.q.err, b.built ? 0.012 : 9);
+        const tol = Math.min(b.d * V.q.err, b.built ? 0.01 : 9);
         let k = 3;
         while (k && e[k] > tol) k--;
+        if (this.gone[b.id]) k = 0;
         A.push(this.list(b, k));
         ka += b.id + "." + k + ",";
       }

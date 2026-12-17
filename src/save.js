@@ -1,6 +1,7 @@
 // Brightwater: save.js
 import { W } from "./world.js";
 import { C2 } from "./city.js";
+import { packNet } from "./net.js";
 
 var b64 = (u) => {
   let s = "";
@@ -32,8 +33,8 @@ var edits = /* @__PURE__ */ new Map();
 function pack() {
   const c = {};
   for (const k of KEYS2) c[k] = C2[k];
-  const r1 = (n) => Math.round(n * 10) / 10;
-  return { v: 1, map: W.map, at: Date.now(), c, road: rle(W.road), zone: rle(W.zone), tree: rle(W.tree), burnt: rle(W.burnt), own: [...W.own], h: [...edits].flatMap(([k, v]) => [k, Math.round(v * 100) / 100]), b: [...C2.b.values()].map((b) => [b.id, b.s || b.z, b.x, b.y, b.rot, b.lv, b.v, r1(b.pop), r1(b.job), r1(b.hap), b.ab ? 1 : 0, r1(b.bt), b.w, b.d].join()).join(";") };
+  const r1 = (n) => Math.round(n * 10) / 10, r3 = (n) => Math.round(n * 1e4) / 1e4;
+  return { v: 1, map: W.map, at: Date.now(), c, net: packNet(), zone: rle(W.zone), tree: rle(W.tree), burnt: rle(W.burnt), own: [...W.own], h: [...edits].flatMap(([k, v]) => [k, Math.round(v * 100) / 100]), b: [...C2.b.values()].map((b) => [b.id, b.s || b.z, b.o ? r3(b.x) : b.x, b.o ? r3(b.y) : b.y, b.o ? r3(b.rot) : b.rot, b.lv, b.v, r1(b.pop), r1(b.job), r1(b.hap), b.ab ? 1 : 0, r1(b.bt), b.w, b.d, ...b.o ? [1] : []].join()).join(";") };
 }
 
 var PRE = "brightwater.save.";

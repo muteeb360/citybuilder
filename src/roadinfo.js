@@ -1,22 +1,25 @@
 // Brightwater: roadinfo.js
-// Road types and the neighbour mask. Used by the simulation worker too, so no three.js here.
-import { DX, DY, idx, inMap } from "./util.js";
-import { W } from "./world.js";
-
-var ROADS = [
+// Road types. Used by the simulation worker too, so no three.js here.
+// Never renumber: saves store these ids. hw: half the asphalt, tw: half of everything, f / b: lanes each way,
+// med: half the median, cls: rank at junctions, zone: buildings may face it, util: carries pipes and wires.
+export const ROADS = [
   null,
-  { id: 1, name: "Street", cost: 40, up: 0.35, cap: 650, sp: 1.15, hw: 0.3, text: "Two lanes. Cheap, slow, gives access to buildings." },
-  { id: 2, name: "Avenue", cost: 110, up: 0.9, cap: 1900, sp: 1.6, hw: 0.38, text: "Four lanes with a planted median. Carries three times the traffic." },
-  { id: 3, name: "Highway", cost: 260, up: 1.8, cap: 5200, sp: 2.6, hw: 0.44, text: "Fastest route across town. Buildings cannot front onto it." }
+  { id: 1, name: "Street", cost: 40, up: 0.35, cap: 650, sp: 1.15, hw: 0.3, tw: 0.5, f: 1, b: 1, med: 0, cls: 1, walk: 1, zone: 1, util: 1, text: "Two lanes with pavements. Pipes and wires run underneath." },
+  { id: 2, name: "Avenue", cost: 110, up: 0.9, cap: 1900, sp: 1.6, hw: 0.38, tw: 0.5, f: 2, b: 2, med: 0.05, cls: 2, walk: 1, zone: 1, util: 1, trees: 1, lvl: 2, text: "Four lanes and a planted median. Carries three times the traffic of a street." },
+  { id: 3, name: "Highway", cost: 260, up: 1.8, cap: 5200, sp: 2.6, hw: 0.44, tw: 0.5, f: 2, b: 2, med: 0.04, cls: 3, zone: 0, util: 1, lvl: 4, text: "Four fast lanes. Buildings cannot front onto it." },
+  { id: 4, name: "One-way street", cost: 45, up: 0.4, cap: 1100, sp: 1.25, hw: 0.3, tw: 0.5, f: 2, b: 0, med: 0, cls: 1, walk: 1, zone: 1, util: 1, text: "Two lanes, one direction. In pairs they move far more than two-way streets. Upgrade it again to flip it." },
+  { id: 5, name: "Six-lane boulevard", cost: 240, up: 1.9, cap: 4200, sp: 1.75, hw: 0.74, tw: 1, f: 3, b: 3, med: 0.1, cls: 2, walk: 1, zone: 1, util: 1, trees: 2, lvl: 4, text: "Six lanes under a double row of trees. Two tiles wide, for the busiest routes." },
+  { id: 6, name: "Country road", cost: 18, up: 0.15, cap: 420, sp: 1.1, hw: 0.24, tw: 0.4, f: 1, b: 1, med: 0, cls: 0, zone: 1, util: 0, text: "Cheap and quick to lay, but with no pipes or wires. Upgrade it before a town grows along it." },
+  { id: 7, name: "Six-lane highway", cost: 420, up: 2.8, cap: 8200, sp: 2.9, hw: 0.72, tw: 0.8, f: 3, b: 3, med: 0.06, cls: 3, zone: 0, util: 1, lvl: 5, text: "The biggest road there is, for cross-city traffic." },
+  { id: 8, name: "Ramp", cost: 90, up: 0.7, cap: 1500, sp: 1.6, hw: 0.17, tw: 0.25, f: 1, b: 0, med: 0, cls: 2, zone: 0, util: 1, text: "One lane, one way. Links highways and flyovers to the streets below." },
+  { id: 9, name: "One-way highway", cost: 210, up: 1.4, cap: 4100, sp: 2.8, hw: 0.4, tw: 0.48, f: 3, b: 0, med: 0, cls: 3, zone: 0, util: 1, lvl: 3, text: "Three fast lanes in one direction. Build two side by side, with ramps for exits." },
+  { id: 10, name: "Roundabout", cost: 120, up: 0.9, cap: 1300, sp: 0.95, hw: 0.2, tw: 0.36, f: 1, b: 0, med: 0, cls: 2, walk: 1, zone: 0, util: 1, hide: 1, text: "" },
+  { id: 11, name: "Large roundabout", cost: 170, up: 1.3, cap: 2400, sp: 1.1, hw: 0.3, tw: 0.46, f: 2, b: 0, med: 0, cls: 2, walk: 1, zone: 0, util: 1, hide: 1, text: "" }
 ];
-var mask = (x, y) => {
-  let m = 0;
-  for (let k = 0; k < 4; k++) {
-    const a = x + DX[k], b = y + DY[k];
-    if (inMap(a, b) && W.road[idx(a, b)] || x === 0 && k === 3 && W.hwy[idx(x, y)]) m |= 1 << k;
-  }
-  return m;
-};
-var bits = (m) => (m & 1) + (m >> 1 & 1) + (m >> 2 & 1) + (m >> 3 & 1);
 
-export { ROADS, bits, mask };
+// How far lane i is from the centre line, to the right of its own direction. Lane 0 is the one nearest the middle.
+export function laneOff(T, i) {
+  const e = T.cls > 2 ? 0.03 : 0.012;
+  if (!T.b) return -T.hw + e + (2 * (T.hw - e) / T.f) * (i + 0.5);
+  return T.med + (T.hw - e - T.med) / T.f * (i + 0.5);
+}

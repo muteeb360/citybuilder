@@ -30,12 +30,15 @@ separately.
 | `game.js` | Main loop, tools, undo, goals, weather |
 | `ui.js`, `perf.js` | Panels and menus; the fps and triangle counter |
 | `street.js` | Driving and walking |
-| `agents.js` | Cars, people, boats, fires, disasters, particles |
+| `traffic.js` | Cars and people: lanes, lights, right of way, trips, walking |
+| `agents.js` | Boats, planes, fires, disasters, particles |
 | `render.js`, `mats.js` | Camera, light, quality settings; shaders |
 | `blocks.js` | Blocks, what is on screen, levels of detail |
 | `passes.js` | Anti-aliased drawing of the scene and the cockpit |
 | `smooth.js` | Lowers resolution, then quality, when the frame rate drops; picks the first quality |
-| `terrain.js`, `roads.js` | Ground and roads, built block by block |
+| `net.js` | The road network: curves, junctions, heights, routes, levelling the land. Both sides |
+| `lay.js` | Road tools: plan, price, build, roundabouts, upgrades, clearing, undo. Page only |
+| `terrain.js`, `roads.js` | Ground and roads, drawn block by block |
 | `models.js` | All models, at three levels of detail |
 | `pool.js` | Simple instance lists for rare things |
 | `world.js`, `roadinfo.js`, `catalog.js`, `util.js` | Maps, road types, buildings and prices, helpers |
@@ -47,7 +50,37 @@ separately.
 
 Nothing that `worker.js` imports may use `THREE` or the page. The build warns if it does.
 
+## Roads
+
+- `net` holds nodes (`x, y` in tiles, `h` height) and segments: a quadratic curve `a -> (cx, cy) -> b` with a
+  type `t` and a kind `k` (0 ground, 1 bridge or flyover, 2 tunnel). Long roads are cut into pieces of about 5 tiles.
+- `derive()` works out the rest: arms at each node, slopes, how far each road stops short of a junction
+  (`trim`), and who goes first (`ctl`: 1 lights, 2 bigger road first, 3 in turn, 4 roundabout).
+- `raster()` writes the tile maps the older code reads. `W.road`: 1 street, 2 avenue, 3 nothing may face it,
+  4 a road off the grid. `W.edge`: partly covered. `W.over`: under a bridge. Never write to these directly.
+- To change roads, edit `net` and call `applyNet()` in `lay.js`. It levels the ground, rounds the numbers so page
+  and worker agree, clears buildings in the way and marks everything that must be redone. The whole network is
+  sent to the worker.
+- Road types are in `roadinfo.js`. `util: 0` means no pipes or wires underneath (country road).
+- Buildings on curved roads have `b.o = 1`, float `x, y` and a `rot` that is not whole. Use `cells(b)` for the
+  tiles of any building, never a loop over `x..x+w`.
+- Tunnel mouths: `holes()` in `roads.js` replaces the ground tiles there with a finer patch.
+
+- `uncover()` in `net.js` has the last word on land heights: it lowers the ground wherever it would reach a road.
+  It runs after every road change and on every load, so a badly levelled save mends itself.
+
+## Traffic
+
+- The worker reports trips (from building, to building). `traffic.js` finds the route on the page and runs each car
+  from door to door. Cars appear only at buildings or at the far end of the highway.
+- A junction is a list of paths (`link`). `mayEnter()` decides who goes: room on the far side, nobody on a
+  crossing path or on foot, then lights, signs or roundabout rules.
+- After roads change, `remap()` keeps cars whose route still stands and finds the others a new one.
+
 ## How drawing works
+
+- The visible ground and its shadow copy share their buffers. `Picked` must drop the attributes before it disposes
+  a geometry, or the ground stays frozen at old heights (this buried roads in the first curved-road release).
 
 - The region is 16 x 16 blocks of 16 tiles. `look()` tests each block against the camera and the sun's
   shadow camera when the view has moved; `update()` then refreshes the lists of things to draw.
@@ -75,22 +108,32 @@ Nothing that `worker.js` imports may use `THREE` or the page. The build warns if
 
 ## Saves
 
-Format is unchanged (`v: 1`). Old saves must keep loading, so do not change the map size, `shape()` and the
+Still `v: 1`, with a new `net` field (roads) and one more number on buildings that stand at an angle. A save
+without `net` is from before curves: `oldRoads()` in `restore.js` turns its road tiles into a network and levels
+the land beside it. New saves leave out the old `road` tile map on purpose: the grid-road version then refuses
+them, where it would otherwise open them without their curves and save over them. So after a release, fix
+forward. Do not revert to a version from before 17 December 2026: cities saved since then will not open in it.
+Old saves must keep loading, so do not change the map size, `shape()` and the
 map seeds in `world.js`, zone numbers, road numbers or building keys in `catalog.js`. Add new building fields
 at the end of the record in `pack()`. The cloud copy is skipped for saves over 250 KB.
 
-## Results, 16 December 2026
+## Results
 
-Triangles per frame including shadows, in a city of 1,917 buildings:
+Worst case on Low, 17 December 2026, 1,917 buildings, shadows included: 0.52M triangles in the city, 0.23M on the
+street. All five old test saves load with the same people, money and buildings, and 90 days later the largest
+city's population is within 0.1% of the old version. Random road edits while the simulation runs leave page and worker identical.
 
-| | Before | After, worst found |
-|---|---|---|
-| Low, city | 3.9M | 0.53M |
-| Low, street | 3.9M | 0.24M |
-| High, city (two views) | 8.4M | about 0.8M |
-| High, street (one view) | 8.4M | about 0.8M |
+## The plan (the owner's 14 items)
 
-Simulation results are identical to the old version day by day from the same save and traffic counter.
+Done: 1 road options and levelling, 2 traffic, 14 tunnels and flyovers (road part).
+
+Next, in this order:
+
+1. Economy and people: 5 gradual effects, 7 more linked factors, 11 more ways to earn (sell power, mines, and so on).
+2. Maps and water: 4 bigger maps chosen at the start of a city (128, 256 or 384 tiles; old cities keep 128), 9 docks, rivers, canals.
+3. Networks and resources: 3 sewage and power lines, 10 pylons and cables, 12 water and oil wells, 13 underground reserves.
+4. Railways: 6, with rail tunnels from 14.
+5. Planes: 8 realistic flight paths.
 
 ## Ideas noted, not done
 
