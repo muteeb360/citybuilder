@@ -248,15 +248,32 @@ export { turnTo };
 
 // how far two roads leaving a node run before they no longer touch
 const pA = {}, pB = {};
-function apart(p, r) {
-  const A = p.s.g, B = r.s.g, m = Math.min(A.L, B.L) * 0.85, need = p.T.tw + r.T.tw + 0.02;
+const beyond = (p) => net.n.get(p.end ? p.s.a : p.s.b);
+const reach = (p) => beyond(p).arms.length < 3 ? Math.max(p.s.g.L - 0.15, p.s.g.L * 0.85) : p.s.g.L * 0.85;
+export function apart(p, r, flat = true) {
+  const A = p.s.g, B = r.s.g, m = Math.min(reach(p), reach(r)), need = p.T.tw + r.T.tw + 0.02;
   let t = 0.3;
   for (; t < m; t += 0.12) {
     along(A, p.end ? A.L - t : t, pA);
     along(B, r.end ? B.L - t : t, pB);
     if (Math.hypot(pA.x - pB.x, pA.y - pB.y) >= need) break;
+    if (flat && Math.abs(high(p.s, p.end ? A.L - t : t) - high(r.s, r.end ? B.L - t : t)) > 0.3) break;
   }
   return Math.min(t, m);
+}
+
+// which of two roads that part slowly keeps its full width and height
+export const leads = (p, q) => p.main !== q.main ? p.main : p.s.id < q.s.id;
+function leaves(p, r, side, most) {
+  if (!leads(r, p)) return 0;
+  const A = p.s.g, B = r.s.g, o = p.T.tw * side;
+  for (let t = 0.06; t < most; t += 0.06) {
+    along(A, p.end ? A.L - t : t, pA);
+    const k = p.end ? -1 : 1, x = pA.x - pA.ty * k * o, y = pA.y + pA.tx * k * o, q = project(B, x, y);
+    along(B, q.s, pB);
+    if (((y - pB.y) * pB.tx - (x - pB.x) * pB.ty) * (r.end ? -1 : 1) * side >= r.T.tw) return t;
+  }
+  return most;
 }
 
 // Works out everything that follows from the shape: arms at each node, slopes, how far each road stops short of a
@@ -269,6 +286,7 @@ export function derive() {
   for (const s of list) {
     s.i = i++;
     const g = shapeOf(s), a = net.n.get(s.a), b = net.n.get(s.b), T = ROADS[s.t];
+    s.grid = onGrid(s);
     s.ha = a.h;
     s.hb = b.h;
     a.arms.push({ s, end: 0, dx: g.TX[0], dy: g.TY[0], ang: Math.atan2(g.TY[0], g.TX[0]), T });
@@ -282,7 +300,8 @@ export function derive() {
     }
     for (let y = cellOf(y0 - T.tw); y <= cellOf(y1 + T.tw); y++) for (let x = cellOf(x0 - T.tw); x <= cellOf(x1 + T.tw); x++) hash[y * CW + x].push(s);
     s.trim = [0, 0];
-    s.slip = 0;
+    s.side = [0, 0]; // where the kerbs start at each end: [left, right], looking away from the junction
+    s.slip = s.face = 0;
   }
   for (const n of net.n.values()) {
     const A = n.arms.sort((p, q) => p.ang - q.ang), d = A.length;
@@ -290,11 +309,35 @@ export function derive() {
       const o = net.n.get(p.end ? p.s.a : p.s.b);
       p.gr = (o.h - n.h) / p.s.g.L;
     }
+    // the two arms that run straightest through a junction are the main road
+    n.slips = 0;
+    let main = null;
+    if (d > 2) {
+      let off = 0.4;
+      for (let q = 0; q < d; q++) {
+        let th = A[(q + 1) % d].ang - A[q].ang;
+        if (th <= 0) th += 2 * PI;
+        if (th < 0.75) n.slips++;
+        for (let e = q + 1; e < d; e++) {
+          const u = Math.abs(turnTo(A[q].ang + PI, A[e].ang)) - (A[q].T.cls + A[e].T.cls) * 0.03;
+          if (u < off) {
+            off = u;
+            main = [A[q], A[e]];
+          }
+        }
+      }
+      for (const p of A) p.main = !!main?.includes(p);
+    }
     for (const p of A) {
-      const m = d === 1 ? p.gr : d === 2 ? (A[0].gr - A[1].gr) / 2 * (p === A[0] ? 1 : -1) : 0;
+      let m = d === 1 ? p.gr : d === 2 ? (A[0].gr - A[1].gr) / 2 * (p === A[0] ? 1 : -1) : 0;
+      // where a slip road leaves, both keep the slope of the main road
+      if (n.slips && main) m = (main[0].gr - main[1].gr) / 2 * (p.dx * (main[0].dx - main[1].dx) + p.dy * (main[0].dy - main[1].dy)) / 2;
       if (p.end) p.s.mb = -m;
       else p.s.ma = m;
     }
+  }
+  for (const n of net.n.values()) {
+    const A = n.arms, d = A.length;
     n.ring = A.some((p) => p.s.ring);
     n.bend = 0;
     if (d === 2) {
@@ -302,15 +345,17 @@ export function derive() {
       const same = A[0].s.t === A[1].s.t;
       n.kind = n.bend < 0.05 && same ? "run" : same ? "bend" : "join";
       for (const p of A) {
-        const r = Math.max(p.T.tw, 0.5);
-        p.trim = n.kind === "run" ? 0 : n.kind === "bend" ? r * Math.tan(n.bend / 2) : 0.28 + r * Math.tan(Math.min(n.bend, 2) / 2);
+        // a bend is drawn as an arc between the two ends, a join as a taper
+        const r = Math.max(p.T.tw, 0.5) + (p.s.grid && A[0].s.grid && A[1].s.grid ? 0.05 : 0.5), tan = Math.tan(Math.min(n.bend, 2.4) / 2);
+        p.trim = n.kind === "run" ? 0 : n.kind === "bend" ? Math.min(r * tan, p.s.g.L * 0.48) : 0.2 + Math.max(0.08, Math.abs(A[0].T.tw - A[1].T.tw) * 2) + Math.max(p.T.tw, 0.5) * tan;
+        p.ta = p.tb = p.trim;
       }
     } else if (d === 1) {
       n.kind = "end";
-      A[0].trim = 0;
+      A[0].trim = A[0].ta = A[0].tb = 0;
     } else {
       n.kind = "cross";
-      for (const p of A) p.trim = 0.16;
+      for (const p of A) p.ta = p.tb = 0.16;
       for (let q = 0; q < d; q++) {
         const p = A[q], r = A[(q + 1) % d];
         let th = r.ang - p.ang;
@@ -319,19 +364,28 @@ export function derive() {
         if (th > 2.95) continue;
         if (th < 0.75) {
           // side by side at first, as slip roads are: the junction lasts until there is room between them
-          const t = apart(p, r);
+          p.tb = r.ta = apart(p, r);
+          // a narrow ramp starts inside the wider road: its outer kerb begins where it leaves that road's edge
+          p.ta = Math.max(p.ta, leaves(p, r, -1, p.tb));
+          r.tb = Math.max(r.tb, leaves(r, p, 1, r.ta));
           p.s.slip |= 1 << p.end;
           r.s.slip |= 1 << r.end;
-          p.trim = Math.max(p.trim, t);
-          r.trim = Math.max(r.trim, t);
+          p.slip = true;
+          p.s.face |= p.end ? 2 : 1; // the side that faces the other road
+          r.s.face |= r.end ? 1 : 2;
           continue;
         }
         const sn = Math.max(0.2, Math.sin(th)), c = Math.cos(th), rc = p.T.cls > 2 || r.T.cls > 2 ? 0.02 : 0.1;
-        p.trim = Math.max(p.trim, (r.T.hw + p.T.hw * c) / sn + rc, (r.T.tw + p.T.tw * c) / sn);
-        r.trim = Math.max(r.trim, (p.T.hw + r.T.hw * c) / sn + rc, (p.T.tw + r.T.tw * c) / sn);
+        p.tb = Math.max(p.tb, (r.T.hw + p.T.hw * c) / sn + rc, (r.T.tw + p.T.tw * c) / sn);
+        r.ta = Math.max(r.ta, (p.T.hw + r.T.hw * c) / sn + rc, (p.T.tw + r.T.tw * c) / sn);
       }
+      for (const p of A) p.trim = Math.max(p.ta, p.tb);
+      if (!n.slips) for (const p of A) p.ta = p.tb = p.trim;
     }
-    for (const p of A) p.s.trim[p.end] = p.trim;
+    for (const p of A) {
+      p.s.trim[p.end] = p.trim;
+      p.s.side[p.end] = [p.ta, p.tb];
+    }
     n.ctl = control(n);
     // traffic lights: arms that face each other go together
     if (n.ctl === 1) {
@@ -359,6 +413,8 @@ export function derive() {
       t[0] *= k;
       t[1] *= k;
     }
+    for (const e of [0, 1]) if (s.side[e]) s.side[e] = s.side[e].map((v) => Math.min(v, t[e]));
+    else s.side[e] = [t[e], t[e]];
   }
 }
 
@@ -372,6 +428,7 @@ function control(n) {
   if (ins < 2) return 0;
   if (outs < 2) return 2;
   if (n.lt === 1) return 1;
+  if (n.slips && n.lt !== 2 && A.length === 3) return 2; // a slip road gives way to the road it joins
   if (n.lt === 2) return top > low ? 2 : 3;
   if (top === 3) return 2;
   if (top === 2) return 1;
@@ -566,6 +623,198 @@ export function settle(touch) {
   W.ver.road++;
 }
 
+// ---- rounding corners, and putting right networks from the first version ----
+// Replaces the corner at a node where two roads end by a curve. ok(x, y, r): may the ground there be used?
+export function fillet(n, ok) {
+  const [p, q] = n.arms, S1 = p.s, S2 = q.s, T = p.T.tw <= q.T.tw ? p.T : q.T, W2 = Math.max(p.T.tw, q.T.tw);
+  if (n.arms.length !== 2 || n.out || S1 === S2 || S1.ring || S2.ring || S1.hwy || S2.hwy || (S1.k === 2) !== (S2.k === 2)) return null;
+  if (!p.T.b !== !q.T.b || !p.T.b && p.end === q.end) return null;
+  const bend = Math.abs(turnTo(p.ang + PI, q.ang));
+  if (bend < 0.05 || bend > 2.5) return null;
+  const tan = Math.tan(bend / 2), t = Math.min((W2 + 1.6) * tan, S1.g.L - 0.3, S2.g.L - 0.3);
+  if (t < 0.12 || t / tan < W2 + 0.2 || !ok(n.x, n.y, W2 + 1)) return null;
+  const cut = (a) => {
+    const s = a.s, m = splitSeg(s, a.end ? s.g.L - t : t);
+    for (const z of net.s.values()) if (z.a === m.id && z.b === n.id || z.a === n.id && z.b === m.id) net.s.delete(z.id);
+    return m;
+  }, m1 = cut(p), m2 = cut(q), h = (m1.h + m2.h) / 2, up = h - land((m1.x + 2 * n.x + m2.x) / 4, (m1.y + 2 * n.y + m2.y) / 4);
+  net.n.delete(n.id);
+  const a = p.end ? m1 : m2, b = p.end ? m2 : m1;
+  return addSeg(a, b, n.x, n.y, T.id, S1.k === S2.k ? S1.k : up > 0.25 ? 1 : 0, { nm: S1.nm });
+}
+
+// Two pieces of one road made into a single piece, if that hardly changes its course.
+function unite(n, loose, most = 0.16) {
+  const [p, q] = n.arms, T = p.T, S1 = p.s, S2 = q.s;
+  if (n.arms.length !== 2 || n.out || S1 === S2 || S1.t !== S2.t || S1.k !== S2.k && (S1.k && S2.k || !loose && S1.k + S2.k > 1) || S1.ring || S2.ring || !S1.hwy !== !S2.hwy || !T.b && p.end === q.end || n.bend > 0.06) return null;
+  const [x, y] = p.end === 1 && (q.end === 0 || T.b) ? [p, q] : [q, p], A = beyond(x), B = beyond(y), far = (a) => pointAt(a.s, a.end ? 0 : a.s.g.L), u = far(x), v = far(y), ka = x.end ? 1 : -1, kb = y.end ? 1 : -1;
+  if (A === B || !loose && Math.abs(lerp(A.h, B.h, x.s.g.L / (x.s.g.L + y.s.g.L)) - n.h) > most) return null;
+  // tangents at both ends meet in the new control point
+  const ax = u.tx * ka, ay = u.ty * ka, bx = v.tx * kb, by = v.ty * kb, cr = ax * by - ay * bx;
+  let c = { x: (A.x + B.x) / 2, y: (A.y + B.y) / 2 };
+  if (Math.abs(cr) > 0.01) {
+    const f = ((B.x - A.x) * by - (B.y - A.y) * bx) / cr, e = ((B.x - A.x) * ay - (B.y - A.y) * ax) / cr;
+    if (f > 0 && e > 0) c = { x: A.x + ax * f, y: A.y + ay * f };
+  }
+  const g = curveTable(A, c, B), z = {};
+  for (const a of [x, y]) for (let i = 0; i <= 6; i++) {
+    along(a.s.g, a.s.g.L * i / 6, z);
+    if (project(g, z.x, z.y).d > (loose ? 0.3 : 0.1)) return null;
+  }
+  const ld = [0, 1].map((d) => (S1.ld[d] + S2.ld[d]) / 2), more = { hwy: x.s.hwy, nm: x.s.nm, ld };
+  net.s.delete(S1.id);
+  net.s.delete(S2.id);
+  net.n.delete(n.id);
+  return addSeg(A, B, c.x, c.y, T.id, S1.k || S2.k, more);
+}
+
+// A merge must be over before the next node: joins up the pieces of a road where it is not.
+export function roomToMerge(fresh) {
+  for (let guard = 0; guard < 24; guard++) {
+    derive();
+    let did = null;
+    for (const n of net.n.values()) if (n.slips && !n.ring && n.arms.some((p) => fresh.has(p.s.id))) {
+      for (const p of n.arms) if (p.slip) {
+        const q = n.arms[(n.arms.indexOf(p) + 1) % n.arms.length];
+        if (apart(p, q, false) < Math.min(reach(p), reach(q)) - 0.13) continue;
+        for (const a of reach(p) < reach(q) ? [p, q] : [q, p]) if (reach(a) < 9 && beyond(a).arms.length === 2) {
+          const m = beyond(a), next = m.arms.find((z) => z.s !== a.s), l = a.s.g.L, b = a === p ? q : p;
+          if (!next || !(did = unite(m, false, 0.36))) continue;
+          // what lies past the merge keeps its height
+          derive();
+          const c = n.arms.find((z) => z.s === did), d = c && apart(c, b, false) + 0.5, e = d - l;
+          if (c && e > 0.1 && did.g.L - d > 0.7 && next.s.g.L - e > 0.4) {
+            const { s } = next, h = high(s, next.end ? s.g.L - e : e), x = splitSeg(did, c.end ? did.g.L - d : d, h);
+            for (const z of net.s.values()) if (z.a === x.id || z.b === x.id) {
+              fresh.add(z.id);
+              if (z.a !== n.id && z.b !== n.id) z.k = s.k;
+            }
+          }
+          break;
+        }
+        if (did) break;
+      }
+      if (did) break;
+    }
+    if (!did) break;
+    fresh.add(did.id);
+  }
+  for (const n of net.n.values()) if (n.slips && n.arms.some((p) => fresh.has(p.s.id))) for (const p of n.arms) {
+    fresh.add(p.s.id);
+    if (!p.slip) continue;
+    // a ramp whose next node lies where the two part: the same height there
+    const q = n.arms[(n.arms.indexOf(p) + 1) % n.arms.length], [x, y] = leads(q, p) ? [p, q] : [q, p], m = beyond(x), t = apart(p, q, false);
+    if (x.s.hwy || m.arms.length !== 2 || x.s.g.L - t > 1.3) continue;
+    const e = project(y.s.g, m.x, m.y), h = high(y.s, e.s);
+    if (e.s > 0.1 && e.s < y.s.g.L - 0.1 && Math.abs(h - m.h) < 0.16) {
+      m.h = h;
+      for (const a of m.arms) fresh.add(a.s.id);
+    }
+  }
+}
+
+// Networks saved before merging roads kept level: brings the newer road to the height of the one it joins for as
+// long as they touch, and rounds the corners. Returns the ids of roads that changed.
+export function mend(ok) {
+  const fresh = new Set(net.s.keys()), tried = new Set();
+  roomToMerge(fresh);
+  derive();
+  fresh.clear();
+  // places where a road comes too close above or below another
+  const tight = () => {
+    let c = 0;
+    const p = {};
+    for (const s of list) if (s.k && !s.hwy) for (let d = 0.3; d < s.g.L; d += 0.5) {
+      pointAt(s, d, p);
+      for (const o of around(p.x, p.y, 1)) if (o !== s && o.a !== s.a && o.a !== s.b && o.b !== s.a && o.b !== s.b) {
+        const q = project(o.g, p.x, p.y);
+        if (q.d < ROADS[o.t].tw + ROADS[s.t].tw && Math.abs(high(o, q.s) - p.h) < 0.36) c++;
+      }
+    }
+    return c;
+  };
+  const next = () => {
+    for (const n of net.n.values()) if (n.slips && !n.ring) for (const p of n.arms) if (p.slip) {
+      const q = n.arms[(n.arms.indexOf(p) + 1) % n.arms.length], key = n.id + (p.dx * 7 + q.dx).toFixed(2);
+      if (tried.has(key)) continue;
+      tried.add(key);
+      return [n, p, q];
+    }
+  };
+  for (let guard = 0; guard < 80; guard++) {
+    const at = next();
+    if (!at) break;
+    const [n, p, q] = at, [x, y] = !q.s.hwy && (p.s.hwy || !p.main && q.main === false && q.s.id > p.s.id || p.main && !q.main) ? [q, p] : [p, q], before = packNet(), was = tight(), done = [];
+    if (x.s.hwy || x.s.ring) continue;
+    let arm = x, good = false;
+    for (let k = 0; k < 6; k++) {
+      const t = apart(arm, y, false) + 0.25, L = arm.s.g.L, s = arm.s, end = beyond(arm), X = pointAt(s, arm.end ? Math.max(0, L - t) : Math.min(t, L)), e = project(y.s.g, X.x, X.y), want = high(y.s, e.s), dh = Math.abs(end.h - want);
+      if (k === 0 && L - t > 0.3 && Math.abs(X.h - want) < 0.05) break;
+      if (L - t < Math.max(0.7, dh / 0.22 + (s.k === 2 ? 1.3 : 0))) {
+        // not enough of this road left to rise or sink in: take in the next piece
+        const z = end.arms.length === 2 && unite(end, true);
+        if (z) {
+          derive();
+          arm = net.n.get(n.id).arms.find((a) => a.s === z);
+          if (arm) continue;
+        }
+        if (!z && L - t > 0.7 && dh / (L - t) < 0.34) good = true;
+        else break;
+      }
+      if (end.h < 0.2 && s.k === 1) break;
+      if (s.k === 2) {
+        // tunnels that come up in the water are left for the player to draw again
+        let sea = 0;
+        for (let d = 0; d <= L; d += 0.5) {
+          const c = along(s.g, d);
+          if (land(c.x, c.y) < 0.15) sea++;
+        }
+        if (sea) break;
+      }
+      const deep = s.k === 2, m = splitSeg(s, arm.end ? L - t : t, want), far = [...net.s.values()].find((z) => (z.a === m.id || z.b === m.id) && z.a !== n.id && z.b !== n.id);
+      for (const z of net.s.values()) if (z.a === m.id || z.b === m.id) {
+        if (z !== far) z.k = y.s.k;
+        done.push(z.id);
+      }
+      good = true;
+      if (deep && far) {
+        // a cutting first, then the tunnel where there is ground enough above it
+        const l = far.g.L, up = far.a === m.id;
+        let d = 0.3;
+        for (; d < l - 1; d += 0.1) {
+          const c = along(far.g, up ? d : l - d);
+          if (land(c.x, c.y) < 0.15) d = l;
+          else if (land(c.x, c.y) - lerp(want, end.h, d / l) > 0.5) break;
+        }
+        if (d >= l - 1) good = false;
+        else {
+          const c = splitSeg(far, up ? d : l - d, lerp(want, end.h, d / l));
+          for (const z of net.s.values()) if (z.a === c.id || z.b === c.id) {
+            if (z.a === m.id || z.b === m.id) z.k = 0;
+            done.push(z.id);
+          }
+        }
+      }
+      break;
+    }
+    derive();
+    if (!good || tight() > was) {
+      unpackNet(before);
+      derive();
+    } else for (const id of [...done, y.s.id]) fresh.add(id);
+  }
+  for (const n of [...net.n.values()]) if (net.n.has(n.id) && n.arms.length === 2 && !(n.arms[0].s.grid && n.arms[1].s.grid)) {
+    const ids = n.arms.map((a) => net.n.get(a.end ? a.s.a : a.s.b)), s = fillet(n, ok);
+    if (!s) continue;
+    derive();
+    for (const a of [...net.n.get(s.a).arms, ...net.n.get(s.b).arms]) fresh.add(a.s.id);
+  }
+  roomToMerge(fresh);
+  round();
+  derive();
+  return fresh;
+}
+
 // ---- old cities: a map of road tiles becomes a network ----
 export function fromTiles(road, hwy) {
   clearNet();
@@ -647,7 +896,8 @@ export const gate = () => {
 
 // ---- saving ----
 const r3 = (v) => Math.round(v * 1000) / 1000;
-export const packNet = () => ({ i: net.nid, n: [...net.n.values()].map((n) => [n.id, r3(n.x), r3(n.y), r3(n.h), n.lt || 0, n.out || 0]), s: [...net.s.values()].map((s) => [s.id, s.a, s.b, r3(s.cx), r3(s.cy), s.t, s.k, (s.hwy ? 1 : 0) + (s.ring ? 2 : 0), ...s.nm ? [s.nm] : []]), r: net.rb.map((o) => [r3(o.x), r3(o.y), r3(o.r), r3(o.h)]) });
+// v: 2 since bends are rounded and merging roads keep level; mend() in lay.js puts older ones right
+export const packNet = () => ({ v: 2, i: net.nid, n: [...net.n.values()].map((n) => [n.id, r3(n.x), r3(n.y), r3(n.h), n.lt || 0, n.out || 0]), s: [...net.s.values()].map((s) => [s.id, s.a, s.b, r3(s.cx), r3(s.cy), s.t, s.k, (s.hwy ? 1 : 0) + (s.ring ? 2 : 0), ...s.nm ? [s.nm] : []]), r: net.rb.map((o) => [r3(o.x), r3(o.y), r3(o.r), r3(o.h)]) });
 
 export function unpackNet(o) {
   const old = new Map([...net.s].map(([k, s]) => [k, s.ld]));

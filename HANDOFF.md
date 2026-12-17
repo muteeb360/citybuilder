@@ -69,12 +69,28 @@ Nothing that `worker.js` imports may use `THREE` or the page. The build warns if
 - `uncover()` in `net.js` has the last word on land heights: it lowers the ground wherever it would reach a road.
   It runs after every road change and on every load, so a badly levelled save mends itself.
 
+### Corners, merges and tunnels
+
+- A bend where two roads of one type meet is drawn as an arc with lanes and kerbs (`bendOf`), a change of type as
+  a taper. When a road is drawn on from the end of another, `fillet()` also curves the corner in the network.
+- Two roads that leave a node less than 0.75 rad apart are a merge (`n.slips`, `p.slip`). `leads(p, q)` says which
+  one is the main road: it keeps its full width, height and lane lines, the other gives way to it. `apart()` is how
+  long they overlap. `s.side` is where each kerb starts, which can differ from `s.trim`.
+- Merging roads must be level while they overlap: `level()` in `planRoad` fixes the heights. The overlap must end
+  before the next node, so `roomToMerge()` joins up short pieces of road. It runs in `applyNet()`.
+- In the water a tunnel lies at -0.6 or lower. A road that would surface in or beside water is refused.
+- `holes()` raises earth over a tunnel mouth. It must stay below any other road nearby (`near`).
+- Saved networks have `v: 2`. Without it, `mend()` puts right merges and corners once, on load. It leaves
+  tunnels that come up in water, and any merge where the change would hit another road.
+
 ## Traffic
 
 - The worker reports trips (from building, to building). `traffic.js` finds the route on the page and runs each car
   from door to door. Cars appear only at buildings or at the far end of the highway.
 - A junction is a list of paths (`link`). `mayEnter()` decides who goes: room on the far side, nobody on a
   crossing path or on foot, then lights, signs or roundabout rules.
+- At a merge, cars for the same lane only need a car's length between them. A car that has waited 4 seconds at the
+  slip road is let in.
 - After roads change, `remap()` keeps cars whose route still stands and finds the others a new one.
 
 ## How drawing works

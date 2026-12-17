@@ -6,7 +6,7 @@ import { W, owned, refreshTiles } from "./world.js";
 import { ROADS } from "./roadinfo.js";
 import { S } from "./catalog.js";
 import { C2, afford, box, boxDist, clash, dirty, frees, removeB, runsInto } from "./city.js";
-import { DEEP, LEVEL, LIFT, OVERWATER, addNode, addSeg, along, around, curveTable, derive, dropSeg, high, land, levelLand, list, nearest, net, nodeNear, packNet, param, piece, project, refreshNet, round, softLand, splitSeg, turnTo, unpackNet } from "./net.js";
+import { DEEP, LEVEL, LIFT, OVERWATER, addNode, addSeg, along, around, curveTable, derive, dropSeg, fillet, high, land, levelLand, list, nearest, net, nodeNear, packNet, param, piece, project, refreshNet, roomToMerge, round, softLand, splitSeg, turnTo, unpackNet } from "./net.js";
 import { edits } from "./save.js";
 
 const GRADE = 0.2, MAXG = 0.24;
@@ -109,6 +109,34 @@ function endsNear(g) {
   return out;
 }
 
+const wetNear = (x, y, r) => {
+  for (let k = 0; k < 12; k++) if (land(x + Math.cos(k * 0.5236) * r, y + Math.sin(k * 0.5236) * r) < 0.02) return true;
+  return false;
+};
+const FLOODED = "A tunnel can only come up on dry land. Start or end it further from the shore.";
+
+// Where a road meets another it keeps to that road's height until there is room between them. From sample i0 in
+// steps of dir; gives the fixed heights.
+function level(g, T, ds, n, i0, dir, h0) {
+  const out = [], p = {};
+  let h = h0;
+  for (let i = i0 + dir; i > 0 && i < n && Math.abs(i - i0) * ds < 9; i += dir) {
+    along(g, ds * i, p);
+    let best = null, bd = 1e9;
+    for (const s of around(p.x, p.y, 1.6)) {
+      const q = project(s.g, p.x, p.y), v = high(s, q.s);
+      if (q.d < T.tw + ROADS[s.t].tw + 0.35 && Math.abs(v - h) < 0.3 && q.d < bd) {
+        bd = q.d;
+        best = v;
+      }
+    }
+    if (best === null) break;
+    h = best;
+    out.push({ i, h });
+  }
+  return out;
+}
+
 const tooSharp = (dx, dy, arms, min) => arms.some((a) => dx * a.dx + dy * a.dy > Math.cos(min));
 
 // a: start, c: control point or null, b: end, t: road type, lv: height step to run at
@@ -125,19 +153,44 @@ export function planRoad(a, c, b, t, lv) {
   // shape
   for (let i = 1; i <= g.m && !g.straight; i++) if (Math.abs(turnTo(Math.atan2(g.TY[i - 1], g.TX[i - 1]), Math.atan2(g.TY[i], g.TX[i]))) / (L / g.m) > 1 / (T.tw + 0.22)) bad("That bend is too tight");
   const same = (e, q) => e.node && q.node ? e.node === q.node : e.seg && q.s === e.seg && Math.abs(q.sd - e.s) < 0.6 || e.node && (q.s.a === e.node.id || q.s.b === e.node.id) && Math.hypot(q.x - e.x, q.y - e.y) < 0.6 || e.seg && q.node && Math.hypot(q.x - e.x, q.y - e.y) < 0.5;
-  const X = meets(g, (q) => same(a, q) || same(b, q) || (q.d < 0.35 || q.d > L - 0.35) && (a.h !== undefined && q.d < 0.35 && Math.abs(a.h - q.h) < 0.3 || b.h !== undefined && q.d > L - 0.35 && Math.abs(b.h - q.h) < 0.3));
+  let X = meets(g, (q) => same(a, q) || same(b, q) || (q.d < 0.35 || q.d > L - 0.35) && (a.h !== undefined && q.d < 0.35 && Math.abs(a.h - q.h) < 0.3 || b.h !== undefined && q.d > L - 0.35 && Math.abs(b.h - q.h) < 0.3));
   // height along the way
-  const n = Math.max(2, Math.ceil(L / 0.4)), ds = L / n, p = {}, base = [], wet = [], gr = [];
+  const n = Math.max(2, Math.ceil(L / 0.4)), ds = L / n, p = {}, base = [], wet = [], sea = [], gr = [];
   for (let i = 0; i <= n; i++) {
     along(g, ds * i, p);
     const w = wetAt(p.x, p.y, T.tw + 0.6), s = softLand(p.x, p.y) + LIFT;
+    sea.push(w);
     wet.push(w && lv >= 0);
     gr.push(land(p.x, p.y));
-    base.push(lv < 0 ? s + lift(lv) : Math.max(s, w ? OVERWATER : -9) + lift(lv));
+    // under deep water a tunnel need not go below the sea bed
+    base.push(lv < 0 ? w ? clamp(s + lift(lv), -1.05, -0.68) : s + lift(lv) : Math.max(s, w ? OVERWATER : -9) + lift(lv));
   }
   let fix = [];
   if (a.h !== undefined) fix.push({ i: 0, h: a.h });
   if (b.h !== undefined) fix.push({ i: n, h: b.h });
+  const joined = (q) => q.h !== undefined && !(q.node && q.node.arms.length < 2);
+  const part = []; // where this road and one it joins have parted
+  const hold = (i, dir, v) => {
+    const l = level(g, T, ds, n, i, dir, v);
+    if (l.length) part.push(l[l.length - 1].i);
+    return l;
+  };
+  if (joined(a)) fix.push(...hold(0, 1, a.h));
+  if (joined(b)) fix.push(...hold(n, -1, b.h));
+  // beside the road it joins at an end, it does not join that road a second time
+  X = X.filter((q) => {
+    if (!part.some((i, k) => k === 0 && joined(a) ? q.d <= i * ds + 0.2 : joined(b) && k === part.length - 1 && q.d >= i * ds - 0.2)) return true;
+    const e = along(g, q.d), f = q.node ? q.node.arms : [along(q.s.g, q.sd)];
+    return f.some((z) => Math.abs(e.tx * (z.dy ?? z.ty) - e.ty * (z.dx ?? z.tx)) > 0.45);
+  });
+  for (const [q, i] of [[a, 0], [b, n]]) if (joined(q)) {
+    const e = part.length && (i ? part.at(-1) : part[0]);
+    if (!e || Math.abs(e - i) * ds < 1.6) continue;
+    for (const s of around(q.x, q.y, Math.abs(e - i) * ds)) for (const m of [net.n.get(s.a), net.n.get(s.b)]) if (m.arms.length > 2 && Math.hypot(m.x - q.x, m.y - q.y) > 0.3 && Math.abs(m.h - q.h) < 0.4) {
+      const z = project(g, m.x, m.y);
+      if (z.d < T.tw && Math.abs(z.s - i * ds) < Math.abs(e - i) * ds) bad("Too close to the next junction to merge. Join further away.");
+    }
+  }
   const profile = () => {
     let h = base.slice();
     const F = new Map(fix.map((q) => [q.i, q.h]));
@@ -147,9 +200,11 @@ export function planRoad(a, c, b, t, lv) {
       for (let i = 0; i <= n; i++) if (!F.has(i)) {
         m[i] = 0.5 * h[i] + 0.25 * ((h[i - 1] ?? h[i]) + (h[i + 1] ?? h[i]));
         if (wet[i]) m[i] = Math.max(m[i], OVERWATER);
+        else if (sea[i]) m[i] = Math.min(m[i], -0.68);
       }
       h = m;
     }
+    let fits = false;
     for (const G of [GRADE, MAXG]) {
       let ok = true;
       const r = h.map((v, i) => {
@@ -170,10 +225,11 @@ export function planRoad(a, c, b, t, lv) {
         A[i] = Math.max(A[i], A[i + 1] - G * ds);
         B[i] = Math.min(B[i], B[i + 1] + G * ds);
       }
-      h = A.map((v, i) => (v + B[i]) / 2);
-      if (ok) return h;
+      h = lv < 0 ? B : A.map((v, i) => (v + B[i]) / 2);
+      fits ||= ok;
+      if (ok && !(lv < 0 && h.some((v, i) => sea[i] && v > -0.6))) return h;
     }
-    bad("Too steep. Make it longer.");
+    if (!fits) bad("Too steep. Make it longer.");
     return h;
   };
   let h = profile();
@@ -183,26 +239,33 @@ export function planRoad(a, c, b, t, lv) {
     if (Math.abs(dh) < 0.28) {
       joins.push(q);
       fix.push({ i, h: q.h });
+      if (joined(q)) for (const e of [1, -1]) fix.push(...hold(i, e, q.h).filter((z) => !fix.some((y) => y.i === z.i)));
     } else if (Math.abs(dh) < 0.44) fix.push({ i, h: q.h + Math.sign(dh) * 0.45 });
   }
   if (joins.length || fix.length) h = profile();
+  for (const q of X) if (!joins.includes(q) && Math.abs(h[clamp(Math.round(q.d / ds), 0, n)] - q.h) < 0.4) bad("Not enough room to pass over or under that road");
   const hAt = (d) => {
     const f = clamp(d / ds, 0, n), i = Math.min(n - 1, f | 0);
     return lerp(h[i], h[i + 1], f - i);
   };
   // bridge, ground or tunnel
-  const kind = h.map((v, i) => wet[i] && v > 0.2 || v - gr[i] > 0.25 ? 1 : gr[i] - v > 0.46 ? 2 : 0);
+  const kind = h.map((v, i) => sea[i] ? v > 0.2 ? 1 : v < -0.6 ? 2 : 0 : v - gr[i] > 0.25 ? 1 : gr[i] - v > 0.46 ? 2 : 0);
   const runs = [];
   for (let i = 0; i <= n; i++) if (!runs.length || runs[runs.length - 1].k !== kind[i]) runs.push({ k: kind[i], a: i, b: i });
   else runs[runs.length - 1].b = i;
   for (const r of runs) {
     if (r.k === 2 && (r.b - r.a + 1) * ds < 1.2 || r.k === 0 && runs.length > 1 && (r.b - r.a + 1) * ds < 0.7 && r.a > 0 && r.b < n) r.k = r.k === 2 ? 0 : kind[r.a - 1];
   }
+  for (const r of runs) for (let i = r.a; i <= r.b; i++) if (r.k === 0 && h[i] < 0.12) {
+    along(g, ds * i, p);
+    if (sea[i] || wetNear(p.x, p.y, T.tw + 1.6)) bad(FLOODED);
+  } else if (r.k === 0 && sea[i]) bad(FLOODED);
   const cuts = [{ d: 0, at: a, h: h[0] }, ...joins.map((q) => ({ d: q.d, at: q, h: q.h, join: 1 })), { d: L, at: b, h: h[n] }];
   for (let i = 1; i < runs.length; i++) if (runs[i].k !== runs[i - 1].k) {
     const d = (runs[i].a - 0.5) * ds;
     if (!cuts.some((q) => Math.abs(q.d - d) < 0.5)) cuts.push({ d, h: hAt(d) });
   }
+  for (const i of part) if (!cuts.some((q) => Math.abs(q.d - i * ds) < 0.5)) cuts.push({ d: i * ds, h: h[i] });
   cuts.sort((p2, q) => p2.d - q.d);
   const all = [cuts[0]];
   for (let i = 1; i < cuts.length; i++) {
@@ -295,6 +358,7 @@ const keepUndo = () => ({ net: packNet(), zone: W.zone.slice(), tree: W.tree.sli
 
 // Everything that has to follow a change: levels the ground along `fresh` roads, clears their way, redraws.
 export function applyNet(u, fresh) {
+  roomToMerge(fresh);
   round();
   derive();
   const F = list.filter((s) => fresh.has(s.id));
@@ -353,6 +417,17 @@ export function buildRoad(o) {
   for (const s of o.segs) {
     const a = at.get(s.A), b = at.get(s.B);
     if (a !== b) fresh.add(addSeg(a, b, s.cx, s.cy, s.t, s.k, { nm }).id);
+  }
+  // where an end carries on from another road at an angle, the corner becomes a curve
+  const ends = [at.get(all[0]), at.get(all[all.length - 1])];
+  for (const n of ends) {
+    if (!net.n.has(n.id)) continue;
+    derive();
+    if (n.arms?.length !== 2) continue;
+    const s = fillet(n, (x, y, r) => ![...C2.b.values()].some((b) => boxDist(box(b), x, y) < r));
+    if (!s) continue;
+    derive();
+    for (const e of [s.a, s.b]) for (const a of net.n.get(e).arms) fresh.add(a.s.id);
   }
   u.gone = applyNet(u, fresh);
   return u;

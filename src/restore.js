@@ -4,7 +4,7 @@ import { W, generate, refreshTiles } from "./world.js";
 import { C2, dirty, reset } from "./city.js";
 import { prime } from "./sim.js";
 import { KEYS2, edits, unrle } from "./save.js";
-import { fromTiles, list, refreshNet, settle, uncover, unpackNet } from "./net.js";
+import { fromTiles, list, refreshNet, levelLand, mend, settle, uncover, unpackNet } from "./net.js";
 
 const raise = (i, h) => {
   W.H[i] = h;
@@ -28,6 +28,12 @@ function unpack(s, add) {
   refreshTiles();
   if (s.net) {
     unpackNet(s.net);
+    if (!s.net.v) {
+      // from the first day of curved roads: put right merges and corners, keeping clear of buildings
+      const B = (s.b ? s.b.split(";") : []).map((q) => q.split(",").map(Number)).map((q) => [q[2] + q[12] / 2, q[3] + q[13] / 2, Math.hypot(q[12], q[13]) / 2]);
+      const F = mend((x, y, r) => !B.some((b) => Math.hypot(b[0] - x, b[1] - y) < r + b[2]));
+      levelLand(list.filter((q) => F.has(q.id)), raise);
+    }
     refreshNet();
     uncover(list, raise); // cities saved by the first version with curved roads
   } else oldRoads(s);

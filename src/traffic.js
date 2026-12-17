@@ -90,7 +90,15 @@ function meet(a, b) {
   let r = a.hit.get(b);
   if (r === undefined) {
     r = 0;
-    for (let i = 0; i <= 10; i++) for (let j = 0; j <= 10; j++) if (Math.hypot(a.X[i] - b.X[j], a.Y[i] - b.Y[j]) < 0.135) r = Math.max(r, b.S[j] + 0.02);
+    // long ways through a merge are looked at in finer steps
+    const ka = Math.max(1, Math.ceil(a.L / 1.8)), kb = Math.max(1, Math.ceil(b.L / 1.8)), at = (V, i, k) => {
+      const q = Math.min(9, i / k | 0);
+      return lerp(V[q], V[q + 1], i / k - q);
+    };
+    for (let i = 0; i <= 10 * ka; i++) {
+      const x = at(a.X, i, ka), y = at(a.Y, i, ka);
+      for (let j = 0; j <= 10 * kb; j++) if (Math.hypot(x - at(b.X, j, kb), y - at(b.Y, j, kb)) < 0.135) r = Math.max(r, at(b.S, j, kb) + 0.02);
+    }
     a.hit.set(b, r);
   }
   return r;
@@ -262,7 +270,18 @@ function mayEnter(c, n, w, dist) {
   for (const o of here) if (o !== c && o.w?.q.s === q.s && o.w.j === w.j) need += o.len + GAP;
   if (r.gap < need && !(r.v > 0.35 && r.gap > need - 0.3)) return false;
   for (const o of here) if (o !== c && o.w && o.w.i + o.w.p.s.i * 9 !== w.i + w.p.s.i * 9) {
+    if (o.w.q.s === w.q.s && o.w.j === w.j) {
+      // both want the same lane: take turns like a zip, as long as there is a car's length between
+      if (Math.abs(w.L + Math.max(0, dist) - (o.w.L - (o.j ? o.j.x : 0))) < (o.len + c.len) / 2 + 0.16) return false;
+      continue;
+    }
     const e = meet(w, o.w);
+    if (e && n.slips && o.j && o.v > 0.3) {
+      // a merge is long: crossing behind or well ahead of somebody is fine
+      const their = (e - o.j.x) / o.v, own = (meet(o.w, w) + Math.max(0, dist)) / Math.max(0.6, c.v);
+      if (their < -0.35 || Math.abs(their - own) > 1) continue;
+      return false;
+    }
     if (e && (o.j ? o.j.x : -0.1) - o.len / 2 < e) return false;
   }
   if (c.late) return true;
@@ -273,7 +292,14 @@ function mayEnter(c, n, w, dist) {
     if (ph.amber && !(c.wait > 2 && w.turn < 0)) return false;
   }
   if (ctl === 4 && l.s.ring) return true;
-  const top = ctl === 2 ? Math.max(...n.arms.map((a) => a.T.cls)) : 0, mine = ROADS[l.s.t].cls;
+  const rank = (a) => n.slips ? a?.main ? 1 : 0 : a?.T.cls ?? 0, top = ctl === 2 ? Math.max(...n.arms.map(rank)) : 0, mine = rank(my);
+  if (n.slips && ctl === 2 && mine === top && c.wait < 4) {
+    // let somebody in who has been waiting at the slip road
+    for (const a of n.arms) if (!a.main) for (let d = a.end ? 0 : 1, e = lanesOf(a.s, d) - 1; e >= 0; e--) {
+      const o = laneList(a.s, d, e)[0];
+      if (o && o.nx && !o.go && o.wait > 4 && o.wait > c.wait + 2 && meet(w, pathOf(o))) return false;
+    }
+  }
   if (ctl === 2 && mine === top && w.turn >= 0) return true;
   // give way to those who come first
   for (const a of n.arms) {
@@ -281,11 +307,11 @@ function mayEnter(c, n, w, dist) {
     const d = a.end ? 0 : 1, k = lanesOf(a.s, d);
     if (!k) continue;
     if (ctl === 1 && (a.sg !== my?.sg || w.turn >= 0 && true)) continue;
-    if (ctl === 2 && a.T.cls < Math.max(mine, top)) continue;
+    if (ctl === 2 && rank(a) < Math.max(mine, top)) continue;
     if (ctl === 4 && !a.s.ring) continue;
     for (let e = 0; e < k; e++) {
       const o = laneList(a.s, d, e)[0];
-      if (!o || !o.nx || o.go) continue;
+      if (!o || !o.nx || o.go || n.slips && o.v < 0.06 && o.wait + 2 < c.wait) continue;
       const left = endOf({ s: a.s, d }) - o.u - o.len / 2, t = left / Math.max(0.45, o.v);
       if (ctl === 3) {
         if (o.stop && o.stop < (c.stop || 1e12) && left < 0.4 && meet(w, pathOf(o))) return false;

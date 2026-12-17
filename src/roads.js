@@ -1,10 +1,10 @@
 // Brightwater: roads.js
 // Draws the road network (net.js): curved strips with kerbs and pavements, junctions of any shape, bridges,
 // tunnels, markings, lamp and signal positions. Built block by block; an edit only rebuilds the blocks it touches.
-import { HALF, hash2, idx, inMap, lerp } from "./util.js";
+import { HALF, clamp, hash2, idx, inMap, lerp } from "./util.js";
 import { W } from "./world.js";
 import { ROADS, laneOff } from "./roadinfo.js";
-import { along, around, high, land, list, net, pointAt, project } from "./net.js";
+import { along, around, curveTable, high, land, leads, list, net, pointAt, project } from "./net.js";
 import { Picked, SHADOW, V, blockAt, blocks } from "./blocks.js";
 
 export const CURB = 0.022, BORE = 0.3;
@@ -147,7 +147,7 @@ function section(s, d) {
   return p;
 }
 
-const inBlock = (b, x, y) => blockAt(x - HALF, y - HALF) === b;
+const inBlock = (b, x, y) => !b || blockAt(x - HALF, y - HALF) === b;
 
 // Where a slip road runs beside its highway, the kerb between them is left out.
 function onRoad(s, p, q) {
@@ -159,16 +159,23 @@ function onRoad(s, p, q) {
   return false;
 }
 
+// the underside of a bridge, the roof of a tunnel
+const SILT = [0.34, 0.33, 0.27];
+function under(o, far, s, T, p, q) {
+  if (s.k === 1) o.quad(far, p.at(-T.tw, -0.1), p.at(T.tw, -0.1), q.at(T.tw, -0.1), q.at(-T.tw, -0.1), DOWN, CONC, 0.7);
+  if (s.k === 2) o.quad(far, p.at(-T.tw, BORE), p.at(T.tw, BORE), q.at(T.tw, BORE), q.at(-T.tw, BORE), DOWN, CONC);
+}
+
 // one road, only the parts that lie in block b
 function segment(s, b, o) {
   const T = ROADS[s.t], L = s.g.L, a = s.trim[0], e = L - s.trim[1], ch = edge(T), col = tint(T, s.k), [u0, u1] = cols[s.t];
   if (e - a < 1e-3) return;
+  const kerb = { 1: [s.side[0][1], L - s.side[1][0]], [-1]: [s.side[0][0], L - s.side[1][1]] };
   for (const far of [false, true]) {
-    const S = steps(s, a, e, !far);
-    let p = section(s, S[0]);
+    let S = steps(s, a, e, !far), p = section(s, S[0]);
     for (let i = 1; i < S.length; i++) {
-      const q = section(s, S[i]), mine = inBlock(b, (p.x + q.x) / 2, (p.y + q.y) / 2);
-      if (mine) {
+      const q = section(s, S[i]);
+      if (inBlock(b, (p.x + q.x) / 2, (p.y + q.y) / 2)) {
         if (!far) {
           const v0 = S[i - 1] / PERIOD, v1 = S[i] / PERIOD, A = p.at(-T.hw), B = p.at(T.hw), C = q.at(T.hw), D = q.at(-T.hw);
           o.road(A, B, C, [u0, v0], [u1, v0], [u1, v1]);
@@ -178,13 +185,31 @@ function segment(s, b, o) {
             o.quad(far, p.at(-m, CURB), p.at(m, CURB), q.at(m, CURB), q.at(-m, CURB), UP, LAWN);
             o.wall(far, p.at(m), q.at(m), 0, CURB, p.r, PAVE, 1.2);
             o.wall(far, p.at(-m), q.at(-m), 0, CURB, p.l, PAVE, 1.2);
+            if (i === 1) o.wall(far, p.at(-m), p.at(m), 0, CURB, [-p.tx, 0, -p.ty], PAVE, 1.2);
+            if (i === S.length - 1) o.wall(far, q.at(-m), q.at(m), 0, CURB, [q.tx, 0, q.ty], PAVE, 1.2);
           }
         }
-        for (const k of [1, -1]) {
-          if (s.slip && onRoad(s, p.at(k * (T.hw + T.tw) / 2), q.at(k * (T.hw + T.tw) / 2))) continue;
+        under(o, far, s, T, p, q);
+        if (s.k === 2 && Math.max(p.h - land(p.x, p.y), q.h - land(q.x, q.y)) > -BORE - 0.05) {
+          // a tube on the bed of deep water
+          const w = T.tw + 0.06, up = BORE + 0.03;
+          o.quad(far, p.at(-w, up), p.at(w, up), q.at(w, up), q.at(-w, up), UP, SILT);
+          for (const k of [1, -1]) o.wall(far, p.at(k * w), q.at(k * w), -0.7, up, k > 0 ? p.r : p.l, SILT, 0.8);
+        }
+      }
+      p = q;
+    }
+    // pavements or barriers, each side from where its own corner ends
+    for (const k of [1, -1]) {
+      if (kerb[k][1] - kerb[k][0] < 1e-3) continue;
+      S = steps(s, kerb[k][0], kerb[k][1], !far);
+      p = section(s, S[0]);
+      for (let i = 1; i < S.length; i++) {
+        const q = section(s, S[i]);
+        if (inBlock(b, (p.x + q.x) / 2, (p.y + q.y) / 2) && !(s.face & (k > 0 ? 1 : 2) && onRoad(s, p.at(k * (T.hw + T.tw) / 2), q.at(k * (T.hw + T.tw) / 2)))) {
           const n = k > 0 ? p.r : p.l, back = k > 0 ? p.l : p.r;
           o.quad(far, p.at(k * T.hw, ch), p.at(k * T.tw, ch), q.at(k * T.tw, ch), q.at(k * T.hw, ch), UP, col);
-          if (!far && ch > 0.01) o.wall(far, p.at(k * T.hw), q.at(k * T.hw), 0, ch, back, col, 1.25);
+          if (!far && ch > 0.01) o.wall(far, p.at(k * T.hw), q.at(k * T.hw), s.slip ? -0.12 : 0, ch, back, col, 1.25);
           if (s.k === 0) !far && o.wall(far, p.at(k * T.tw), q.at(k * T.tw), -0.1, ch, n, col, 0.8);
           else if (s.k === 1) deck(o, far, p.at(k * T.tw), q.at(k * T.tw), n, back, T, ch, S[i] - S[i - 1]);
           else {
@@ -192,15 +217,13 @@ function segment(s, b, o) {
             if (!far) o.wall(far, p.at(k * (T.tw - 2e-3)), q.at(k * (T.tw - 2e-3)), BORE * 0.78, BORE * 0.86, back, [4, 3.4, 2.4]);
           }
         }
-        if (s.k === 1) o.quad(far, p.at(-T.tw, -0.1), p.at(T.tw, -0.1), q.at(T.tw, -0.1), q.at(-T.tw, -0.1), DOWN, CONC, 0.7);
-        if (s.k === 2) o.quad(far, p.at(-T.tw, BORE), p.at(T.tw, BORE), q.at(T.tw, BORE), q.at(-T.tw, BORE), DOWN, CONC);
+        p = q;
       }
-      p = q;
     }
   }
   if (s.k === 1) {
     o.bridge = true;
-    const n = Math.max(1, Math.round(L / 2.4));
+    const n = s.arc ? 0 : Math.max(1, Math.round(L / 2.4));
     for (let i = 0; i < n; i++) pier(o, b, section(s, L * (i + 0.5) / n), T, s);
   }
   // street lamps and trees
@@ -288,8 +311,8 @@ function pier(o, b, p, T, own) {
 }
 
 // where an arm meets its junction: the cross-section, looking outwards (right is towards the next arm)
-function mouth(p, d = p.trim) {
-  const s = p.s, L = s.g.L, t = s.trim[p.end], q = pointAt(s, p.end ? L - t : t), k = p.end ? -1 : 1, dx = q.tx * k, dy = q.ty * k;
+function mouth(p, t = p.s.trim[p.end]) {
+  const s = p.s, L = s.g.L, q = pointAt(s, p.end ? L - t : t), k = p.end ? -1 : 1, dx = q.tx * k, dy = q.ty * k;
   return { x: q.x, y: q.y, h: q.h, dx, dy, at: (o, up = 0) => [q.x - dy * o, q.h + up, q.y + dx * o] };
 }
 
@@ -318,6 +341,106 @@ const side = (p, q, sg) => {
   const x = q[2] - p[2], z = -(q[0] - p[0]), l = Math.hypot(x, z) || 1;
   return [x / l * sg, 0, z / l * sg];
 };
+
+// The arc through a bend, as a road of its own: same lanes, kerbs and planting as the roads it joins.
+// Where one side is on the ground and the other on a bridge, the halves differ.
+function bendOf(n) {
+  const [p, q] = n.arms, sp = p.s, sq = q.s, m = mouth(p), w = mouth(q), flip = p.end === 0, a = flip ? w : m, b = flip ? m : w; // one-way roads keep their direction
+  if (sp.k === sq.k) return [arcSeg(a, n, b, sp.t, sp.k, sp)];
+  const half = (u, v) => ({ x: (u.x + v.x) / 2, y: (u.y + v.y) / 2 }), c = { ...half(half(a, n), half(n, b)), h: (a.h + b.h) / 2 }, A = flip ? sq : sp, B = flip ? sp : sq;
+  return [arcSeg(a, half(a, n), c, A.t, A.k === 2 ? 0 : A.k, A), arcSeg(c, half(n, b), b, B.t, B.k === 2 ? 0 : B.k, B)];
+}
+function arcSeg(a, c, b, t, k, like) {
+  const g = curveTable(a, c, b), m = (b.h - a.h) / g.L;
+  return { id: like.id, t, k, g, ha: a.h, hb: b.h, ma: m, mb: m, trim: [0, 0], side: [[0, 0], [0, 0]], slip: 0, face: 0, arc: 1 };
+}
+
+// Two roads that part slowly share their asphalt. The one that branches off takes the height of the other where
+// they overlap, so that no edge shows.
+function lateral(q, P) {
+  const e = project(q.s.g, P[0], P[2]), c = pointAt(q.s, e.s), k = q.end ? -1 : 1;
+  return { off: ((P[2] - c.y) * c.tx - (P[0] - c.x) * c.ty) * k, h: c.h, tx: c.tx, ty: c.ty };
+}
+function blend(p, q, P) {
+  if (!q || leads(p, q)) return P;
+  const l = lateral(q, P), f = 1 - clamp((Math.abs(l.off) - q.T.hw) / 0.2, 0, 1);
+  return f ? [P[0], lerp(P[1], l.h, f), P[2]] : P;
+}
+const sides = (p) => {
+  const A = net.n.get(p.end ? p.s.b : p.s.a).arms, i = A.indexOf(p), b = A[(i + A.length - 1) % A.length];
+  return { [-1]: b.next < 0.75 ? b : null, 1: p.next < 0.75 ? A[(i + 1) % A.length] : null };
+};
+
+// at a merge every arm runs right up to the node, plain asphalt on its own slope
+function apron(o, far, p) {
+  const s = p.s, T = p.T, t = s.trim[p.end], S = sides(p), K = Math.max(1, Math.ceil(t / (far ? 1 : 0.3))), [u0, u1] = cols[s.t];
+  // a wide road may not stick out on the far side of a narrow one beside it
+  const reach = (m, side, w, f) => {
+    const q = S[side];
+    if (!q || leads(p, q)) return side * w;
+    const l = lateral(q, m.at(side * w)), off = l.off * side - (f ? q.T.tw : q.T.hw);
+    return off > 0 ? side * Math.max(0, w - off / Math.max(0.6, Math.abs(l.tx * m.dx + l.ty * m.dy))) : side * w;
+  };
+  const row = (m) => {
+    const a = reach(m, -1, T.hw), c = reach(m, 1, T.hw), R = [];
+    for (let i = 0; i <= 6; i++) {
+      const P = m.at(lerp(a, c, i / 6));
+      R.push(blend(p, S[-1], blend(p, S[1], P)));
+    }
+    return R;
+  };
+  let u = mouth(p, 0), U = far ? null : row(u);
+  for (let j = 1; j <= K; j++) {
+    const v = mouth(p, t * j / K), V = far ? null : row(v);
+    if (!far) for (let i = 0; i < 6; i++) {
+      o.flat(U[i], U[i + 1], V[i + 1], V[i]);
+      if (!p.main) continue;
+      // the lanes of the main road run on through the merge
+      const up = (q) => [q[0], q[1] + 3e-3, q[2]], x = (m, q) => lerp(u0, u1, 0.5 + ((q[2] - m.y) * m.dx - (q[0] - m.x) * m.dy) * (p.end ? -1 : 1) / T.hw / 2);
+      const d0 = t * (j - 1) / K, d1 = t * j / K, v0 = (p.end ? s.g.L - d0 : d0) / PERIOD, v1 = (p.end ? s.g.L - d1 : d1) / PERIOD, [A, B, C, D] = [U[i], U[i + 1], V[i + 1], V[i]].map(up), a = [x(u, A), v0], b = [x(u, B), v0], c = [x(v, C), v1], e = [x(v, D), v1];
+      o.road(A, B, C, a, b, c, 1);
+      o.road(A, C, D, a, c, e, 1);
+    }
+    if (s.k) {
+      const h = s.k === 1 ? -0.1 : BORE;
+      o.quad(far, u.at(reach(u, -1, T.tw, 1), h), u.at(reach(u, 1, T.tw, 1), h), v.at(reach(v, 1, T.tw, 1), h), v.at(reach(v, -1, T.tw, 1), h), DOWN, CONC, 0.7);
+    }
+    u = v;
+    U = V;
+  }
+}
+
+// between two roads that part slowly: asphalt until there is room for both kerbs, then a blunt end
+function nose(o, far, p, q) {
+  const t = Math.min(p.s.side[p.end][1], q.s.side[q.end][0]), n = Math.max(2, Math.ceil(t / 0.3)), up = p.s.k === 1 && q.s.k === 1, low = (v) => [v[0], v[1] - 0.1, v[2]];
+  let a = null, b = null;
+  for (let i = 0; i <= n; i++) {
+    const m = mouth(p, t * i / n), w = mouth(q, t * i / n), c = blend(p, q, m.at(p.T.hw)), d = blend(q, p, w.at(-q.T.hw));
+    const open = (d[0] - c[0]) * -m.dy + (d[2] - c[2]) * m.dx > 0, mid = lerp3(c, d, 0.5);
+    if (open && a) {
+      if (!far) o.flat(a, b, d, c);
+      if (up) o.quad(far, low(a), low(b), low(d), low(c), DOWN, CONC, 0.7);
+    }
+    if (open && i === n) {
+      const ch = Math.max(edge(p.T), edge(q.T)), r = [-(m.dx + w.dx), 0, -(m.dy + w.dy)], l = Math.hypot(r[0], r[2]) || 1, f = [r[0] / l, 0, r[2] / l];
+      if (ch > 0.01) o.wall(far, c, d, 0, ch, f, tint(p.T, p.s.k), 1.25);
+      if (up) o.wall(far, c, d, -0.1, 0, f.map((v) => -v), CONC, 1.25);
+    }
+    a = open ? c : mid; // from where the edges cross, so that no gap is left
+    b = open ? d : mid;
+  }
+}
+const lerp3 = (a, b, f) => [lerp(a[0], b[0], f), lerp(a[1], b[1], f), lerp(a[2], b[2], f)];
+
+// one edge of the taper between two roads of different width: leaves and arrives in line with each
+function taper(a, b, da, db, K) {
+  const l = Math.hypot(a[0] - b[0], a[2] - b[2]), P = [];
+  for (let i = 0; i <= K; i++) {
+    const t = i / K, u = t * t * (3 - 2 * t), v = t * (1 - t) * (1 - t) * l, w = t * t * (t - 1) * l;
+    P.push([lerp(a[0], b[0], u) - da.dx * v + db.dx * w, lerp(a[1], b[1], t), lerp(a[2], b[2], u) - da.dy * v + db.dy * w]);
+  }
+  return P;
+}
 
 function junction(n, b, o) {
   if (!inBlock(b, n.x, n.y)) return;
@@ -353,33 +476,75 @@ function junction(n, b, o) {
     }
     return;
   }
+  if (n.kind === "bend") {
+    for (const s of bendOf(n)) segment(s, null, o);
+    if (A.some((p) => p.s.k !== 2)) for (const p of A) if (p.s.k === 2) portal(n, p, o);
+    return;
+  }
   const M = A.map((p) => mouth(p)), up = A.every((p) => p.s.k === 1), deep = A.every((p) => p.s.k === 2), C = [n.x, n.h, n.y];
   if (n.kind !== "run") {
     for (const far of [false, true]) for (let i = 0; i < A.length; i++) {
-      const j = (i + 1) % A.length, p = A[i], q = A[j], m = M[i], w = M[j], ca = edge(p.T), cb = edge(q.T), col = tint(p.T.walk ? p.T : q.T, up);
-      const inner = corner(m.at(p.T.hw), w.at(-q.T.hw), m, w, far ? 2 : 6), outer = corner(m.at(p.T.tw), w.at(-q.T.tw), m, w, inner.length - 1), K = inner.length - 1;
+      const j = (i + 1) % A.length, p = A[i], q = A[j];
+      if (n.slips) {
+        if (i === 0) for (const e of A) apron(o, far, e);
+        if (p.next < 0.75) {
+          nose(o, far, p, q);
+          continue;
+        }
+      }
+      const m = n.slips ? mouth(p, p.s.side[p.end][1]) : M[i], w = n.slips ? mouth(q, q.s.side[q.end][0]) : M[j], ca = edge(p.T), cb = edge(q.T), col = tint(p.T.walk ? p.T : q.T, up);
+      // a ramp that starts inside a wider road: the edge follows that road until the ramp has left it
+      const S0 = n.slips ? sides(p) : 0, S1 = n.slips ? sides(q) : 0, wide = S1 && S1[1] && q.s.side[q.end][0] > 0.3 ? [S1[1], -1, q.s.side[q.end][0]] : S0 && S0[-1] && p.s.side[p.end][1] > 0.3 ? [S0[-1], 1, p.s.side[p.end][1]] : null;
+      const follow = (a, b, w0) => {
+        const [x, sg, len] = wide, e = (d) => mouth(x, d).at(sg * (w0 ? x.T.tw : x.T.hw)), N = Math.ceil(len / (far ? 1.2 : 0.4)), [u, v] = sg < 0 ? [a, b] : [b, a], e0 = e(0), e1 = e(len), P = [];
+        for (let i = 0; i <= N; i++) {
+          const c = e(len * i / N), f = i / N;
+          P.push(c.map((z, k) => z + lerp(u[k] - e0[k], v[k] - e1[k], f)));
+        }
+        return sg < 0 ? P : P.reverse();
+      };
+      const shape = wide ? (a, b, x, y, K) => follow(a, b, K < 0) : n.kind === "join" ? taper : corner, inner = shape(m.at(p.T.hw), w.at(-q.T.hw), m, w, far ? 2 : n.kind === "join" ? 8 : 6), outer = shape(m.at(p.T.tw), w.at(-q.T.tw), m, w, wide ? -1 : inner.length - 1), K = inner.length - 1;
       if (!far) {
-        o.flat(C, m.at(-p.T.hw), m.at(p.T.hw));
-        for (let e = 0; e < K; e++) o.flat(C, inner[e], inner[e + 1]);
+        if (!n.slips) o.flat(C, m.at(-p.T.hw), m.at(p.T.hw));
+        const z = n.slips ? 8e-3 : 0, dn = (v) => [v[0], v[1] - z, v[2]]; // just under the lanes of a merge
+        if (wide) {
+          const N = wide[1] < 0 ? 0 : K, E = inner.map((_, i) => dn(mouth(wide[0], wide[2] * (wide[1] < 0 ? i : K - i) / K).at(wide[1] * (wide[0].T.hw - 0.05))));
+          for (let e = 0; e < K; e++) o.flat(E[e], dn(inner[e]), dn(inner[e + 1]), E[e + 1]);
+          o.flat(dn(C), E[N], dn(inner[N]));
+        } else for (let e = 0; e < K; e++) o.flat(dn(C), dn(inner[e]), dn(inner[e + 1]));
       }
       for (let e = 0; e < K; e++) {
         const c0 = lerp(ca, cb, e / K), c1 = lerp(ca, cb, (e + 1) / K), a = inner[e], c = inner[e + 1], a2 = outer[Math.min(e, outer.length - 1)], c2 = outer[Math.min(e + 1, outer.length - 1)], L = (v, h) => [v[0], v[1] + h, v[2]];
         if (p.T.walk || q.T.walk || ca > 0.01 && cb > 0.01 || p.T.cls === q.T.cls) o.quad(far, L(a, c0), L(a2, c0), L(c2, c1), L(c, c1), UP, col);
         const f = side(a, c, 1), t = f[0] * (a[0] - a2[0]) + f[2] * (a[2] - a2[2]) > 0 ? f : f.map((v) => -v), r = t.map((v) => -v);
-        if (!far && Math.max(c0, c1) > 0.01) o.quad(far, a, c, L(c, c1), L(a, c0), t, col, 1.25);
+        if (!far && Math.max(c0, c1) > 0.01) o.quad(far, L(a, n.slips ? -0.12 : 0), L(c, n.slips ? -0.12 : 0), L(c, c1), L(a, c0), t, col, 1.25);
         if (up) deck(o, far, a2, c2, r, t, ca < cb ? p.T : q.T, Math.min(c0, c1), Math.hypot(a2[0] - c2[0], a2[2] - c2[2]));
         else if (deep) o.wall(far, a2, c2, 0, BORE, t, CONC, 1.5);
         else if (!far) o.quad(far, L(a2, -0.1), L(c2, -0.1), L(c2, c1), L(a2, c0), r, col, 0.8);
         if (up) o.tri(far, L(C, -0.1), L(a2, -0.1), L(c2, -0.1), DOWN, CONC, 0.7);
         if (deep) o.tri(far, L(C, BORE), L(a2, BORE), L(c2, BORE), DOWN, CONC);
       }
-      if (up) o.tri(far, [C[0], C[1] - 0.1, C[2]], m.at(-p.T.tw, -0.1), m.at(p.T.tw, -0.1), DOWN, CONC, 0.7);
+      if (up && !n.slips) o.tri(far, [C[0], C[1] - 0.1, C[2]], m.at(-p.T.tw, -0.1), m.at(p.T.tw, -0.1), DOWN, CONC, 0.7);
       if (deep) o.tri(far, [C[0], C[1] + BORE, C[2]], m.at(-p.T.tw, BORE), m.at(p.T.tw, BORE), DOWN, CONC);
     }
     if (up) {
       o.bridge = true;
       const big = A.reduce((s, p) => p.T.tw > s.T.tw ? p : s);
-      pier(o, b, section(big.s, big.end ? big.s.g.L : 0), big.T, big.s);
+      pier(o, b, section(big.s, big.end ? big.s.g.L : 0), n.slips ? { ...big.T, tw: big.T.tw * 0.8 } : big.T, big.s);
+    }
+  }
+  if (n.kind === "join" && (A[0].T.trees || A[1].T.trees) && A[0].T.b && A[1].T.b) {
+    // the planted strip runs on, or narrows to a point where the other road has none
+    const w = (p) => p.T.trees ? p.T.med - 8e-3 : 4e-3, [m, v] = M, wa = w(A[0]), wb = w(A[1]), L = (q) => [q[0], q[1] + CURB, q[2]];
+    for (const far of [false, true]) {
+      const K = far ? 2 : 8, a = taper(m.at(wa), v.at(-wb), m, v, K), c = taper(m.at(-wa), v.at(wb), m, v, K);
+      for (let i = 0; i < K; i++) {
+        o.quad(far, L(c[i]), L(a[i]), L(a[i + 1]), L(c[i + 1]), UP, LAWN);
+        for (const [x, y] of [[a, c], [c, a]]) {
+          const f = [x[i][0] - y[i][0], 0, x[i][2] - y[i][2]], l = Math.hypot(f[0], f[2]) || 1;
+          o.wall(far, x[i], x[i + 1], 0, CURB, f.map((z) => z / l), PAVE, 1.2);
+        }
+      }
     }
   }
   // tunnel mouths
@@ -396,9 +561,9 @@ function junction(n, b, o) {
       const a = Q(d0), c = Q(d1);
       o.flat(a(o0), a(o1), c(o1), c(o0), 1);
     };
-    if (room > 0.5 && T.walk && n.ctl && !s.ring) for (let x = -T.hw + 0.03; x < T.hw - 0.04; x += 0.075) if (Math.abs(x + 0.02) > T.med) bar(0.02, 0.1, x, x + 0.042);
+    if (room > 0.5 && T.walk && n.ctl && !s.ring && !n.slips) for (let x = -T.hw + 0.03; x < T.hw - 0.04; x += 0.075) if (Math.abs(x + 0.02) > T.med) bar(0.02, 0.1, x, x + 0.042);
     if (ins && room > 0.4 && n.ctl) {
-      const minor = n.ctl !== 2 || T.cls < Math.max(...A.map((q) => q.T.cls)), a = T.b ? -T.hw + 0.015 : -T.hw + 0.015, c = T.b ? -T.med - 0.01 : T.hw - 0.015;
+      const minor = n.ctl !== 2 || (n.slips ? !p.main : T.cls < Math.max(...A.map((q) => q.T.cls))), a = T.b ? -T.hw + 0.015 : -T.hw + 0.015, c = T.b ? -T.med - 0.01 : T.hw - 0.015;
       if (n.ctl === 4 ? !s.ring : n.ctl === 2 && minor) for (let x = a; x < c - 0.02; x += 0.06) bar(0.13, 0.15, x, x + 0.036);
       else if (n.ctl !== 4 && minor) bar(0.13, 0.152, a, c);
     }
@@ -429,7 +594,7 @@ export function holes() {
   for (const n of net.n.values()) if (n.kind !== "cross") for (const p of n.arms) if (p.s.k === 2 && n.arms.some((q) => q.s.k !== 2)) {
     const o = n.arms.find((q) => q.s.k !== 2);
     const t = p.s.trim[p.end];
-    M.push({ x: n.x + p.dx * t, y: n.y + p.dy * t, h: n.h, dx: p.dx, dy: p.dy, w: p.T.tw, g: Math.max(0, (high(o.s, o.end ? o.s.g.L - 1.5 : Math.min(1.5, o.s.g.L)) - n.h) / 1.5) });
+    M.push({ near: [...around(n.x + p.dx * t, n.y + p.dy * t, 4)].filter((s) => s.k < 2), x: n.x + p.dx * t, y: n.y + p.dy * t, h: n.h, dx: p.dx, dy: p.dy, w: p.T.tw, g: Math.max(0, (high(o.s, o.end ? o.s.g.L - 1.5 : Math.min(1.5, o.s.g.L)) - n.h) / 1.5) });
   }
   const local = (m, u, v) => {
     const a = u - m.x, b = v - m.y;
@@ -442,7 +607,15 @@ export function holes() {
       if (f < -2.2 || f > 2.4 || r > m.w + 1.6) continue;
       const bank = Math.max(0, r - m.w - 0.1) * 2.4;
       if (f <= 0.04) h = Math.min(h, m.h - 0.035 - f * m.g + bank);
-      else h = Math.max(h, m.h + BORE + 0.15 - Math.max(0, r - m.w - 0.45) * 2.4 - Math.max(0, f - 1) * 1.2);
+      else {
+        let up = m.h + BORE + 0.15 - Math.max(0, r - m.w - 0.45) * 2.4 - Math.max(0, f - 1) * 1.2;
+        // never over another road that runs close by
+        if (up > h) for (const s of m.near) {
+          const q = project(s.g, u, v), d = q.d - ROADS[s.t].tw;
+          if (d < 0.5 && q.s > 0.02 && q.s < s.g.L - 0.02) up = Math.min(up, high(s, q.s) - (s.k ? 0.14 : 0.06) + Math.max(0, d) * 2.4);
+        }
+        h = Math.max(h, up);
+      }
     }
     return h;
   };
@@ -522,7 +695,7 @@ export class RoadLayer {
   build(redo) {
     const D = new Set(), now = blocks.map(() => 0), S = blocks.map(() => new Set()), J = blocks.map(() => []), I = blocks.map(() => []), p = {};
     for (const s of list) {
-      const h = hashS([s.key, s.t, s.k, s.ring, s.slip, r2(s.ha), r2(s.hb), r2(s.ma), r2(s.mb), r2(s.trim[0]), r2(s.trim[1])].join()), n = Math.ceil(s.g.L / 1) + 1;
+      const h = hashS([s.key, s.t, s.k, s.ring, s.slip, s.side.flat().map(r2), r2(s.ha), r2(s.hb), r2(s.ma), r2(s.mb), r2(s.trim[0]), r2(s.trim[1])].join()), n = Math.ceil(s.g.L / 1) + 1;
       s.sg_ = h;
       for (let i = 0; i <= n; i++) {
         along(s.g, s.g.L * i / n, p);

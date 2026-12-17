@@ -124,18 +124,22 @@
     addNode: () => addNode,
     addSeg: () => addSeg,
     along: () => along,
+    apart: () => apart,
     around: () => around,
     canGo: () => canGo,
     clearNet: () => clearNet,
     curveTable: () => curveTable,
     derive: () => derive,
     dropSeg: () => dropSeg,
+    fillet: () => fillet,
     fromTiles: () => fromTiles,
     gate: () => gate,
     high: () => high,
     land: () => land,
+    leads: () => leads,
     levelLand: () => levelLand,
     list: () => list,
+    mend: () => mend,
     nearest: () => nearest,
     net: () => net,
     nodeNear: () => nodeNear,
@@ -149,6 +153,7 @@
     refreshNet: () => refreshNet,
     roadAt: () => roadAt,
     roadLength: () => roadLength,
+    roomToMerge: () => roomToMerge,
     round: () => round,
     route: () => route,
     settle: () => settle,
@@ -294,11 +299,11 @@
     }
     return b;
   }
-  function roadAt(u, v, y, reach = 0.02) {
+  function roadAt(u, v, y, reach2 = 0.02) {
     let b = null, bd = 1e9;
     for (const s of around(u, v, 1)) {
       const p = project(s.g, u, v), T2 = ROADS[s.t];
-      if (p.d > T2.tw + reach) continue;
+      if (p.d > T2.tw + reach2) continue;
       const h = high(s, p.s), e = y === void 0 ? (s.k === 2 ? 50 : -h) + p.d * 0.01 : Math.abs(h - y) + p.d * 0.02;
       if (e < bd) {
         bd = e;
@@ -394,15 +399,30 @@
   };
   var pA = {};
   var pB = {};
-  function apart(p, r) {
-    const A2 = p.s.g, B = r.s.g, m = Math.min(A2.L, B.L) * 0.85, need = p.T.tw + r.T.tw + 0.02;
+  var beyond = (p) => net.n.get(p.end ? p.s.a : p.s.b);
+  var reach = (p) => beyond(p).arms.length < 3 ? Math.max(p.s.g.L - 0.15, p.s.g.L * 0.85) : p.s.g.L * 0.85;
+  function apart(p, r, flat = true) {
+    const A2 = p.s.g, B = r.s.g, m = Math.min(reach(p), reach(r)), need = p.T.tw + r.T.tw + 0.02;
     let t3 = 0.3;
     for (; t3 < m; t3 += 0.12) {
       along(A2, p.end ? A2.L - t3 : t3, pA);
       along(B, r.end ? B.L - t3 : t3, pB);
       if (Math.hypot(pA.x - pB.x, pA.y - pB.y) >= need) break;
+      if (flat && Math.abs(high(p.s, p.end ? A2.L - t3 : t3) - high(r.s, r.end ? B.L - t3 : t3)) > 0.3) break;
     }
     return Math.min(t3, m);
+  }
+  var leads = (p, q) => p.main !== q.main ? p.main : p.s.id < q.s.id;
+  function leaves(p, r, side2, most) {
+    if (!leads(r, p)) return 0;
+    const A2 = p.s.g, B = r.s.g, o = p.T.tw * side2;
+    for (let t3 = 0.06; t3 < most; t3 += 0.06) {
+      along(A2, p.end ? A2.L - t3 : t3, pA);
+      const k = p.end ? -1 : 1, x = pA.x - pA.ty * k * o, y = pA.y + pA.tx * k * o, q = project(B, x, y);
+      along(B, q.s, pB);
+      if (((y - pB.y) * pB.tx - (x - pB.x) * pB.ty) * (r.end ? -1 : 1) * side2 >= r.T.tw) return t3;
+    }
+    return most;
   }
   function derive() {
     hash = Array.from({ length: CW * CW }, () => []);
@@ -412,6 +432,7 @@
     for (const s of list) {
       s.i = i++;
       const g = shapeOf(s), a = net.n.get(s.a), b = net.n.get(s.b), T2 = ROADS[s.t];
+      s.grid = onGrid(s);
       s.ha = a.h;
       s.hb = b.h;
       a.arms.push({ s, end: 0, dx: g.TX[0], dy: g.TY[0], ang: Math.atan2(g.TY[0], g.TX[0]), T: T2 });
@@ -425,7 +446,8 @@
       }
       for (let y = cellOf(y0 - T2.tw); y <= cellOf(y1 + T2.tw); y++) for (let x = cellOf(x0 - T2.tw); x <= cellOf(x1 + T2.tw); x++) hash[y * CW + x].push(s);
       s.trim = [0, 0];
-      s.slip = 0;
+      s.side = [0, 0];
+      s.slip = s.face = 0;
     }
     for (const n3 of net.n.values()) {
       const A2 = n3.arms.sort((p, q) => p.ang - q.ang), d = A2.length;
@@ -433,11 +455,33 @@
         const o = net.n.get(p.end ? p.s.a : p.s.b);
         p.gr = (o.h - n3.h) / p.s.g.L;
       }
+      n3.slips = 0;
+      let main = null;
+      if (d > 2) {
+        let off = 0.4;
+        for (let q = 0; q < d; q++) {
+          let th2 = A2[(q + 1) % d].ang - A2[q].ang;
+          if (th2 <= 0) th2 += 2 * PI;
+          if (th2 < 0.75) n3.slips++;
+          for (let e = q + 1; e < d; e++) {
+            const u = Math.abs(turnTo(A2[q].ang + PI, A2[e].ang)) - (A2[q].T.cls + A2[e].T.cls) * 0.03;
+            if (u < off) {
+              off = u;
+              main = [A2[q], A2[e]];
+            }
+          }
+        }
+        for (const p of A2) p.main = !!main?.includes(p);
+      }
       for (const p of A2) {
-        const m = d === 1 ? p.gr : d === 2 ? (A2[0].gr - A2[1].gr) / 2 * (p === A2[0] ? 1 : -1) : 0;
+        let m = d === 1 ? p.gr : d === 2 ? (A2[0].gr - A2[1].gr) / 2 * (p === A2[0] ? 1 : -1) : 0;
+        if (n3.slips && main) m = (main[0].gr - main[1].gr) / 2 * (p.dx * (main[0].dx - main[1].dx) + p.dy * (main[0].dy - main[1].dy)) / 2;
         if (p.end) p.s.mb = -m;
         else p.s.ma = m;
       }
+    }
+    for (const n3 of net.n.values()) {
+      const A2 = n3.arms, d = A2.length;
       n3.ring = A2.some((p) => p.s.ring);
       n3.bend = 0;
       if (d === 2) {
@@ -445,15 +489,16 @@
         const same = A2[0].s.t === A2[1].s.t;
         n3.kind = n3.bend < 0.05 && same ? "run" : same ? "bend" : "join";
         for (const p of A2) {
-          const r = Math.max(p.T.tw, 0.5);
-          p.trim = n3.kind === "run" ? 0 : n3.kind === "bend" ? r * Math.tan(n3.bend / 2) : 0.28 + r * Math.tan(Math.min(n3.bend, 2) / 2);
+          const r = Math.max(p.T.tw, 0.5) + (p.s.grid && A2[0].s.grid && A2[1].s.grid ? 0.05 : 0.5), tan = Math.tan(Math.min(n3.bend, 2.4) / 2);
+          p.trim = n3.kind === "run" ? 0 : n3.kind === "bend" ? Math.min(r * tan, p.s.g.L * 0.48) : 0.2 + Math.max(0.08, Math.abs(A2[0].T.tw - A2[1].T.tw) * 2) + Math.max(p.T.tw, 0.5) * tan;
+          p.ta = p.tb = p.trim;
         }
       } else if (d === 1) {
         n3.kind = "end";
-        A2[0].trim = 0;
+        A2[0].trim = A2[0].ta = A2[0].tb = 0;
       } else {
         n3.kind = "cross";
-        for (const p of A2) p.trim = 0.16;
+        for (const p of A2) p.ta = p.tb = 0.16;
         for (let q = 0; q < d; q++) {
           const p = A2[q], r = A2[(q + 1) % d];
           let th2 = r.ang - p.ang;
@@ -461,19 +506,27 @@
           p.next = th2;
           if (th2 > 2.95) continue;
           if (th2 < 0.75) {
-            const t3 = apart(p, r);
+            p.tb = r.ta = apart(p, r);
+            p.ta = Math.max(p.ta, leaves(p, r, -1, p.tb));
+            r.tb = Math.max(r.tb, leaves(r, p, 1, r.ta));
             p.s.slip |= 1 << p.end;
             r.s.slip |= 1 << r.end;
-            p.trim = Math.max(p.trim, t3);
-            r.trim = Math.max(r.trim, t3);
+            p.slip = true;
+            p.s.face |= p.end ? 2 : 1;
+            r.s.face |= r.end ? 1 : 2;
             continue;
           }
           const sn = Math.max(0.2, Math.sin(th2)), c = Math.cos(th2), rc2 = p.T.cls > 2 || r.T.cls > 2 ? 0.02 : 0.1;
-          p.trim = Math.max(p.trim, (r.T.hw + p.T.hw * c) / sn + rc2, (r.T.tw + p.T.tw * c) / sn);
-          r.trim = Math.max(r.trim, (p.T.hw + r.T.hw * c) / sn + rc2, (p.T.tw + r.T.tw * c) / sn);
+          p.tb = Math.max(p.tb, (r.T.hw + p.T.hw * c) / sn + rc2, (r.T.tw + p.T.tw * c) / sn);
+          r.ta = Math.max(r.ta, (p.T.hw + r.T.hw * c) / sn + rc2, (p.T.tw + r.T.tw * c) / sn);
         }
+        for (const p of A2) p.trim = Math.max(p.ta, p.tb);
+        if (!n3.slips) for (const p of A2) p.ta = p.tb = p.trim;
       }
-      for (const p of A2) p.s.trim[p.end] = p.trim;
+      for (const p of A2) {
+        p.s.trim[p.end] = p.trim;
+        p.s.side[p.end] = [p.ta, p.tb];
+      }
       n3.ctl = control(n3);
       if (n3.ctl === 1) {
         n3.sgs = 0;
@@ -500,6 +553,8 @@
         t3[0] *= k;
         t3[1] *= k;
       }
+      for (const e of [0, 1]) if (s.side[e]) s.side[e] = s.side[e].map((v) => Math.min(v, t3[e]));
+      else s.side[e] = [t3[e], t3[e]];
     }
   }
   function control(n3) {
@@ -510,6 +565,7 @@
     if (ins < 2) return 0;
     if (outs < 2) return 2;
     if (n3.lt === 1) return 1;
+    if (n3.slips && n3.lt !== 2 && A2.length === 3) return 2;
     if (n3.lt === 2) return top2 > low ? 2 : 3;
     if (top2 === 3) return 2;
     if (top2 === 2) return 1;
@@ -571,7 +627,7 @@
         o.m = Math.max(o.m, w);
       }
     };
-    const each = (s, reach, fn) => {
+    const each = (s, reach2, fn) => {
       const g = s.g;
       let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
       for (let i = 0; i <= g.m; i++) {
@@ -580,9 +636,9 @@
         y0 = Math.min(y0, g.Y[i]);
         y1 = Math.max(y1, g.Y[i]);
       }
-      for (let y = Math.ceil(y0 - reach); y <= y1 + reach; y++) for (let x = Math.ceil(x0 - reach); x <= x1 + reach; x++) {
+      for (let y = Math.ceil(y0 - reach2); y <= y1 + reach2; y++) for (let x = Math.ceil(x0 - reach2); x <= x1 + reach2; x++) {
         const p = project(g, x, y);
-        if (p.d <= reach) fn(x, y, p);
+        if (p.d <= reach2) fn(x, y, p);
       }
     };
     const all = new Set(segs);
@@ -686,6 +742,183 @@
     net.ver++;
     W.ver.road++;
   }
+  function fillet(n3, ok) {
+    const [p, q] = n3.arms, S1 = p.s, S2 = q.s, T2 = p.T.tw <= q.T.tw ? p.T : q.T, W2 = Math.max(p.T.tw, q.T.tw);
+    if (n3.arms.length !== 2 || n3.out || S1 === S2 || S1.ring || S2.ring || S1.hwy || S2.hwy || S1.k === 2 !== (S2.k === 2)) return null;
+    if (!p.T.b !== !q.T.b || !p.T.b && p.end === q.end) return null;
+    const bend = Math.abs(turnTo(p.ang + PI, q.ang));
+    if (bend < 0.05 || bend > 2.5) return null;
+    const tan = Math.tan(bend / 2), t3 = Math.min((W2 + 1.6) * tan, S1.g.L - 0.3, S2.g.L - 0.3);
+    if (t3 < 0.12 || t3 / tan < W2 + 0.2 || !ok(n3.x, n3.y, W2 + 1)) return null;
+    const cut2 = (a2) => {
+      const s = a2.s, m = splitSeg(s, a2.end ? s.g.L - t3 : t3);
+      for (const z of net.s.values()) if (z.a === m.id && z.b === n3.id || z.a === n3.id && z.b === m.id) net.s.delete(z.id);
+      return m;
+    }, m1 = cut2(p), m2 = cut2(q), h = (m1.h + m2.h) / 2, up = h - land((m1.x + 2 * n3.x + m2.x) / 4, (m1.y + 2 * n3.y + m2.y) / 4);
+    net.n.delete(n3.id);
+    const a = p.end ? m1 : m2, b = p.end ? m2 : m1;
+    return addSeg(a, b, n3.x, n3.y, T2.id, S1.k === S2.k ? S1.k : up > 0.25 ? 1 : 0, { nm: S1.nm });
+  }
+  function unite(n3, loose, most = 0.16) {
+    const [p, q] = n3.arms, T2 = p.T, S1 = p.s, S2 = q.s;
+    if (n3.arms.length !== 2 || n3.out || S1 === S2 || S1.t !== S2.t || S1.k !== S2.k && (S1.k && S2.k || !loose && S1.k + S2.k > 1) || S1.ring || S2.ring || !S1.hwy !== !S2.hwy || !T2.b && p.end === q.end || n3.bend > 0.06) return null;
+    const [x, y] = p.end === 1 && (q.end === 0 || T2.b) ? [p, q] : [q, p], A2 = beyond(x), B = beyond(y), far2 = (a) => pointAt(a.s, a.end ? 0 : a.s.g.L), u = far2(x), v = far2(y), ka = x.end ? 1 : -1, kb = y.end ? 1 : -1;
+    if (A2 === B || !loose && Math.abs(lerp(A2.h, B.h, x.s.g.L / (x.s.g.L + y.s.g.L)) - n3.h) > most) return null;
+    const ax = u.tx * ka, ay = u.ty * ka, bx = v.tx * kb, by = v.ty * kb, cr = ax * by - ay * bx;
+    let c = { x: (A2.x + B.x) / 2, y: (A2.y + B.y) / 2 };
+    if (Math.abs(cr) > 0.01) {
+      const f2 = ((B.x - A2.x) * by - (B.y - A2.y) * bx) / cr, e = ((B.x - A2.x) * ay - (B.y - A2.y) * ax) / cr;
+      if (f2 > 0 && e > 0) c = { x: A2.x + ax * f2, y: A2.y + ay * f2 };
+    }
+    const g = curveTable(A2, c, B), z = {};
+    for (const a of [x, y]) for (let i = 0; i <= 6; i++) {
+      along(a.s.g, a.s.g.L * i / 6, z);
+      if (project(g, z.x, z.y).d > (loose ? 0.3 : 0.1)) return null;
+    }
+    const ld = [0, 1].map((d) => (S1.ld[d] + S2.ld[d]) / 2), more = { hwy: x.s.hwy, nm: x.s.nm, ld };
+    net.s.delete(S1.id);
+    net.s.delete(S2.id);
+    net.n.delete(n3.id);
+    return addSeg(A2, B, c.x, c.y, T2.id, S1.k || S2.k, more);
+  }
+  function roomToMerge(fresh2) {
+    for (let guard = 0; guard < 24; guard++) {
+      derive();
+      let did = null;
+      for (const n3 of net.n.values()) if (n3.slips && !n3.ring && n3.arms.some((p) => fresh2.has(p.s.id))) {
+        for (const p of n3.arms) if (p.slip) {
+          const q = n3.arms[(n3.arms.indexOf(p) + 1) % n3.arms.length];
+          if (apart(p, q, false) < Math.min(reach(p), reach(q)) - 0.13) continue;
+          for (const a of reach(p) < reach(q) ? [p, q] : [q, p]) if (reach(a) < 9 && beyond(a).arms.length === 2) {
+            const m = beyond(a), next2 = m.arms.find((z) => z.s !== a.s), l = a.s.g.L, b = a === p ? q : p;
+            if (!next2 || !(did = unite(m, false, 0.36))) continue;
+            derive();
+            const c = n3.arms.find((z) => z.s === did), d = c && apart(c, b, false) + 0.5, e = d - l;
+            if (c && e > 0.1 && did.g.L - d > 0.7 && next2.s.g.L - e > 0.4) {
+              const { s } = next2, h = high(s, next2.end ? s.g.L - e : e), x = splitSeg(did, c.end ? did.g.L - d : d, h);
+              for (const z of net.s.values()) if (z.a === x.id || z.b === x.id) {
+                fresh2.add(z.id);
+                if (z.a !== n3.id && z.b !== n3.id) z.k = s.k;
+              }
+            }
+            break;
+          }
+          if (did) break;
+        }
+        if (did) break;
+      }
+      if (!did) break;
+      fresh2.add(did.id);
+    }
+    for (const n3 of net.n.values()) if (n3.slips && n3.arms.some((p) => fresh2.has(p.s.id))) for (const p of n3.arms) {
+      fresh2.add(p.s.id);
+      if (!p.slip) continue;
+      const q = n3.arms[(n3.arms.indexOf(p) + 1) % n3.arms.length], [x, y] = leads(q, p) ? [p, q] : [q, p], m = beyond(x), t3 = apart(p, q, false);
+      if (x.s.hwy || m.arms.length !== 2 || x.s.g.L - t3 > 1.3) continue;
+      const e = project(y.s.g, m.x, m.y), h = high(y.s, e.s);
+      if (e.s > 0.1 && e.s < y.s.g.L - 0.1 && Math.abs(h - m.h) < 0.16) {
+        m.h = h;
+        for (const a of m.arms) fresh2.add(a.s.id);
+      }
+    }
+  }
+  function mend(ok) {
+    const fresh2 = new Set(net.s.keys()), tried = /* @__PURE__ */ new Set();
+    roomToMerge(fresh2);
+    derive();
+    fresh2.clear();
+    const tight = () => {
+      let c = 0;
+      const p = {};
+      for (const s of list) if (s.k && !s.hwy) for (let d = 0.3; d < s.g.L; d += 0.5) {
+        pointAt(s, d, p);
+        for (const o of around(p.x, p.y, 1)) if (o !== s && o.a !== s.a && o.a !== s.b && o.b !== s.a && o.b !== s.b) {
+          const q = project(o.g, p.x, p.y);
+          if (q.d < ROADS[o.t].tw + ROADS[s.t].tw && Math.abs(high(o, q.s) - p.h) < 0.36) c++;
+        }
+      }
+      return c;
+    };
+    const next2 = () => {
+      for (const n3 of net.n.values()) if (n3.slips && !n3.ring) {
+        for (const p of n3.arms) if (p.slip) {
+          const q = n3.arms[(n3.arms.indexOf(p) + 1) % n3.arms.length], key2 = n3.id + (p.dx * 7 + q.dx).toFixed(2);
+          if (tried.has(key2)) continue;
+          tried.add(key2);
+          return [n3, p, q];
+        }
+      }
+    };
+    for (let guard = 0; guard < 80; guard++) {
+      const at2 = next2();
+      if (!at2) break;
+      const [n3, p, q] = at2, [x, y] = !q.s.hwy && (p.s.hwy || !p.main && q.main === false && q.s.id > p.s.id || p.main && !q.main) ? [q, p] : [p, q], before2 = packNet(), was = tight(), done = [];
+      if (x.s.hwy || x.s.ring) continue;
+      let arm = x, good2 = false;
+      for (let k = 0; k < 6; k++) {
+        const t3 = apart(arm, y, false) + 0.25, L2 = arm.s.g.L, s = arm.s, end = beyond(arm), X = pointAt(s, arm.end ? Math.max(0, L2 - t3) : Math.min(t3, L2)), e = project(y.s.g, X.x, X.y), want = high(y.s, e.s), dh = Math.abs(end.h - want);
+        if (k === 0 && L2 - t3 > 0.3 && Math.abs(X.h - want) < 0.05) break;
+        if (L2 - t3 < Math.max(0.7, dh / 0.22 + (s.k === 2 ? 1.3 : 0))) {
+          const z = end.arms.length === 2 && unite(end, true);
+          if (z) {
+            derive();
+            arm = net.n.get(n3.id).arms.find((a) => a.s === z);
+            if (arm) continue;
+          }
+          if (!z && L2 - t3 > 0.7 && dh / (L2 - t3) < 0.34) good2 = true;
+          else break;
+        }
+        if (end.h < 0.2 && s.k === 1) break;
+        if (s.k === 2) {
+          let sea = 0;
+          for (let d = 0; d <= L2; d += 0.5) {
+            const c = along(s.g, d);
+            if (land(c.x, c.y) < 0.15) sea++;
+          }
+          if (sea) break;
+        }
+        const deep = s.k === 2, m = splitSeg(s, arm.end ? L2 - t3 : t3, want), far2 = [...net.s.values()].find((z) => (z.a === m.id || z.b === m.id) && z.a !== n3.id && z.b !== n3.id);
+        for (const z of net.s.values()) if (z.a === m.id || z.b === m.id) {
+          if (z !== far2) z.k = y.s.k;
+          done.push(z.id);
+        }
+        good2 = true;
+        if (deep && far2) {
+          const l = far2.g.L, up = far2.a === m.id;
+          let d = 0.3;
+          for (; d < l - 1; d += 0.1) {
+            const c = along(far2.g, up ? d : l - d);
+            if (land(c.x, c.y) < 0.15) d = l;
+            else if (land(c.x, c.y) - lerp(want, end.h, d / l) > 0.5) break;
+          }
+          if (d >= l - 1) good2 = false;
+          else {
+            const c = splitSeg(far2, up ? d : l - d, lerp(want, end.h, d / l));
+            for (const z of net.s.values()) if (z.a === c.id || z.b === c.id) {
+              if (z.a === m.id || z.b === m.id) z.k = 0;
+              done.push(z.id);
+            }
+          }
+        }
+        break;
+      }
+      derive();
+      if (!good2 || tight() > was) {
+        unpackNet(before2);
+        derive();
+      } else for (const id of [...done, y.s.id]) fresh2.add(id);
+    }
+    for (const n3 of [...net.n.values()]) if (net.n.has(n3.id) && n3.arms.length === 2 && !(n3.arms[0].s.grid && n3.arms[1].s.grid)) {
+      const ids = n3.arms.map((a) => net.n.get(a.end ? a.s.a : a.s.b)), s = fillet(n3, ok);
+      if (!s) continue;
+      derive();
+      for (const a of [...net.n.get(s.a).arms, ...net.n.get(s.b).arms]) fresh2.add(a.s.id);
+    }
+    roomToMerge(fresh2);
+    round();
+    derive();
+    return fresh2;
+  }
   function fromTiles(road, hwy) {
     clearNet();
     const R2 = (x, y) => inMap(x, y) ? road[idx(x, y)] : 0, D = [[0, 1], [1, 0], [0, -1], [-1, 0]];
@@ -761,7 +994,7 @@
     return null;
   };
   var r3 = (v) => Math.round(v * 1e3) / 1e3;
-  var packNet = () => ({ i: net.nid, n: [...net.n.values()].map((n3) => [n3.id, r3(n3.x), r3(n3.y), r3(n3.h), n3.lt || 0, n3.out || 0]), s: [...net.s.values()].map((s) => [s.id, s.a, s.b, r3(s.cx), r3(s.cy), s.t, s.k, (s.hwy ? 1 : 0) + (s.ring ? 2 : 0), ...s.nm ? [s.nm] : []]), r: net.rb.map((o) => [r3(o.x), r3(o.y), r3(o.r), r3(o.h)]) });
+  var packNet = () => ({ v: 2, i: net.nid, n: [...net.n.values()].map((n3) => [n3.id, r3(n3.x), r3(n3.y), r3(n3.h), n3.lt || 0, n3.out || 0]), s: [...net.s.values()].map((s) => [s.id, s.a, s.b, r3(s.cx), r3(s.cy), s.t, s.k, (s.hwy ? 1 : 0) + (s.ring ? 2 : 0), ...s.nm ? [s.nm] : []]), r: net.rb.map((o) => [r3(o.x), r3(o.y), r3(o.r), r3(o.h)]) });
   function unpackNet(o) {
     const old = new Map([...net.s].map(([k, s]) => [k, s.ld]));
     clearNet();
@@ -3073,7 +3306,7 @@
     p.l = [p.ty, 0, -p.tx];
     return p;
   }
-  var inBlock = (b, x, y) => blockAt(x - HALF, y - HALF) === b;
+  var inBlock = (b, x, y) => !b || blockAt(x - HALF, y - HALF) === b;
   function onRoad(s, p, q) {
     const x = (p[0] + q[0]) / 2, y = (p[2] + q[2]) / 2, h = (p[1] + q[1]) / 2;
     for (const o of around(x, y, 0.8)) if (o !== s) {
@@ -3082,15 +3315,20 @@
     }
     return false;
   }
+  var SILT = [0.34, 0.33, 0.27];
+  function under(o, far2, s, T2, p, q) {
+    if (s.k === 1) o.quad(far2, p.at(-T2.tw, -0.1), p.at(T2.tw, -0.1), q.at(T2.tw, -0.1), q.at(-T2.tw, -0.1), DOWN, CONC, 0.7);
+    if (s.k === 2) o.quad(far2, p.at(-T2.tw, BORE), p.at(T2.tw, BORE), q.at(T2.tw, BORE), q.at(-T2.tw, BORE), DOWN, CONC);
+  }
   function segment(s, b, o) {
     const T2 = ROADS[s.t], L2 = s.g.L, a = s.trim[0], e = L2 - s.trim[1], ch = edge(T2), col = tint(T2, s.k), [u0, u1] = cols[s.t];
     if (e - a < 1e-3) return;
+    const kerb = { 1: [s.side[0][1], L2 - s.side[1][0]], [-1]: [s.side[0][0], L2 - s.side[1][1]] };
     for (const far2 of [false, true]) {
-      const S2 = steps(s, a, e, !far2);
-      let p = section(s, S2[0]);
+      let S2 = steps(s, a, e, !far2), p = section(s, S2[0]);
       for (let i = 1; i < S2.length; i++) {
-        const q = section(s, S2[i]), mine = inBlock(b, (p.x + q.x) / 2, (p.y + q.y) / 2);
-        if (mine) {
+        const q = section(s, S2[i]);
+        if (inBlock(b, (p.x + q.x) / 2, (p.y + q.y) / 2)) {
           if (!far2) {
             const v0 = S2[i - 1] / PERIOD, v1 = S2[i] / PERIOD, A2 = p.at(-T2.hw), B = p.at(T2.hw), C3 = q.at(T2.hw), D = q.at(-T2.hw);
             o.road(A2, B, C3, [u0, v0], [u1, v0], [u1, v1]);
@@ -3100,13 +3338,29 @@
               o.quad(far2, p.at(-m, CURB), p.at(m, CURB), q.at(m, CURB), q.at(-m, CURB), UP, LAWN);
               o.wall(far2, p.at(m), q.at(m), 0, CURB, p.r, PAVE, 1.2);
               o.wall(far2, p.at(-m), q.at(-m), 0, CURB, p.l, PAVE, 1.2);
+              if (i === 1) o.wall(far2, p.at(-m), p.at(m), 0, CURB, [-p.tx, 0, -p.ty], PAVE, 1.2);
+              if (i === S2.length - 1) o.wall(far2, q.at(-m), q.at(m), 0, CURB, [q.tx, 0, q.ty], PAVE, 1.2);
             }
           }
-          for (const k of [1, -1]) {
-            if (s.slip && onRoad(s, p.at(k * (T2.hw + T2.tw) / 2), q.at(k * (T2.hw + T2.tw) / 2))) continue;
+          under(o, far2, s, T2, p, q);
+          if (s.k === 2 && Math.max(p.h - land(p.x, p.y), q.h - land(q.x, q.y)) > -BORE - 0.05) {
+            const w = T2.tw + 0.06, up = BORE + 0.03;
+            o.quad(far2, p.at(-w, up), p.at(w, up), q.at(w, up), q.at(-w, up), UP, SILT);
+            for (const k of [1, -1]) o.wall(far2, p.at(k * w), q.at(k * w), -0.7, up, k > 0 ? p.r : p.l, SILT, 0.8);
+          }
+        }
+        p = q;
+      }
+      for (const k of [1, -1]) {
+        if (kerb[k][1] - kerb[k][0] < 1e-3) continue;
+        S2 = steps(s, kerb[k][0], kerb[k][1], !far2);
+        p = section(s, S2[0]);
+        for (let i = 1; i < S2.length; i++) {
+          const q = section(s, S2[i]);
+          if (inBlock(b, (p.x + q.x) / 2, (p.y + q.y) / 2) && !(s.face & (k > 0 ? 1 : 2) && onRoad(s, p.at(k * (T2.hw + T2.tw) / 2), q.at(k * (T2.hw + T2.tw) / 2)))) {
             const n3 = k > 0 ? p.r : p.l, back2 = k > 0 ? p.l : p.r;
             o.quad(far2, p.at(k * T2.hw, ch), p.at(k * T2.tw, ch), q.at(k * T2.tw, ch), q.at(k * T2.hw, ch), UP, col);
-            if (!far2 && ch > 0.01) o.wall(far2, p.at(k * T2.hw), q.at(k * T2.hw), 0, ch, back2, col, 1.25);
+            if (!far2 && ch > 0.01) o.wall(far2, p.at(k * T2.hw), q.at(k * T2.hw), s.slip ? -0.12 : 0, ch, back2, col, 1.25);
             if (s.k === 0) !far2 && o.wall(far2, p.at(k * T2.tw), q.at(k * T2.tw), -0.1, ch, n3, col, 0.8);
             else if (s.k === 1) deck(o, far2, p.at(k * T2.tw), q.at(k * T2.tw), n3, back2, T2, ch, S2[i] - S2[i - 1]);
             else {
@@ -3114,15 +3368,13 @@
               if (!far2) o.wall(far2, p.at(k * (T2.tw - 2e-3)), q.at(k * (T2.tw - 2e-3)), BORE * 0.78, BORE * 0.86, back2, [4, 3.4, 2.4]);
             }
           }
-          if (s.k === 1) o.quad(far2, p.at(-T2.tw, -0.1), p.at(T2.tw, -0.1), q.at(T2.tw, -0.1), q.at(-T2.tw, -0.1), DOWN, CONC, 0.7);
-          if (s.k === 2) o.quad(far2, p.at(-T2.tw, BORE), p.at(T2.tw, BORE), q.at(T2.tw, BORE), q.at(-T2.tw, BORE), DOWN, CONC);
+          p = q;
         }
-        p = q;
       }
     }
     if (s.k === 1) {
       o.bridge = true;
-      const n3 = Math.max(1, Math.round(L2 / 2.4));
+      const n3 = s.arc ? 0 : Math.max(1, Math.round(L2 / 2.4));
       for (let i = 0; i < n3; i++) pier(o, b, section(s, L2 * (i + 0.5) / n3), T2, s);
     }
     const put = (gap, fn) => {
@@ -3203,8 +3455,8 @@
       if (!wet) o.box(far2, p.x, top2 - 0.07, p.y, T2.tw * 0.82, 0.1, 0.07, -s, c, CONC, 1.25);
     }
   }
-  function mouth(p, d = p.trim) {
-    const s = p.s, L2 = s.g.L, t3 = s.trim[p.end], q = pointAt(s, p.end ? L2 - t3 : t3), k = p.end ? -1 : 1, dx = q.tx * k, dy = q.ty * k;
+  function mouth(p, t3 = p.s.trim[p.end]) {
+    const s = p.s, L2 = s.g.L, q = pointAt(s, p.end ? L2 - t3 : t3), k = p.end ? -1 : 1, dx = q.tx * k, dy = q.ty * k;
     return { x: q.x, y: q.y, h: q.h, dx, dy, at: (o, up = 0) => [q.x - dy * o, q.h + up, q.y + dx * o] };
   }
   function corner2(a, b, da, db, K) {
@@ -3230,6 +3482,92 @@
     const x = q[2] - p[2], z = -(q[0] - p[0]), l = Math.hypot(x, z) || 1;
     return [x / l * sg, 0, z / l * sg];
   };
+  function bendOf(n3) {
+    const [p, q] = n3.arms, sp = p.s, sq = q.s, m = mouth(p), w = mouth(q), flip = p.end === 0, a = flip ? w : m, b = flip ? m : w;
+    if (sp.k === sq.k) return [arcSeg(a, n3, b, sp.t, sp.k, sp)];
+    const half = (u, v) => ({ x: (u.x + v.x) / 2, y: (u.y + v.y) / 2 }), c = { ...half(half(a, n3), half(n3, b)), h: (a.h + b.h) / 2 }, A2 = flip ? sq : sp, B = flip ? sp : sq;
+    return [arcSeg(a, half(a, n3), c, A2.t, A2.k === 2 ? 0 : A2.k, A2), arcSeg(c, half(n3, b), b, B.t, B.k === 2 ? 0 : B.k, B)];
+  }
+  function arcSeg(a, c, b, t3, k, like) {
+    const g = curveTable(a, c, b), m = (b.h - a.h) / g.L;
+    return { id: like.id, t: t3, k, g, ha: a.h, hb: b.h, ma: m, mb: m, trim: [0, 0], side: [[0, 0], [0, 0]], slip: 0, face: 0, arc: 1 };
+  }
+  function lateral(q, P3) {
+    const e = project(q.s.g, P3[0], P3[2]), c = pointAt(q.s, e.s), k = q.end ? -1 : 1;
+    return { off: ((P3[2] - c.y) * c.tx - (P3[0] - c.x) * c.ty) * k, h: c.h, tx: c.tx, ty: c.ty };
+  }
+  function blend(p, q, P3) {
+    if (!q || leads(p, q)) return P3;
+    const l = lateral(q, P3), f2 = 1 - clamp((Math.abs(l.off) - q.T.hw) / 0.2, 0, 1);
+    return f2 ? [P3[0], lerp(P3[1], l.h, f2), P3[2]] : P3;
+  }
+  var sides = (p) => {
+    const A2 = net.n.get(p.end ? p.s.b : p.s.a).arms, i = A2.indexOf(p), b = A2[(i + A2.length - 1) % A2.length];
+    return { [-1]: b.next < 0.75 ? b : null, 1: p.next < 0.75 ? A2[(i + 1) % A2.length] : null };
+  };
+  function apron(o, far2, p) {
+    const s = p.s, T2 = p.T, t3 = s.trim[p.end], S2 = sides(p), K = Math.max(1, Math.ceil(t3 / (far2 ? 1 : 0.3))), [u0, u1] = cols[s.t];
+    const reach2 = (m, side2, w, f2) => {
+      const q = S2[side2];
+      if (!q || leads(p, q)) return side2 * w;
+      const l = lateral(q, m.at(side2 * w)), off = l.off * side2 - (f2 ? q.T.tw : q.T.hw);
+      return off > 0 ? side2 * Math.max(0, w - off / Math.max(0.6, Math.abs(l.tx * m.dx + l.ty * m.dy))) : side2 * w;
+    };
+    const row = (m) => {
+      const a = reach2(m, -1, T2.hw), c = reach2(m, 1, T2.hw), R2 = [];
+      for (let i = 0; i <= 6; i++) {
+        const P3 = m.at(lerp(a, c, i / 6));
+        R2.push(blend(p, S2[-1], blend(p, S2[1], P3)));
+      }
+      return R2;
+    };
+    let u = mouth(p, 0), U2 = far2 ? null : row(u);
+    for (let j = 1; j <= K; j++) {
+      const v = mouth(p, t3 * j / K), V2 = far2 ? null : row(v);
+      if (!far2) for (let i = 0; i < 6; i++) {
+        o.flat(U2[i], U2[i + 1], V2[i + 1], V2[i]);
+        if (!p.main) continue;
+        const up = (q) => [q[0], q[1] + 3e-3, q[2]], x = (m, q) => lerp(u0, u1, 0.5 + ((q[2] - m.y) * m.dx - (q[0] - m.x) * m.dy) * (p.end ? -1 : 1) / T2.hw / 2);
+        const d0 = t3 * (j - 1) / K, d1 = t3 * j / K, v0 = (p.end ? s.g.L - d0 : d0) / PERIOD, v1 = (p.end ? s.g.L - d1 : d1) / PERIOD, [A2, B, C3, D] = [U2[i], U2[i + 1], V2[i + 1], V2[i]].map(up), a = [x(u, A2), v0], b = [x(u, B), v0], c = [x(v, C3), v1], e = [x(v, D), v1];
+        o.road(A2, B, C3, a, b, c, 1);
+        o.road(A2, C3, D, a, c, e, 1);
+      }
+      if (s.k) {
+        const h = s.k === 1 ? -0.1 : BORE;
+        o.quad(far2, u.at(reach2(u, -1, T2.tw, 1), h), u.at(reach2(u, 1, T2.tw, 1), h), v.at(reach2(v, 1, T2.tw, 1), h), v.at(reach2(v, -1, T2.tw, 1), h), DOWN, CONC, 0.7);
+      }
+      u = v;
+      U2 = V2;
+    }
+  }
+  function nose(o, far2, p, q) {
+    const t3 = Math.min(p.s.side[p.end][1], q.s.side[q.end][0]), n3 = Math.max(2, Math.ceil(t3 / 0.3)), up = p.s.k === 1 && q.s.k === 1, low = (v) => [v[0], v[1] - 0.1, v[2]];
+    let a = null, b = null;
+    for (let i = 0; i <= n3; i++) {
+      const m = mouth(p, t3 * i / n3), w = mouth(q, t3 * i / n3), c = blend(p, q, m.at(p.T.hw)), d = blend(q, p, w.at(-q.T.hw));
+      const open2 = (d[0] - c[0]) * -m.dy + (d[2] - c[2]) * m.dx > 0, mid2 = lerp3(c, d, 0.5);
+      if (open2 && a) {
+        if (!far2) o.flat(a, b, d, c);
+        if (up) o.quad(far2, low(a), low(b), low(d), low(c), DOWN, CONC, 0.7);
+      }
+      if (open2 && i === n3) {
+        const ch = Math.max(edge(p.T), edge(q.T)), r = [-(m.dx + w.dx), 0, -(m.dy + w.dy)], l = Math.hypot(r[0], r[2]) || 1, f2 = [r[0] / l, 0, r[2] / l];
+        if (ch > 0.01) o.wall(far2, c, d, 0, ch, f2, tint(p.T, p.s.k), 1.25);
+        if (up) o.wall(far2, c, d, -0.1, 0, f2.map((v) => -v), CONC, 1.25);
+      }
+      a = open2 ? c : mid2;
+      b = open2 ? d : mid2;
+    }
+  }
+  var lerp3 = (a, b, f2) => [lerp(a[0], b[0], f2), lerp(a[1], b[1], f2), lerp(a[2], b[2], f2)];
+  function taper(a, b, da, db, K) {
+    const l = Math.hypot(a[0] - b[0], a[2] - b[2]), P3 = [];
+    for (let i = 0; i <= K; i++) {
+      const t3 = i / K, u = t3 * t3 * (3 - 2 * t3), v = t3 * (1 - t3) * (1 - t3) * l, w = t3 * t3 * (t3 - 1) * l;
+      P3.push([lerp(a[0], b[0], u) - da.dx * v + db.dx * w, lerp(a[1], b[1], t3), lerp(a[2], b[2], u) - da.dy * v + db.dy * w]);
+    }
+    return P3;
+  }
   function junction(n3, b, o) {
     if (!inBlock(b, n3.x, n3.y)) return;
     const A2 = n3.arms;
@@ -3264,33 +3602,75 @@
       }
       return;
     }
+    if (n3.kind === "bend") {
+      for (const s of bendOf(n3)) segment(s, null, o);
+      if (A2.some((p) => p.s.k !== 2)) {
+        for (const p of A2) if (p.s.k === 2) portal(n3, p, o);
+      }
+      return;
+    }
     const M3 = A2.map((p) => mouth(p)), up = A2.every((p) => p.s.k === 1), deep = A2.every((p) => p.s.k === 2), C3 = [n3.x, n3.h, n3.y];
     if (n3.kind !== "run") {
       for (const far2 of [false, true]) for (let i = 0; i < A2.length; i++) {
-        const j = (i + 1) % A2.length, p = A2[i], q = A2[j], m = M3[i], w = M3[j], ca = edge(p.T), cb = edge(q.T), col = tint(p.T.walk ? p.T : q.T, up);
-        const inner = corner2(m.at(p.T.hw), w.at(-q.T.hw), m, w, far2 ? 2 : 6), outer = corner2(m.at(p.T.tw), w.at(-q.T.tw), m, w, inner.length - 1), K = inner.length - 1;
+        const j = (i + 1) % A2.length, p = A2[i], q = A2[j];
+        if (n3.slips) {
+          if (i === 0) for (const e of A2) apron(o, far2, e);
+          if (p.next < 0.75) {
+            nose(o, far2, p, q);
+            continue;
+          }
+        }
+        const m = n3.slips ? mouth(p, p.s.side[p.end][1]) : M3[i], w = n3.slips ? mouth(q, q.s.side[q.end][0]) : M3[j], ca = edge(p.T), cb = edge(q.T), col = tint(p.T.walk ? p.T : q.T, up);
+        const S0 = n3.slips ? sides(p) : 0, S1 = n3.slips ? sides(q) : 0, wide = S1 && S1[1] && q.s.side[q.end][0] > 0.3 ? [S1[1], -1, q.s.side[q.end][0]] : S0 && S0[-1] && p.s.side[p.end][1] > 0.3 ? [S0[-1], 1, p.s.side[p.end][1]] : null;
+        const follow = (a, b2, w0) => {
+          const [x, sg, len] = wide, e = (d) => mouth(x, d).at(sg * (w0 ? x.T.tw : x.T.hw)), N2 = Math.ceil(len / (far2 ? 1.2 : 0.4)), [u, v] = sg < 0 ? [a, b2] : [b2, a], e0 = e(0), e1 = e(len), P3 = [];
+          for (let i2 = 0; i2 <= N2; i2++) {
+            const c = e(len * i2 / N2), f2 = i2 / N2;
+            P3.push(c.map((z, k) => z + lerp(u[k] - e0[k], v[k] - e1[k], f2)));
+          }
+          return sg < 0 ? P3 : P3.reverse();
+        };
+        const shape = wide ? (a, b2, x, y, K2) => follow(a, b2, K2 < 0) : n3.kind === "join" ? taper : corner2, inner = shape(m.at(p.T.hw), w.at(-q.T.hw), m, w, far2 ? 2 : n3.kind === "join" ? 8 : 6), outer = shape(m.at(p.T.tw), w.at(-q.T.tw), m, w, wide ? -1 : inner.length - 1), K = inner.length - 1;
         if (!far2) {
-          o.flat(C3, m.at(-p.T.hw), m.at(p.T.hw));
-          for (let e = 0; e < K; e++) o.flat(C3, inner[e], inner[e + 1]);
+          if (!n3.slips) o.flat(C3, m.at(-p.T.hw), m.at(p.T.hw));
+          const z = n3.slips ? 8e-3 : 0, dn = (v) => [v[0], v[1] - z, v[2]];
+          if (wide) {
+            const N2 = wide[1] < 0 ? 0 : K, E2 = inner.map((_, i2) => dn(mouth(wide[0], wide[2] * (wide[1] < 0 ? i2 : K - i2) / K).at(wide[1] * (wide[0].T.hw - 0.05))));
+            for (let e = 0; e < K; e++) o.flat(E2[e], dn(inner[e]), dn(inner[e + 1]), E2[e + 1]);
+            o.flat(dn(C3), E2[N2], dn(inner[N2]));
+          } else for (let e = 0; e < K; e++) o.flat(dn(C3), dn(inner[e]), dn(inner[e + 1]));
         }
         for (let e = 0; e < K; e++) {
           const c0 = lerp(ca, cb, e / K), c1 = lerp(ca, cb, (e + 1) / K), a = inner[e], c = inner[e + 1], a2 = outer[Math.min(e, outer.length - 1)], c2 = outer[Math.min(e + 1, outer.length - 1)], L2 = (v, h) => [v[0], v[1] + h, v[2]];
           if (p.T.walk || q.T.walk || ca > 0.01 && cb > 0.01 || p.T.cls === q.T.cls) o.quad(far2, L2(a, c0), L2(a2, c0), L2(c2, c1), L2(c, c1), UP, col);
           const f2 = side(a, c, 1), t3 = f2[0] * (a[0] - a2[0]) + f2[2] * (a[2] - a2[2]) > 0 ? f2 : f2.map((v) => -v), r = t3.map((v) => -v);
-          if (!far2 && Math.max(c0, c1) > 0.01) o.quad(far2, a, c, L2(c, c1), L2(a, c0), t3, col, 1.25);
+          if (!far2 && Math.max(c0, c1) > 0.01) o.quad(far2, L2(a, n3.slips ? -0.12 : 0), L2(c, n3.slips ? -0.12 : 0), L2(c, c1), L2(a, c0), t3, col, 1.25);
           if (up) deck(o, far2, a2, c2, r, t3, ca < cb ? p.T : q.T, Math.min(c0, c1), Math.hypot(a2[0] - c2[0], a2[2] - c2[2]));
           else if (deep) o.wall(far2, a2, c2, 0, BORE, t3, CONC, 1.5);
           else if (!far2) o.quad(far2, L2(a2, -0.1), L2(c2, -0.1), L2(c2, c1), L2(a2, c0), r, col, 0.8);
           if (up) o.tri(far2, L2(C3, -0.1), L2(a2, -0.1), L2(c2, -0.1), DOWN, CONC, 0.7);
           if (deep) o.tri(far2, L2(C3, BORE), L2(a2, BORE), L2(c2, BORE), DOWN, CONC);
         }
-        if (up) o.tri(far2, [C3[0], C3[1] - 0.1, C3[2]], m.at(-p.T.tw, -0.1), m.at(p.T.tw, -0.1), DOWN, CONC, 0.7);
+        if (up && !n3.slips) o.tri(far2, [C3[0], C3[1] - 0.1, C3[2]], m.at(-p.T.tw, -0.1), m.at(p.T.tw, -0.1), DOWN, CONC, 0.7);
         if (deep) o.tri(far2, [C3[0], C3[1] + BORE, C3[2]], m.at(-p.T.tw, BORE), m.at(p.T.tw, BORE), DOWN, CONC);
       }
       if (up) {
         o.bridge = true;
         const big = A2.reduce((s, p) => p.T.tw > s.T.tw ? p : s);
-        pier(o, b, section(big.s, big.end ? big.s.g.L : 0), big.T, big.s);
+        pier(o, b, section(big.s, big.end ? big.s.g.L : 0), n3.slips ? { ...big.T, tw: big.T.tw * 0.8 } : big.T, big.s);
+      }
+    }
+    if (n3.kind === "join" && (A2[0].T.trees || A2[1].T.trees) && A2[0].T.b && A2[1].T.b) {
+      const w = (p) => p.T.trees ? p.T.med - 8e-3 : 4e-3, [m, v] = M3, wa = w(A2[0]), wb = w(A2[1]), L2 = (q) => [q[0], q[1] + CURB, q[2]];
+      for (const far2 of [false, true]) {
+        const K = far2 ? 2 : 8, a = taper(m.at(wa), v.at(-wb), m, v, K), c = taper(m.at(-wa), v.at(wb), m, v, K);
+        for (let i = 0; i < K; i++) {
+          o.quad(far2, L2(c[i]), L2(a[i]), L2(a[i + 1]), L2(c[i + 1]), UP, LAWN);
+          for (const [x, y] of [[a, c], [c, a]]) {
+            const f2 = [x[i][0] - y[i][0], 0, x[i][2] - y[i][2]], l = Math.hypot(f2[0], f2[2]) || 1;
+            o.wall(far2, x[i], x[i + 1], 0, CURB, f2.map((z) => z / l), PAVE, 1.2);
+          }
+        }
       }
     }
     if (n3.kind !== "cross") {
@@ -3307,11 +3687,11 @@
         const a = Q4(d0), c = Q4(d1);
         o.flat(a(o0), a(o1), c(o1), c(o0), 1);
       };
-      if (room > 0.5 && T2.walk && n3.ctl && !s.ring) {
+      if (room > 0.5 && T2.walk && n3.ctl && !s.ring && !n3.slips) {
         for (let x = -T2.hw + 0.03; x < T2.hw - 0.04; x += 0.075) if (Math.abs(x + 0.02) > T2.med) bar2(0.02, 0.1, x, x + 0.042);
       }
       if (ins && room > 0.4 && n3.ctl) {
-        const minor = n3.ctl !== 2 || T2.cls < Math.max(...A2.map((q) => q.T.cls)), a = T2.b ? -T2.hw + 0.015 : -T2.hw + 0.015, c = T2.b ? -T2.med - 0.01 : T2.hw - 0.015;
+        const minor = n3.ctl !== 2 || (n3.slips ? !p.main : T2.cls < Math.max(...A2.map((q) => q.T.cls))), a = T2.b ? -T2.hw + 0.015 : -T2.hw + 0.015, c = T2.b ? -T2.med - 0.01 : T2.hw - 0.015;
         if (n3.ctl === 4 ? !s.ring : n3.ctl === 2 && minor) for (let x = a; x < c - 0.02; x += 0.06) bar2(0.13, 0.15, x, x + 0.036);
         else if (n3.ctl !== 4 && minor) bar2(0.13, 0.152, a, c);
       }
@@ -3340,7 +3720,7 @@
       for (const p of n3.arms) if (p.s.k === 2 && n3.arms.some((q) => q.s.k !== 2)) {
         const o = n3.arms.find((q) => q.s.k !== 2);
         const t3 = p.s.trim[p.end];
-        M3.push({ x: n3.x + p.dx * t3, y: n3.y + p.dy * t3, h: n3.h, dx: p.dx, dy: p.dy, w: p.T.tw, g: Math.max(0, (high(o.s, o.end ? o.s.g.L - 1.5 : Math.min(1.5, o.s.g.L)) - n3.h) / 1.5) });
+        M3.push({ near: [...around(n3.x + p.dx * t3, n3.y + p.dy * t3, 4)].filter((s) => s.k < 2), x: n3.x + p.dx * t3, y: n3.y + p.dy * t3, h: n3.h, dx: p.dx, dy: p.dy, w: p.T.tw, g: Math.max(0, (high(o.s, o.end ? o.s.g.L - 1.5 : Math.min(1.5, o.s.g.L)) - n3.h) / 1.5) });
       }
     }
     const local = (m, u, v) => {
@@ -3353,7 +3733,14 @@
         if (f2 < -2.2 || f2 > 2.4 || r > m.w + 1.6) continue;
         const bank = Math.max(0, r - m.w - 0.1) * 2.4;
         if (f2 <= 0.04) h = Math.min(h, m.h - 0.035 - f2 * m.g + bank);
-        else h = Math.max(h, m.h + BORE + 0.15 - Math.max(0, r - m.w - 0.45) * 2.4 - Math.max(0, f2 - 1) * 1.2);
+        else {
+          let up = m.h + BORE + 0.15 - Math.max(0, r - m.w - 0.45) * 2.4 - Math.max(0, f2 - 1) * 1.2;
+          if (up > h) for (const s of m.near) {
+            const q = project(s.g, u, v), d = q.d - ROADS[s.t].tw;
+            if (d < 0.5 && q.s > 0.02 && q.s < s.g.L - 0.02) up = Math.min(up, high(s, q.s) - (s.k ? 0.14 : 0.06) + Math.max(0, d) * 2.4);
+          }
+          h = Math.max(h, up);
+        }
       }
       return h;
     };
@@ -3428,7 +3815,7 @@
     build(redo) {
       const D = /* @__PURE__ */ new Set(), now = blocks.map(() => 0), S2 = blocks.map(() => /* @__PURE__ */ new Set()), J = blocks.map(() => []), I2 = blocks.map(() => []), p = {};
       for (const s of list) {
-        const h = hashS([s.key, s.t, s.k, s.ring, s.slip, r2(s.ha), r2(s.hb), r2(s.ma), r2(s.mb), r2(s.trim[0]), r2(s.trim[1])].join()), n3 = Math.ceil(s.g.L / 1) + 1;
+        const h = hashS([s.key, s.t, s.k, s.ring, s.slip, s.side.flat().map(r2), r2(s.ha), r2(s.hb), r2(s.ma), r2(s.mb), r2(s.trim[0]), r2(s.trim[1])].join()), n3 = Math.ceil(s.g.L / 1) + 1;
         s.sg_ = h;
         for (let i = 0; i <= n3; i++) {
           along(s.g, s.g.L * i / n3, p);
@@ -5426,7 +5813,14 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     let r = a.hit.get(b);
     if (r === void 0) {
       r = 0;
-      for (let i = 0; i <= 10; i++) for (let j = 0; j <= 10; j++) if (Math.hypot(a.X[i] - b.X[j], a.Y[i] - b.Y[j]) < 0.135) r = Math.max(r, b.S[j] + 0.02);
+      const ka = Math.max(1, Math.ceil(a.L / 1.8)), kb = Math.max(1, Math.ceil(b.L / 1.8)), at2 = (V2, i, k) => {
+        const q = Math.min(9, i / k | 0);
+        return lerp(V2[q], V2[q + 1], i / k - q);
+      };
+      for (let i = 0; i <= 10 * ka; i++) {
+        const x = at2(a.X, i, ka), y = at2(a.Y, i, ka);
+        for (let j = 0; j <= 10 * kb; j++) if (Math.hypot(x - at2(b.X, j, kb), y - at2(b.Y, j, kb)) < 0.135) r = Math.max(r, at2(b.S, j, kb) + 0.02);
+      }
       a.hit.set(b, r);
     }
     return r;
@@ -5578,7 +5972,16 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     for (const o of here) if (o !== c && o.w?.q.s === q.s && o.w.j === w.j) need += o.len + GAP;
     if (r.gap < need && !(r.v > 0.35 && r.gap > need - 0.3)) return false;
     for (const o of here) if (o !== c && o.w && o.w.i + o.w.p.s.i * 9 !== w.i + w.p.s.i * 9) {
+      if (o.w.q.s === w.q.s && o.w.j === w.j) {
+        if (Math.abs(w.L + Math.max(0, dist) - (o.w.L - (o.j ? o.j.x : 0))) < (o.len + c.len) / 2 + 0.16) return false;
+        continue;
+      }
       const e = meet(w, o.w);
+      if (e && n3.slips && o.j && o.v > 0.3) {
+        const their = (e - o.j.x) / o.v, own2 = (meet(o.w, w) + Math.max(0, dist)) / Math.max(0.6, c.v);
+        if (their < -0.35 || Math.abs(their - own2) > 1) continue;
+        return false;
+      }
       if (e && (o.j ? o.j.x : -0.1) - o.len / 2 < e) return false;
     }
     if (c.late) return true;
@@ -5589,18 +5992,24 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
       if (ph.amber && !(c.wait > 2 && w.turn < 0)) return false;
     }
     if (ctl === 4 && l.s.ring) return true;
-    const top2 = ctl === 2 ? Math.max(...n3.arms.map((a) => a.T.cls)) : 0, mine = ROADS[l.s.t].cls;
+    const rank = (a) => n3.slips ? a?.main ? 1 : 0 : a?.T.cls ?? 0, top2 = ctl === 2 ? Math.max(...n3.arms.map(rank)) : 0, mine = rank(my);
+    if (n3.slips && ctl === 2 && mine === top2 && c.wait < 4) {
+      for (const a of n3.arms) if (!a.main) for (let d = a.end ? 0 : 1, e = lanesOf(a.s, d) - 1; e >= 0; e--) {
+        const o = laneList(a.s, d, e)[0];
+        if (o && o.nx && !o.go && o.wait > 4 && o.wait > c.wait + 2 && meet(w, pathOf(o))) return false;
+      }
+    }
     if (ctl === 2 && mine === top2 && w.turn >= 0) return true;
     for (const a of n3.arms) {
       if (a === my) continue;
       const d = a.end ? 0 : 1, k = lanesOf(a.s, d);
       if (!k) continue;
       if (ctl === 1 && (a.sg !== my?.sg || w.turn >= 0 && true)) continue;
-      if (ctl === 2 && a.T.cls < Math.max(mine, top2)) continue;
+      if (ctl === 2 && rank(a) < Math.max(mine, top2)) continue;
       if (ctl === 4 && !a.s.ring) continue;
       for (let e = 0; e < k; e++) {
         const o = laneList(a.s, d, e)[0];
-        if (!o || !o.nx || o.go) continue;
+        if (!o || !o.nx || o.go || n3.slips && o.v < 0.06 && o.wait + 2 < c.wait) continue;
         const left = endOf({ s: a.s, d }) - o.u - o.len / 2, t3 = left / Math.max(0.45, o.v);
         if (ctl === 3) {
           if (o.stop && o.stop < (c.stop || 1e12) && left < 0.4 && meet(w, pathOf(o))) return false;
@@ -8187,6 +8596,46 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         net2.s.set(s.id, s);
         return s;
       }
+      var mid2 = (p, q, t3) => ({ x: lerp2(p.x, q.x, t3), y: lerp2(p.y, q.y, t3) });
+      function param2(a, c, b, g, d) {
+        const p = along2(g, d);
+        if (g.straight) return clamp2(d / g.L, 0, 1);
+        let lo = 0, up = 1, q = [0, 0], best = 0.5, bd = 1e9;
+        for (let i = 0; i <= 64; i++) {
+          bez2(q, a, c, b, i / 64);
+          const e2 = Math.hypot(q[0] - p.x, q[1] - p.y);
+          if (e2 < bd) {
+            bd = e2;
+            best = i / 64;
+          }
+        }
+        lo = best - 1 / 64;
+        up = best + 1 / 64;
+        const e = (t3) => {
+          bez2(q, a, c, b, t3);
+          return Math.hypot(q[0] - p.x, q[1] - p.y);
+        };
+        for (let i = 0; i < 18; i++) {
+          const m1 = lo + (up - lo) / 3, m2 = up - (up - lo) / 3;
+          if (e(m1) < e(m2)) up = m2;
+          else lo = m1;
+        }
+        return clamp2((lo + up) / 2, 0, 1);
+      }
+      function splitSeg2(s, d, h) {
+        const a = net2.n.get(s.a), b = net2.n.get(s.b), c = { x: s.cx, y: s.cy }, t3 = param2(a, c, b, shapeOf2(s), d), p = mid2(a, c, t3), q = mid2(c, b, t3), m = mid2(p, q, t3), y = h ?? (s.ha === void 0 ? lerp2(a.h, b.h, t3) : high2(s, d));
+        const n3 = addNode2(m.x, m.y, y), more = { hwy: s.hwy, ring: s.ring, nm: s.nm, ld: s.ld.slice() };
+        net2.s.delete(s.id);
+        const s1 = addSeg2(a, n3, p.x, p.y, s.t, s.k, more), s2 = addSeg2(n3, b, q.x, q.y, s.t, s.k, { ...more, ld: s.ld.slice() });
+        for (const z of [s1, s2]) {
+          shapeOf2(z);
+        }
+        s1.ha = a.h;
+        s1.hb = s2.ha = n3.h;
+        s2.hb = b.h;
+        s1.ma = s1.mb = s2.ma = s2.mb = 0;
+        return n3;
+      }
       function shapeOf2(s) {
         const a = net2.n.get(s.a), b = net2.n.get(s.b), key2 = `${a.x},${a.y},${s.cx},${s.cy},${b.x},${b.y}`;
         if (s.key !== key2) {
@@ -8203,15 +8652,30 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
       };
       var pA2 = {};
       var pB2 = {};
-      function apart2(p, r) {
-        const A2 = p.s.g, B = r.s.g, m = Math.min(A2.L, B.L) * 0.85, need = p.T.tw + r.T.tw + 0.02;
+      var beyond2 = (p) => net2.n.get(p.end ? p.s.a : p.s.b);
+      var reach2 = (p) => beyond2(p).arms.length < 3 ? Math.max(p.s.g.L - 0.15, p.s.g.L * 0.85) : p.s.g.L * 0.85;
+      function apart2(p, r, flat = true) {
+        const A2 = p.s.g, B = r.s.g, m = Math.min(reach2(p), reach2(r)), need = p.T.tw + r.T.tw + 0.02;
         let t3 = 0.3;
         for (; t3 < m; t3 += 0.12) {
           along2(A2, p.end ? A2.L - t3 : t3, pA2);
           along2(B, r.end ? B.L - t3 : t3, pB2);
           if (Math.hypot(pA2.x - pB2.x, pA2.y - pB2.y) >= need) break;
+          if (flat && Math.abs(high2(p.s, p.end ? A2.L - t3 : t3) - high2(r.s, r.end ? B.L - t3 : t3)) > 0.3) break;
         }
         return Math.min(t3, m);
+      }
+      var leads2 = (p, q) => p.main !== q.main ? p.main : p.s.id < q.s.id;
+      function leaves2(p, r, side2, most) {
+        if (!leads2(r, p)) return 0;
+        const A2 = p.s.g, B = r.s.g, o = p.T.tw * side2;
+        for (let t3 = 0.06; t3 < most; t3 += 0.06) {
+          along2(A2, p.end ? A2.L - t3 : t3, pA2);
+          const k = p.end ? -1 : 1, x = pA2.x - pA2.ty * k * o, y = pA2.y + pA2.tx * k * o, q = project2(B, x, y);
+          along2(B, q.s, pB2);
+          if (((y - pB2.y) * pB2.tx - (x - pB2.x) * pB2.ty) * (r.end ? -1 : 1) * side2 >= r.T.tw) return t3;
+        }
+        return most;
       }
       function derive2() {
         hash4 = Array.from({ length: CW2 * CW2 }, () => []);
@@ -8221,6 +8685,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         for (const s of list3) {
           s.i = i++;
           const g = shapeOf2(s), a = net2.n.get(s.a), b = net2.n.get(s.b), T2 = ROADS2[s.t];
+          s.grid = onGrid2(s);
           s.ha = a.h;
           s.hb = b.h;
           a.arms.push({ s, end: 0, dx: g.TX[0], dy: g.TY[0], ang: Math.atan2(g.TY[0], g.TX[0]), T: T2 });
@@ -8234,7 +8699,8 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
           }
           for (let y = cellOf2(y0 - T2.tw); y <= cellOf2(y1 + T2.tw); y++) for (let x = cellOf2(x0 - T2.tw); x <= cellOf2(x1 + T2.tw); x++) hash4[y * CW2 + x].push(s);
           s.trim = [0, 0];
-          s.slip = 0;
+          s.side = [0, 0];
+          s.slip = s.face = 0;
         }
         for (const n3 of net2.n.values()) {
           const A2 = n3.arms.sort((p, q) => p.ang - q.ang), d = A2.length;
@@ -8242,11 +8708,33 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
             const o = net2.n.get(p.end ? p.s.a : p.s.b);
             p.gr = (o.h - n3.h) / p.s.g.L;
           }
+          n3.slips = 0;
+          let main = null;
+          if (d > 2) {
+            let off = 0.4;
+            for (let q = 0; q < d; q++) {
+              let th2 = A2[(q + 1) % d].ang - A2[q].ang;
+              if (th2 <= 0) th2 += 2 * PI2;
+              if (th2 < 0.75) n3.slips++;
+              for (let e = q + 1; e < d; e++) {
+                const u = Math.abs(turnTo2(A2[q].ang + PI2, A2[e].ang)) - (A2[q].T.cls + A2[e].T.cls) * 0.03;
+                if (u < off) {
+                  off = u;
+                  main = [A2[q], A2[e]];
+                }
+              }
+            }
+            for (const p of A2) p.main = !!main?.includes(p);
+          }
           for (const p of A2) {
-            const m = d === 1 ? p.gr : d === 2 ? (A2[0].gr - A2[1].gr) / 2 * (p === A2[0] ? 1 : -1) : 0;
+            let m = d === 1 ? p.gr : d === 2 ? (A2[0].gr - A2[1].gr) / 2 * (p === A2[0] ? 1 : -1) : 0;
+            if (n3.slips && main) m = (main[0].gr - main[1].gr) / 2 * (p.dx * (main[0].dx - main[1].dx) + p.dy * (main[0].dy - main[1].dy)) / 2;
             if (p.end) p.s.mb = -m;
             else p.s.ma = m;
           }
+        }
+        for (const n3 of net2.n.values()) {
+          const A2 = n3.arms, d = A2.length;
           n3.ring = A2.some((p) => p.s.ring);
           n3.bend = 0;
           if (d === 2) {
@@ -8254,15 +8742,16 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
             const same = A2[0].s.t === A2[1].s.t;
             n3.kind = n3.bend < 0.05 && same ? "run" : same ? "bend" : "join";
             for (const p of A2) {
-              const r = Math.max(p.T.tw, 0.5);
-              p.trim = n3.kind === "run" ? 0 : n3.kind === "bend" ? r * Math.tan(n3.bend / 2) : 0.28 + r * Math.tan(Math.min(n3.bend, 2) / 2);
+              const r = Math.max(p.T.tw, 0.5) + (p.s.grid && A2[0].s.grid && A2[1].s.grid ? 0.05 : 0.5), tan = Math.tan(Math.min(n3.bend, 2.4) / 2);
+              p.trim = n3.kind === "run" ? 0 : n3.kind === "bend" ? Math.min(r * tan, p.s.g.L * 0.48) : 0.2 + Math.max(0.08, Math.abs(A2[0].T.tw - A2[1].T.tw) * 2) + Math.max(p.T.tw, 0.5) * tan;
+              p.ta = p.tb = p.trim;
             }
           } else if (d === 1) {
             n3.kind = "end";
-            A2[0].trim = 0;
+            A2[0].trim = A2[0].ta = A2[0].tb = 0;
           } else {
             n3.kind = "cross";
-            for (const p of A2) p.trim = 0.16;
+            for (const p of A2) p.ta = p.tb = 0.16;
             for (let q = 0; q < d; q++) {
               const p = A2[q], r = A2[(q + 1) % d];
               let th2 = r.ang - p.ang;
@@ -8270,19 +8759,27 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
               p.next = th2;
               if (th2 > 2.95) continue;
               if (th2 < 0.75) {
-                const t3 = apart2(p, r);
+                p.tb = r.ta = apart2(p, r);
+                p.ta = Math.max(p.ta, leaves2(p, r, -1, p.tb));
+                r.tb = Math.max(r.tb, leaves2(r, p, 1, r.ta));
                 p.s.slip |= 1 << p.end;
                 r.s.slip |= 1 << r.end;
-                p.trim = Math.max(p.trim, t3);
-                r.trim = Math.max(r.trim, t3);
+                p.slip = true;
+                p.s.face |= p.end ? 2 : 1;
+                r.s.face |= r.end ? 1 : 2;
                 continue;
               }
               const sn = Math.max(0.2, Math.sin(th2)), c = Math.cos(th2), rc2 = p.T.cls > 2 || r.T.cls > 2 ? 0.02 : 0.1;
-              p.trim = Math.max(p.trim, (r.T.hw + p.T.hw * c) / sn + rc2, (r.T.tw + p.T.tw * c) / sn);
-              r.trim = Math.max(r.trim, (p.T.hw + r.T.hw * c) / sn + rc2, (p.T.tw + r.T.tw * c) / sn);
+              p.tb = Math.max(p.tb, (r.T.hw + p.T.hw * c) / sn + rc2, (r.T.tw + p.T.tw * c) / sn);
+              r.ta = Math.max(r.ta, (p.T.hw + r.T.hw * c) / sn + rc2, (p.T.tw + r.T.tw * c) / sn);
             }
+            for (const p of A2) p.trim = Math.max(p.ta, p.tb);
+            if (!n3.slips) for (const p of A2) p.ta = p.tb = p.trim;
           }
-          for (const p of A2) p.s.trim[p.end] = p.trim;
+          for (const p of A2) {
+            p.s.trim[p.end] = p.trim;
+            p.s.side[p.end] = [p.ta, p.tb];
+          }
           n3.ctl = control2(n3);
           if (n3.ctl === 1) {
             n3.sgs = 0;
@@ -8309,6 +8806,8 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
             t3[0] *= k;
             t3[1] *= k;
           }
+          for (const e of [0, 1]) if (s.side[e]) s.side[e] = s.side[e].map((v) => Math.min(v, t3[e]));
+          else s.side[e] = [t3[e], t3[e]];
         }
       }
       function control2(n3) {
@@ -8319,6 +8818,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         if (ins < 2) return 0;
         if (outs < 2) return 2;
         if (n3.lt === 1) return 1;
+        if (n3.slips && n3.lt !== 2 && A2.length === 3) return 2;
         if (n3.lt === 2) return top2 > low ? 2 : 3;
         if (top2 === 3) return 2;
         if (top2 === 2) return 1;
@@ -8380,7 +8880,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
             o.m = Math.max(o.m, w);
           }
         };
-        const each = (s, reach, fn) => {
+        const each = (s, reach22, fn) => {
           const g = s.g;
           let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
           for (let i = 0; i <= g.m; i++) {
@@ -8389,9 +8889,9 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
             y0 = Math.min(y0, g.Y[i]);
             y1 = Math.max(y1, g.Y[i]);
           }
-          for (let y = Math.ceil(y0 - reach); y <= y1 + reach; y++) for (let x = Math.ceil(x0 - reach); x <= x1 + reach; x++) {
+          for (let y = Math.ceil(y0 - reach22); y <= y1 + reach22; y++) for (let x = Math.ceil(x0 - reach22); x <= x1 + reach22; x++) {
             const p = project2(g, x, y);
-            if (p.d <= reach) fn(x, y, p);
+            if (p.d <= reach22) fn(x, y, p);
           }
         };
         const all = new Set(segs);
@@ -8495,6 +8995,183 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         net2.ver++;
         W2.ver.road++;
       }
+      function fillet2(n3, ok) {
+        const [p, q] = n3.arms, S1 = p.s, S22 = q.s, T2 = p.T.tw <= q.T.tw ? p.T : q.T, W22 = Math.max(p.T.tw, q.T.tw);
+        if (n3.arms.length !== 2 || n3.out || S1 === S22 || S1.ring || S22.ring || S1.hwy || S22.hwy || S1.k === 2 !== (S22.k === 2)) return null;
+        if (!p.T.b !== !q.T.b || !p.T.b && p.end === q.end) return null;
+        const bend = Math.abs(turnTo2(p.ang + PI2, q.ang));
+        if (bend < 0.05 || bend > 2.5) return null;
+        const tan = Math.tan(bend / 2), t3 = Math.min((W22 + 1.6) * tan, S1.g.L - 0.3, S22.g.L - 0.3);
+        if (t3 < 0.12 || t3 / tan < W22 + 0.2 || !ok(n3.x, n3.y, W22 + 1)) return null;
+        const cut2 = (a2) => {
+          const s = a2.s, m = splitSeg2(s, a2.end ? s.g.L - t3 : t3);
+          for (const z of net2.s.values()) if (z.a === m.id && z.b === n3.id || z.a === n3.id && z.b === m.id) net2.s.delete(z.id);
+          return m;
+        }, m1 = cut2(p), m2 = cut2(q), h = (m1.h + m2.h) / 2, up = h - land2((m1.x + 2 * n3.x + m2.x) / 4, (m1.y + 2 * n3.y + m2.y) / 4);
+        net2.n.delete(n3.id);
+        const a = p.end ? m1 : m2, b = p.end ? m2 : m1;
+        return addSeg2(a, b, n3.x, n3.y, T2.id, S1.k === S22.k ? S1.k : up > 0.25 ? 1 : 0, { nm: S1.nm });
+      }
+      function unite2(n3, loose, most = 0.16) {
+        const [p, q] = n3.arms, T2 = p.T, S1 = p.s, S22 = q.s;
+        if (n3.arms.length !== 2 || n3.out || S1 === S22 || S1.t !== S22.t || S1.k !== S22.k && (S1.k && S22.k || !loose && S1.k + S22.k > 1) || S1.ring || S22.ring || !S1.hwy !== !S22.hwy || !T2.b && p.end === q.end || n3.bend > 0.06) return null;
+        const [x, y] = p.end === 1 && (q.end === 0 || T2.b) ? [p, q] : [q, p], A2 = beyond2(x), B = beyond2(y), far2 = (a) => pointAt2(a.s, a.end ? 0 : a.s.g.L), u = far2(x), v = far2(y), ka = x.end ? 1 : -1, kb = y.end ? 1 : -1;
+        if (A2 === B || !loose && Math.abs(lerp2(A2.h, B.h, x.s.g.L / (x.s.g.L + y.s.g.L)) - n3.h) > most) return null;
+        const ax = u.tx * ka, ay = u.ty * ka, bx = v.tx * kb, by = v.ty * kb, cr = ax * by - ay * bx;
+        let c = { x: (A2.x + B.x) / 2, y: (A2.y + B.y) / 2 };
+        if (Math.abs(cr) > 0.01) {
+          const f22 = ((B.x - A2.x) * by - (B.y - A2.y) * bx) / cr, e = ((B.x - A2.x) * ay - (B.y - A2.y) * ax) / cr;
+          if (f22 > 0 && e > 0) c = { x: A2.x + ax * f22, y: A2.y + ay * f22 };
+        }
+        const g = curveTable2(A2, c, B), z = {};
+        for (const a of [x, y]) for (let i = 0; i <= 6; i++) {
+          along2(a.s.g, a.s.g.L * i / 6, z);
+          if (project2(g, z.x, z.y).d > (loose ? 0.3 : 0.1)) return null;
+        }
+        const ld = [0, 1].map((d) => (S1.ld[d] + S22.ld[d]) / 2), more = { hwy: x.s.hwy, nm: x.s.nm, ld };
+        net2.s.delete(S1.id);
+        net2.s.delete(S22.id);
+        net2.n.delete(n3.id);
+        return addSeg2(A2, B, c.x, c.y, T2.id, S1.k || S22.k, more);
+      }
+      function roomToMerge2(fresh22) {
+        for (let guard = 0; guard < 24; guard++) {
+          derive2();
+          let did = null;
+          for (const n3 of net2.n.values()) if (n3.slips && !n3.ring && n3.arms.some((p) => fresh22.has(p.s.id))) {
+            for (const p of n3.arms) if (p.slip) {
+              const q = n3.arms[(n3.arms.indexOf(p) + 1) % n3.arms.length];
+              if (apart2(p, q, false) < Math.min(reach2(p), reach2(q)) - 0.13) continue;
+              for (const a of reach2(p) < reach2(q) ? [p, q] : [q, p]) if (reach2(a) < 9 && beyond2(a).arms.length === 2) {
+                const m = beyond2(a), next2 = m.arms.find((z) => z.s !== a.s), l = a.s.g.L, b = a === p ? q : p;
+                if (!next2 || !(did = unite2(m, false, 0.36))) continue;
+                derive2();
+                const c = n3.arms.find((z) => z.s === did), d = c && apart2(c, b, false) + 0.5, e = d - l;
+                if (c && e > 0.1 && did.g.L - d > 0.7 && next2.s.g.L - e > 0.4) {
+                  const { s } = next2, h = high2(s, next2.end ? s.g.L - e : e), x = splitSeg2(did, c.end ? did.g.L - d : d, h);
+                  for (const z of net2.s.values()) if (z.a === x.id || z.b === x.id) {
+                    fresh22.add(z.id);
+                    if (z.a !== n3.id && z.b !== n3.id) z.k = s.k;
+                  }
+                }
+                break;
+              }
+              if (did) break;
+            }
+            if (did) break;
+          }
+          if (!did) break;
+          fresh22.add(did.id);
+        }
+        for (const n3 of net2.n.values()) if (n3.slips && n3.arms.some((p) => fresh22.has(p.s.id))) for (const p of n3.arms) {
+          fresh22.add(p.s.id);
+          if (!p.slip) continue;
+          const q = n3.arms[(n3.arms.indexOf(p) + 1) % n3.arms.length], [x, y] = leads2(q, p) ? [p, q] : [q, p], m = beyond2(x), t3 = apart2(p, q, false);
+          if (x.s.hwy || m.arms.length !== 2 || x.s.g.L - t3 > 1.3) continue;
+          const e = project2(y.s.g, m.x, m.y), h = high2(y.s, e.s);
+          if (e.s > 0.1 && e.s < y.s.g.L - 0.1 && Math.abs(h - m.h) < 0.16) {
+            m.h = h;
+            for (const a of m.arms) fresh22.add(a.s.id);
+          }
+        }
+      }
+      function mend2(ok) {
+        const fresh22 = new Set(net2.s.keys()), tried = /* @__PURE__ */ new Set();
+        roomToMerge2(fresh22);
+        derive2();
+        fresh22.clear();
+        const tight = () => {
+          let c = 0;
+          const p = {};
+          for (const s of list3) if (s.k && !s.hwy) for (let d = 0.3; d < s.g.L; d += 0.5) {
+            pointAt2(s, d, p);
+            for (const o of around2(p.x, p.y, 1)) if (o !== s && o.a !== s.a && o.a !== s.b && o.b !== s.a && o.b !== s.b) {
+              const q = project2(o.g, p.x, p.y);
+              if (q.d < ROADS2[o.t].tw + ROADS2[s.t].tw && Math.abs(high2(o, q.s) - p.h) < 0.36) c++;
+            }
+          }
+          return c;
+        };
+        const next2 = () => {
+          for (const n3 of net2.n.values()) if (n3.slips && !n3.ring) {
+            for (const p of n3.arms) if (p.slip) {
+              const q = n3.arms[(n3.arms.indexOf(p) + 1) % n3.arms.length], key2 = n3.id + (p.dx * 7 + q.dx).toFixed(2);
+              if (tried.has(key2)) continue;
+              tried.add(key2);
+              return [n3, p, q];
+            }
+          }
+        };
+        for (let guard = 0; guard < 80; guard++) {
+          const at2 = next2();
+          if (!at2) break;
+          const [n3, p, q] = at2, [x, y] = !q.s.hwy && (p.s.hwy || !p.main && q.main === false && q.s.id > p.s.id || p.main && !q.main) ? [q, p] : [p, q], before2 = packNet2(), was = tight(), done = [];
+          if (x.s.hwy || x.s.ring) continue;
+          let arm = x, good2 = false;
+          for (let k = 0; k < 6; k++) {
+            const t3 = apart2(arm, y, false) + 0.25, L2 = arm.s.g.L, s = arm.s, end = beyond2(arm), X = pointAt2(s, arm.end ? Math.max(0, L2 - t3) : Math.min(t3, L2)), e = project2(y.s.g, X.x, X.y), want = high2(y.s, e.s), dh = Math.abs(end.h - want);
+            if (k === 0 && L2 - t3 > 0.3 && Math.abs(X.h - want) < 0.05) break;
+            if (L2 - t3 < Math.max(0.7, dh / 0.22 + (s.k === 2 ? 1.3 : 0))) {
+              const z = end.arms.length === 2 && unite2(end, true);
+              if (z) {
+                derive2();
+                arm = net2.n.get(n3.id).arms.find((a) => a.s === z);
+                if (arm) continue;
+              }
+              if (!z && L2 - t3 > 0.7 && dh / (L2 - t3) < 0.34) good2 = true;
+              else break;
+            }
+            if (end.h < 0.2 && s.k === 1) break;
+            if (s.k === 2) {
+              let sea = 0;
+              for (let d = 0; d <= L2; d += 0.5) {
+                const c = along2(s.g, d);
+                if (land2(c.x, c.y) < 0.15) sea++;
+              }
+              if (sea) break;
+            }
+            const deep = s.k === 2, m = splitSeg2(s, arm.end ? L2 - t3 : t3, want), far2 = [...net2.s.values()].find((z) => (z.a === m.id || z.b === m.id) && z.a !== n3.id && z.b !== n3.id);
+            for (const z of net2.s.values()) if (z.a === m.id || z.b === m.id) {
+              if (z !== far2) z.k = y.s.k;
+              done.push(z.id);
+            }
+            good2 = true;
+            if (deep && far2) {
+              const l = far2.g.L, up = far2.a === m.id;
+              let d = 0.3;
+              for (; d < l - 1; d += 0.1) {
+                const c = along2(far2.g, up ? d : l - d);
+                if (land2(c.x, c.y) < 0.15) d = l;
+                else if (land2(c.x, c.y) - lerp2(want, end.h, d / l) > 0.5) break;
+              }
+              if (d >= l - 1) good2 = false;
+              else {
+                const c = splitSeg2(far2, up ? d : l - d, lerp2(want, end.h, d / l));
+                for (const z of net2.s.values()) if (z.a === c.id || z.b === c.id) {
+                  if (z.a === m.id || z.b === m.id) z.k = 0;
+                  done.push(z.id);
+                }
+              }
+            }
+            break;
+          }
+          derive2();
+          if (!good2 || tight() > was) {
+            unpackNet2(before2);
+            derive2();
+          } else for (const id of [...done, y.s.id]) fresh22.add(id);
+        }
+        for (const n3 of [...net2.n.values()]) if (net2.n.has(n3.id) && n3.arms.length === 2 && !(n3.arms[0].s.grid && n3.arms[1].s.grid)) {
+          const ids2 = n3.arms.map((a) => net2.n.get(a.end ? a.s.a : a.s.b)), s = fillet2(n3, ok);
+          if (!s) continue;
+          derive2();
+          for (const a of [...net2.n.get(s.a).arms, ...net2.n.get(s.b).arms]) fresh22.add(a.s.id);
+        }
+        roomToMerge2(fresh22);
+        round2();
+        derive2();
+        return fresh22;
+      }
       function fromTiles2(road, hwy) {
         clearNet2();
         const R3 = (x, y) => inMap2(x, y) ? road[idx2(x, y)] : 0, D = [[0, 1], [1, 0], [0, -1], [-1, 0]];
@@ -8570,7 +9247,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         return null;
       };
       var r32 = (v) => Math.round(v * 1e3) / 1e3;
-      var packNet2 = () => ({ i: net2.nid, n: [...net2.n.values()].map((n3) => [n3.id, r32(n3.x), r32(n3.y), r32(n3.h), n3.lt || 0, n3.out || 0]), s: [...net2.s.values()].map((s) => [s.id, s.a, s.b, r32(s.cx), r32(s.cy), s.t, s.k, (s.hwy ? 1 : 0) + (s.ring ? 2 : 0), ...s.nm ? [s.nm] : []]), r: net2.rb.map((o) => [r32(o.x), r32(o.y), r32(o.r), r32(o.h)]) });
+      var packNet2 = () => ({ v: 2, i: net2.nid, n: [...net2.n.values()].map((n3) => [n3.id, r32(n3.x), r32(n3.y), r32(n3.h), n3.lt || 0, n3.out || 0]), s: [...net2.s.values()].map((s) => [s.id, s.a, s.b, r32(s.cx), r32(s.cy), s.t, s.k, (s.hwy ? 1 : 0) + (s.ring ? 2 : 0), ...s.nm ? [s.nm] : []]), r: net2.rb.map((o) => [r32(o.x), r32(o.y), r32(o.r), r32(o.h)]) });
       function unpackNet2(o) {
         const old = new Map([...net2.s].map(([k, s]) => [k, s.ld]));
         clearNet2();
@@ -9588,7 +10265,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         traffic();
         budget();
         if (d % 30 === 0) monthEnd();
-        level();
+        level2();
       }
       function score(b) {
         const a = (k) => avg2(b, k) * (C22.capf?.[k] ?? 1), v = avg2(b, "value") * 100;
@@ -9650,7 +10327,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         }
         return p ? s / p : 0;
       };
-      function level() {
+      function level2() {
         while (C22.lvl < LEVELS2.length && C22.pop >= LEVELS2[C22.lvl][0]) {
           C22.lvl++;
           const L2 = LEVELS2[C22.lvl - 1];
@@ -9846,6 +10523,11 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         refreshTiles2();
         if (s.net) {
           unpackNet2(s.net);
+          if (!s.net.v) {
+            const B = (s.b ? s.b.split(";") : []).map((q) => q.split(",").map(Number)).map((q) => [q[2] + q[12] / 2, q[3] + q[13] / 2, Math.hypot(q[12], q[13]) / 2]);
+            const F2 = mend2((x, y, r) => !B.some((b) => Math.hypot(b[0] - x, b[1] - y) < r + b[2]));
+            levelLand2(list3.filter((q) => F2.has(q.id)), raise);
+          }
           refreshNet2();
           uncover2(list3, raise);
         } else oldRoads(s);
@@ -10719,10 +11401,10 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
   var PRICE = [1, 2.5, 4];
   var SEA = 5;
   function snap(u, v, t3, grid, y) {
-    const T2 = ROADS[t3], level = (h) => y === void 0 || Math.abs(h - y) < 0.4;
-    const n3 = nodeNear(u, v, 0.62, (q) => level(q.h) && !q.out);
+    const T2 = ROADS[t3], level2 = (h) => y === void 0 || Math.abs(h - y) < 0.4;
+    const n3 = nodeNear(u, v, 0.62, (q) => level2(q.h) && !q.out);
     if (n3) return { x: n3.x, y: n3.y, h: n3.h, node: n3 };
-    const e = nearest(u, v, 1.1, (s) => project(s.g, u, v).d < Math.max(0.6, ROADS[s.t].tw + 0.12) && level(high(s, project(s.g, u, v).s)));
+    const e = nearest(u, v, 1.1, (s) => project(s.g, u, v).d < Math.max(0.6, ROADS[s.t].tw + 0.12) && level2(high(s, project(s.g, u, v).s)));
     if (e) {
       const s = e.seg;
       let d = e.s;
@@ -10801,6 +11483,30 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     }
     return out;
   }
+  var wetNear = (x, y, r) => {
+    for (let k = 0; k < 12; k++) if (land(x + Math.cos(k * 0.5236) * r, y + Math.sin(k * 0.5236) * r) < 0.02) return true;
+    return false;
+  };
+  var FLOODED = "A tunnel can only come up on dry land. Start or end it further from the shore.";
+  function level(g, T2, ds, n3, i0, dir, h0) {
+    const out = [], p = {};
+    let h = h0;
+    for (let i = i0 + dir; i > 0 && i < n3 && Math.abs(i - i0) * ds < 9; i += dir) {
+      along(g, ds * i, p);
+      let best = null, bd = 1e9;
+      for (const s of around(p.x, p.y, 1.6)) {
+        const q = project(s.g, p.x, p.y), v = high(s, q.s);
+        if (q.d < T2.tw + ROADS[s.t].tw + 0.35 && Math.abs(v - h) < 0.3 && q.d < bd) {
+          bd = q.d;
+          best = v;
+        }
+      }
+      if (best === null) break;
+      h = best;
+      out.push({ i, h });
+    }
+    return out;
+  }
   var tooSharp = (dx, dy, arms, min) => arms.some((a) => dx * a.dx + dy * a.dy > Math.cos(min));
   function planRoad(a, c, b, t3, lv) {
     const T2 = ROADS[t3], o = { t: t3, segs: [], cost: 0, why: "", raze: [], len: 0 }, bad2 = (w) => {
@@ -10814,18 +11520,41 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     if (L2 < 0.6) return bad2("Too short");
     for (let i = 1; i <= g.m && !g.straight; i++) if (Math.abs(turnTo(Math.atan2(g.TY[i - 1], g.TX[i - 1]), Math.atan2(g.TY[i], g.TX[i]))) / (L2 / g.m) > 1 / (T2.tw + 0.22)) bad2("That bend is too tight");
     const same = (e, q) => e.node && q.node ? e.node === q.node : e.seg && q.s === e.seg && Math.abs(q.sd - e.s) < 0.6 || e.node && (q.s.a === e.node.id || q.s.b === e.node.id) && Math.hypot(q.x - e.x, q.y - e.y) < 0.6 || e.seg && q.node && Math.hypot(q.x - e.x, q.y - e.y) < 0.5;
-    const X = meets(g, (q) => same(a, q) || same(b, q) || (q.d < 0.35 || q.d > L2 - 0.35) && (a.h !== void 0 && q.d < 0.35 && Math.abs(a.h - q.h) < 0.3 || b.h !== void 0 && q.d > L2 - 0.35 && Math.abs(b.h - q.h) < 0.3));
-    const n3 = Math.max(2, Math.ceil(L2 / 0.4)), ds = L2 / n3, p = {}, base2 = [], wet = [], gr = [];
+    let X = meets(g, (q) => same(a, q) || same(b, q) || (q.d < 0.35 || q.d > L2 - 0.35) && (a.h !== void 0 && q.d < 0.35 && Math.abs(a.h - q.h) < 0.3 || b.h !== void 0 && q.d > L2 - 0.35 && Math.abs(b.h - q.h) < 0.3));
+    const n3 = Math.max(2, Math.ceil(L2 / 0.4)), ds = L2 / n3, p = {}, base2 = [], wet = [], sea = [], gr = [];
     for (let i = 0; i <= n3; i++) {
       along(g, ds * i, p);
       const w = wetAt(p.x, p.y, T2.tw + 0.6), s = softLand(p.x, p.y) + LIFT;
+      sea.push(w);
       wet.push(w && lv >= 0);
       gr.push(land(p.x, p.y));
-      base2.push(lv < 0 ? s + lift(lv) : Math.max(s, w ? OVERWATER : -9) + lift(lv));
+      base2.push(lv < 0 ? w ? clamp(s + lift(lv), -1.05, -0.68) : s + lift(lv) : Math.max(s, w ? OVERWATER : -9) + lift(lv));
     }
     let fix = [];
     if (a.h !== void 0) fix.push({ i: 0, h: a.h });
     if (b.h !== void 0) fix.push({ i: n3, h: b.h });
+    const joined = (q) => q.h !== void 0 && !(q.node && q.node.arms.length < 2);
+    const part = [];
+    const hold2 = (i, dir, v) => {
+      const l = level(g, T2, ds, n3, i, dir, v);
+      if (l.length) part.push(l[l.length - 1].i);
+      return l;
+    };
+    if (joined(a)) fix.push(...hold2(0, 1, a.h));
+    if (joined(b)) fix.push(...hold2(n3, -1, b.h));
+    X = X.filter((q) => {
+      if (!part.some((i, k) => k === 0 && joined(a) ? q.d <= i * ds + 0.2 : joined(b) && k === part.length - 1 && q.d >= i * ds - 0.2)) return true;
+      const e = along(g, q.d), f2 = q.node ? q.node.arms : [along(q.s.g, q.sd)];
+      return f2.some((z) => Math.abs(e.tx * (z.dy ?? z.ty) - e.ty * (z.dx ?? z.tx)) > 0.45);
+    });
+    for (const [q, i] of [[a, 0], [b, n3]]) if (joined(q)) {
+      const e = part.length && (i ? part.at(-1) : part[0]);
+      if (!e || Math.abs(e - i) * ds < 1.6) continue;
+      for (const s of around(q.x, q.y, Math.abs(e - i) * ds)) for (const m of [net.n.get(s.a), net.n.get(s.b)]) if (m.arms.length > 2 && Math.hypot(m.x - q.x, m.y - q.y) > 0.3 && Math.abs(m.h - q.h) < 0.4) {
+        const z = project(g, m.x, m.y);
+        if (z.d < T2.tw && Math.abs(z.s - i * ds) < Math.abs(e - i) * ds) bad2("Too close to the next junction to merge. Join further away.");
+      }
+    }
     const profile = () => {
       let h2 = base2.slice();
       const F2 = new Map(fix.map((q) => [q.i, q.h]));
@@ -10835,9 +11564,11 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
         for (let i = 0; i <= n3; i++) if (!F2.has(i)) {
           m[i] = 0.5 * h2[i] + 0.25 * ((h2[i - 1] ?? h2[i]) + (h2[i + 1] ?? h2[i]));
           if (wet[i]) m[i] = Math.max(m[i], OVERWATER);
+          else if (sea[i]) m[i] = Math.min(m[i], -0.68);
         }
         h2 = m;
       }
+      let fits2 = false;
       for (const G4 of [GRADE, MAXG]) {
         let ok = true;
         const r = h2.map((v, i) => {
@@ -10858,10 +11589,11 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
           A2[i] = Math.max(A2[i], A2[i + 1] - G4 * ds);
           B[i] = Math.min(B[i], B[i + 1] + G4 * ds);
         }
-        h2 = A2.map((v, i) => (v + B[i]) / 2);
-        if (ok) return h2;
+        h2 = lv < 0 ? B : A2.map((v, i) => (v + B[i]) / 2);
+        fits2 ||= ok;
+        if (ok && !(lv < 0 && h2.some((v, i) => sea[i] && v > -0.6))) return h2;
       }
-      bad2("Too steep. Make it longer.");
+      if (!fits2) bad2("Too steep. Make it longer.");
       return h2;
     };
     let h = profile();
@@ -10871,25 +11603,32 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
       if (Math.abs(dh) < 0.28) {
         joins.push(q);
         fix.push({ i, h: q.h });
+        if (joined(q)) for (const e of [1, -1]) fix.push(...hold2(i, e, q.h).filter((z) => !fix.some((y) => y.i === z.i)));
       } else if (Math.abs(dh) < 0.44) fix.push({ i, h: q.h + Math.sign(dh) * 0.45 });
     }
     if (joins.length || fix.length) h = profile();
+    for (const q of X) if (!joins.includes(q) && Math.abs(h[clamp(Math.round(q.d / ds), 0, n3)] - q.h) < 0.4) bad2("Not enough room to pass over or under that road");
     const hAt = (d) => {
       const f2 = clamp(d / ds, 0, n3), i = Math.min(n3 - 1, f2 | 0);
       return lerp(h[i], h[i + 1], f2 - i);
     };
-    const kind = h.map((v, i) => wet[i] && v > 0.2 || v - gr[i] > 0.25 ? 1 : gr[i] - v > 0.46 ? 2 : 0);
+    const kind = h.map((v, i) => sea[i] ? v > 0.2 ? 1 : v < -0.6 ? 2 : 0 : v - gr[i] > 0.25 ? 1 : gr[i] - v > 0.46 ? 2 : 0);
     const runs = [];
     for (let i = 0; i <= n3; i++) if (!runs.length || runs[runs.length - 1].k !== kind[i]) runs.push({ k: kind[i], a: i, b: i });
     else runs[runs.length - 1].b = i;
     for (const r of runs) {
       if (r.k === 2 && (r.b - r.a + 1) * ds < 1.2 || r.k === 0 && runs.length > 1 && (r.b - r.a + 1) * ds < 0.7 && r.a > 0 && r.b < n3) r.k = r.k === 2 ? 0 : kind[r.a - 1];
     }
+    for (const r of runs) for (let i = r.a; i <= r.b; i++) if (r.k === 0 && h[i] < 0.12) {
+      along(g, ds * i, p);
+      if (sea[i] || wetNear(p.x, p.y, T2.tw + 1.6)) bad2(FLOODED);
+    } else if (r.k === 0 && sea[i]) bad2(FLOODED);
     const cuts = [{ d: 0, at: a, h: h[0] }, ...joins.map((q) => ({ d: q.d, at: q, h: q.h, join: 1 })), { d: L2, at: b, h: h[n3] }];
     for (let i = 1; i < runs.length; i++) if (runs[i].k !== runs[i - 1].k) {
       const d = (runs[i].a - 0.5) * ds;
       if (!cuts.some((q) => Math.abs(q.d - d) < 0.5)) cuts.push({ d, h: hAt(d) });
     }
+    for (const i of part) if (!cuts.some((q) => Math.abs(q.d - i * ds) < 0.5)) cuts.push({ d: i * ds, h: h[i] });
     cuts.sort((p2, q) => p2.d - q.d);
     const all = [cuts[0]];
     for (let i = 1; i < cuts.length; i++) {
@@ -10974,6 +11713,7 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
   }
   var keepUndo = () => ({ net: packNet(), zone: W.zone.slice(), tree: W.tree.slice(), H: /* @__PURE__ */ new Map() });
   function applyNet(u, fresh2) {
+    roomToMerge(fresh2);
     round();
     derive();
     const F2 = list.filter((s) => fresh2.has(s.id));
@@ -11028,6 +11768,16 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     for (const s of o.segs) {
       const a = at2.get(s.A), b = at2.get(s.B);
       if (a !== b) fresh2.add(addSeg(a, b, s.cx, s.cy, s.t, s.k, { nm }).id);
+    }
+    const ends = [at2.get(all[0]), at2.get(all[all.length - 1])];
+    for (const n3 of ends) {
+      if (!net.n.has(n3.id)) continue;
+      derive();
+      if (n3.arms?.length !== 2) continue;
+      const s = fillet(n3, (x, y, r) => ![...C2.b.values()].some((b) => boxDist(box(b), x, y) < r));
+      if (!s) continue;
+      derive();
+      for (const e of [s.a, s.b]) for (const a of net.n.get(e).arms) fresh2.add(a.s.id);
     }
     u.gone = applyNet(u, fresh2);
     return u;
@@ -12281,9 +13031,9 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
   function roadHover(p) {
     const r = G2.road, t3 = G2.tool;
     rplan = null;
-    const under = list.filter((s) => s.k === 2).map((s) => strip(s, [0.35, 0.55, 0.95]));
+    const under2 = list.filter((s) => s.k === 2).map((s) => strip(s, [0.35, 0.55, 0.95]));
     if (!p?.in) {
-      showRoad(under);
+      showRoad(under2);
       showTiles(null);
       cost2(null);
       return;
@@ -12293,19 +13043,19 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
       const n4 = nodeNear(u, v, 0.4, (q) => q.kind === "cross" && q.ctl > 0 && q.ctl < 4 && q.arms.filter((a) => a.T.b || a.end).length > 1);
       if (n4) {
         rplan = { lights: n4, cost: n4.ctl === 1 ? 0 : 150, why: "" };
-        showRoad(under, { x: n4.x, y: n4.y, h: n4.h, r: 0.5, col: [1, 0.85, 0.3] });
+        showRoad(under2, { x: n4.x, y: n4.y, h: n4.h, r: 0.5, col: [1, 0.85, 0.3] });
         showTiles(null);
         cost2(rplan.cost, n4.ctl === 1 ? "Click to take the traffic lights out" : "Click to put traffic lights here", px, py2);
         return;
       }
       const hit = nearest(u, v, 1.2, (s) => s.k < 2 && (p.wy === void 0 || Math.abs(high(s, 0) - p.wy) < 1.5));
       if (!hit) {
-        showRoad(under);
+        showRoad(under2);
         cost2(null);
         return;
       }
       const o2 = rplan = planUpgrade(hit.seg, t3.t), same = o2.why === "same";
-      showRoad([...under, strip(o2.segs[0], same ? DIM : o2.why ? NO : OK)]);
+      showRoad([...under2, strip(o2.segs[0], same ? DIM : o2.why ? NO : OK)]);
       razeTiles(o2);
       same ? cost2(0, "Already " + (/^[aeiou]/i.test(ROADS[t3.t].name) ? "an " : "a ") + ROADS[t3.t].name.toLowerCase(), px, py2) : cost2(o2.cost, o2.why || (o2.flip ? "Click to turn it round" : ""), px, py2);
       return;
@@ -12313,14 +13063,14 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     const b = roadPoint(p), H = b.h ?? Math.max(0, softLand(b.x, b.y)) + lift(r.lv);
     if (r.m === "ring") {
       const o2 = rplan = planRing(b, r.big);
-      showRoad([...under, ...o2.segs.map((s) => strip(s, o2.why ? NO : OK))]);
+      showRoad([...under2, ...o2.segs.map((s) => strip(s, o2.why ? NO : OK))]);
       razeTiles(o2);
       cost2(o2.cost, o2.why, px, py2);
       return;
     }
     const spot2 = { x: b.x, y: b.y, h: H, r: b.node || b.seg ? 0.5 : 0.3, col: b.node || b.seg ? [1, 0.85, 0.3] : OK };
     if (!rp.length) {
-      showRoad(under, spot2);
+      showRoad(under2, spot2);
       showTiles(null);
       cost2(0, "", px, py2);
       return;
@@ -12328,7 +13078,7 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     const o = rplan = roadPlan(b);
     o.b = b;
     const col = (s) => o.why ? NO : s.k === 1 ? [0.45, 0.8, 0.95] : s.k === 2 ? [0.35, 0.55, 0.95] : OK;
-    showRoad([...under, ...o.segs.map((s) => strip(s, col(s)))], spot2);
+    showRoad([...under2, ...o.segs.map((s) => strip(s, col(s)))], spot2);
     razeTiles(o);
     const n3 = o.raze.length;
     cost2(o.cost, o.why || (n3 ? `${n3} building${n3 > 1 ? "s" : ""} will go` : ""), px, py2);
