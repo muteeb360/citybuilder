@@ -19,6 +19,11 @@ var W = {
   burnt: new Uint8Array(N * N),
   water: new Uint8Array(N * N),
   build: new Uint8Array(N * N),
+  // worked out from the road network (net.js): partly covered by a road, under a bridge; and from buildings
+  // that stand at an angle: partly covered by one
+  edge: new Uint8Array(N * N),
+  over: new Uint8Array(N * N),
+  brim: new Uint8Array(N * N),
   ver: { terrain: 1, road: 1, zone: 1, tree: 1, own: 1 }
 };
 var hi = (cx, cy) => (cy + M) * Q + cx + M;
@@ -60,7 +65,7 @@ function refreshTiles(x0 = 0, y0 = 0, x1 = N - 1, y1 = N - 1) {
   for (let y = Math.max(0, y0); y <= Math.min(N - 1, y1); y++) for (let x = Math.max(0, x0); x <= Math.min(N - 1, x1); x++) {
     const a = corner(x, y), b = corner(x + 1, y), c = corner(x, y + 1), d = corner(x + 1, y + 1);
     const mn = Math.min(a, b, c, d), mx = Math.max(a, b, c, d), i = idx(x, y);
-    W.water[i] = mn < -0.06 ? 1 : 0;
+    W.water[i] = mn < -0.06 && !W.road[i] && !W.edge[i] ? 1 : 0; // a road cutting may lie below sea level
     W.build[i] = mn > 0.06 && mx - mn < 0.62 ? 1 : 0;
   }
 }
@@ -69,7 +74,7 @@ function generate(map) {
   W.map = map;
   const s = MAPS[map].seed;
   for (let j = 0; j < Q; j++) for (let i = 0; i < Q; i++) W.H[j * Q + i] = shape(map, i - M, j - M, s);
-  for (const k of ["road", "zone", "bid", "tree", "own", "hwy", "burnt"]) W[k].fill(0);
+  for (const k of ["road", "zone", "bid", "tree", "own", "hwy", "burnt", "edge", "over", "brim"]) W[k].fill(0);
   refreshTiles();
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
     const i = idx(x, y);
@@ -99,25 +104,6 @@ function ground(wx2, wz2) {
   return (H[i] * (1 - u) + H[i + 1] * u) * (1 - v) + (H[i + Q] * (1 - u) + H[i + Q + 1] * u) * v;
 }
 
-var DECK = 0.42;
-
-function roadCorner(cx, cy) {
-  let h = corner(cx, cy), wet2 = false;
-  for (let k = 0; k < 4; k++) {
-    const x = cx - (k & 1), y = cy - (k >> 1);
-    if (inMap(x, y)) {
-      const i = idx(x, y);
-      if (W.road[i] && W.water[i]) wet2 = true;
-    } else if (x < 0 && y >= 63 && y <= 64 && corner(x, y) < 0.1) wet2 = true;
-  }
-  return wet2 ? Math.max(h + 0.03, DECK) : h + 0.03;
-}
-
-function roadH(tx3, ty, u, v) {
-  const a = roadCorner(tx3, ty), b = roadCorner(tx3 + 1, ty), c = roadCorner(tx3, ty + 1), d = roadCorner(tx3 + 1, ty + 1);
-  return (a * (1 - u) + b * u) * (1 - v) + (c * (1 - u) + d * u) * v;
-}
-
 function lotHeight(x, y, w, d) {
   let m = -9;
   for (let j = y; j <= y + d; j++) for (let i = x; i <= x + w; i++) m = Math.max(m, corner(i, j));
@@ -129,4 +115,4 @@ function nearWater(x, y, w, d, r = 1) {
   return false;
 }
 
-export { MAPS, W, corner, generate, ground, hi, lotHeight, nearWater, owned, refreshTiles, roadCorner, roadH };
+export { MAPS, W, corner, generate, ground, hi, lotHeight, nearWater, owned, refreshTiles };

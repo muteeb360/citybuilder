@@ -1,12 +1,14 @@
 // Brightwater: street.js
-import { DX, DY, HALF, N, clamp, hash2, idx, inMap, lerp } from "./util.js";
-import { W, corner, ground, roadH } from "./world.js";
-import { CURB, ROADS, mask } from "./roads.js";
+import { HALF, N, clamp, hash2, idx, inMap, lerp } from "./util.js";
+import { W, corner, ground } from "./world.js";
+import { along, high, list, net, roadAt } from "./net.js";
+import { ROADS, laneOff } from "./roadinfo.js";
+import { BORE, CURB } from "./roads.js";
 import { model } from "./models.js";
 import { Pool } from "./pool.js";
 import { U, cityMaterial } from "./mats.js";
 import { R, cockpit, streetCam, streetLook } from "./render.js";
-import { C2, at, modelId } from "./city.js";
+import { C2, at, box, boxDist, frees, modelId } from "./city.js";
 import { A, dropCar, emit, getPool } from "./agents.js";
 import { engine, play, snd, start } from "./audio.js";
 
@@ -65,44 +67,71 @@ function planOf(id, w, d) {
   return g;
 }
 
+// what is under the wheels: the road nearest in height to where we are now, or the ground
+var py = 0;
+var footing = (x, z, y = py) => {
+  const u = x + HALF, v = z + HALF, e = roadAt(u, v, y);
+  if (!e) return null;
+  if (e.seg.k === 2) return y < ground(x, z) - 0.12 ? e : null;
+  return e.seg.k === 1 && y < e.h - 0.3 ? null : e; // walking underneath a bridge
+};
+
+// a building's floor plan at a point
+function inPlan(b, u, v) {
+  if (b.bt < 1) return b.o ? boxDist(box(b), u, v) < -0.08 : u > b.x + 0.08 && v > b.y + 0.08 && u < b.x + b.w - 0.08 && v < b.y + b.d - 0.08;
+  const g = planOf(modelId(b), b.fw, b.fd), th2 = b.rot * Math.PI / 2, c = Math.cos(th2), s = Math.sin(th2), dx = u - b.x - b.w / 2, dz = v - b.y - b.d / 2, lx = dx * c - dz * s + b.fw / 2, lz = dx * s + dz * c + b.fd / 2, ix = Math.floor(lx / CELL2), iz = Math.floor(lz / CELL2);
+  return ix >= 0 && iz >= 0 && ix < g.gw && iz < g.gd ? g.b[iz * g.gw + ix] : 0;
+}
+
 function solid(x, z) {
-  const u = x + HALF, v = z + HALF, tx3 = Math.floor(u), ty = Math.floor(v);
-  if (tx3 < 0 || ty < 0 || tx3 >= N || ty >= N) return tx3 < 0 && tx3 > -40 && Math.abs(v - 64.5) < 0.44 ? 0 : 3;
-  const i = idx(tx3, ty), r = W.road[i];
-  if (r) {
-    if (W.water[i] || r === 3 && corner(tx3, ty) < 0.1) {
-      const m = mask(tx3, ty), a = u - tx3 - 0.5, b = v - ty - 0.5;
-      if (b > 0.455 && !(m & 1) || a > 0.455 && !(m & 2) || b < -0.455 && !(m & 4) || a < -0.455 && !(m & 8)) return 1;
-    }
+  const u = x + HALF, v = z + HALF, tx3 = Math.floor(u), ty = Math.floor(v), e = footing(x, z);
+  if (e) {
+    const T = e.T, s = e.seg;
+    // railings and tunnel walls, except where another road opens
+    if (s.k && e.d > T.tw - 0.045 && e.s > s.trim[0] && e.s < s.g.L - s.trim[1]) return 1;
+    if (u < -50) return 3;
     return 0;
   }
+  const g = ground(x, z);
+  if (py > g + 0.22 && py > 0.2 && roadAt(x0_ + HALF, z0_ + HALF, py)?.seg.k === 1) return 1; // off the side of a bridge
+  if (py < g - 0.25) return 1; // out through a tunnel wall
+  if (!inMap(tx3, ty)) return 3;
+  const i = idx(tx3, ty);
   if (W.bid[i]) {
     const b = C2.b.get(W.bid[i]);
-    if (!b) return 0;
-    if (b.bt < 1) return u > b.x + 0.08 && v > b.y + 0.08 && u < b.x + b.w - 0.08 && v < b.y + b.d - 0.08 ? 1 : 0;
-    const g = planOf(modelId(b), b.fw, b.fd), th2 = b.rot * Math.PI / 2, c = Math.cos(th2), s = Math.sin(th2), dx = u - b.x - b.w / 2, dz = v - b.y - b.d / 2, lx = dx * c - dz * s + b.fw / 2, lz = dx * s + dz * c + b.fd / 2, ix = Math.floor(lx / CELL2), iz = Math.floor(lz / CELL2);
-    return ix >= 0 && iz >= 0 && ix < g.gw && iz < g.gd ? g.b[iz * g.gw + ix] : 0;
+    if (b && inPlan(b, u, v)) return 1;
   }
-  if (ground(x, z) < -0.015) return 2;
-  const t = W.tree[i];
+  if (W.brim[i]) {
+    for (const b of frees) if (Math.abs(b.x + b.w / 2 - u) < 3 && boxDist(box(b), u, v) < 0 && inPlan(b, u, v)) return 1;
+  }
+  if (W.bid[i]) return 0;
+  // the roundabout island is a kerb you can drive over, but not its trees
+  if (g < -0.015 && !W.edge[i]) return 2;
+  const t = W.road[i] || W.over[i] ? 0 : W.tree[i];
   for (let k = 0; k < t; k++) if (Math.hypot(u - tx3 - hash2(tx3, ty, 31 + k * 7) * 0.8 - 0.1, v - ty - hash2(tx3, ty, 57 + k * 7) * 0.8 - 0.1) < 0.035) return 1;
   return 0;
 }
+var x0_ = 0;
+var z0_ = 0;
 
 function surf(x, z) {
-  const u = x + HALF, v = z + HALF, tx3 = Math.floor(u), ty = Math.floor(v);
-  if (tx3 < 0 && ty === 64) return roadH(tx3, ty, u - tx3, v - ty);
-  if (!inMap(tx3, ty)) return Math.max(0, ground(x, z));
-  const i = idx(tx3, ty), r = W.road[i];
-  if (r) {
-    const m = mask(tx3, ty), a = u - tx3 - 0.5, b = v - ty - 0.5, hw = ROADS[r].hw, A_ = Math.abs(a), B_ = Math.abs(b), ew = m >> (a > 0 ? 1 : 3) & 1, ns = m >> (b > 0 ? 0 : 2) & 1;
-    const onRoad = A_ < hw && B_ < hw && (ew || ns || Math.hypot(a, b) < hw) || A_ < hw && ns || B_ < hw && ew;
-    return roadH(tx3, ty, u - tx3, v - ty) + (onRoad ? 2e-3 : r === 3 ? 0.05 : CURB);
+  const u = x + HALF, v = z + HALF, tx3 = Math.floor(u), ty = Math.floor(v), e = footing(x, z);
+  if (e) {
+    const T = e.T, n = net.n.get(e.s < e.seg.g.L / 2 ? e.seg.a : e.seg.b), inside = n.kind === "cross" && Math.hypot(n.x - u, n.y - v) < Math.max(...n.arms.map((a) => a.trim)) ;
+    let on = e.d < T.hw;
+    if (!on && inside) on = n.arms.some((a) => {
+      const f = (u - n.x) * a.dx + (v - n.y) * a.dy;
+      return f > 0 && Math.abs(-(u - n.x) * a.dy + (v - n.y) * a.dx) < a.T.hw;
+    });
+    return e.h + (on ? 2e-3 : T.walk ? CURB : T.cls > 2 || e.seg.t === 8 ? 0.05 : 2e-3);
   }
+  if (!inMap(tx3, ty)) return Math.max(0, ground(x, z));
+  const i = idx(tx3, ty);
   if (W.bid[i]) {
     const b = C2.b.get(W.bid[i]);
     if (b) return b.h + 4e-3;
   }
+  for (const r of net.rb) if (Math.hypot(u - r.x, v - r.y) < r.r) return r.h + 0.05;
   return ground(x, z);
 }
 
@@ -123,7 +152,8 @@ function boxHit(c, x, z, h) {
   return 0;
 }
 
-function makeCar(kind, x, z, h, tint) {
+function makeCar(kind, x, z, h, tint, y) {
+  if (y !== void 0) py = y;
   const K = KIND[kind], p = getPool(kind), o = { kind, K, x, z, h, v: 0, lat: 0, y: surf(x, z), pitch: 0, roll: 0, st: 0, spin: 0, L: K.L || 0.27, wd: K.wd || 0.058, tint: tint || [1, 1, 1], pool: p, thr: 0 };
   p.add(o);
   p.data(o.slot, ...o.tint, 0.4);
@@ -163,13 +193,17 @@ function poseCar(o, hide2) {
 var carCam = { y: 0, d: 0, h: 0 };
 
 function drive(dt) {
-  const o = P2.car, K = o.K, on = (...k2) => k2.some((q) => key.has(q));
+  const o = P2.car, K = o.K;
+  py = o.y;
+  x0_ = o.x;
+  z0_ = o.z;
+  const on = (...k2) => k2.some((q) => key.has(q));
   let thr = (on("w", "arrowup") ? 1 : 0) - (on("s", "arrowdown") ? 1 : 0) + stick.y, st = (on("d", "arrowright") ? 1 : 0) - (on("a", "arrowleft") ? 1 : 0) + stick.x;
   thr = clamp(thr, -1, 1);
   st = clamp(st, -1, 1);
   const hb = on(" ") || P2.hb;
   o.st += clamp(st - o.st, -dt * (Math.abs(st) > 0.1 ? 3.6 : 5.5), dt * (Math.abs(st) > 0.1 ? 3.6 : 5.5));
-  const tx3 = Math.floor(o.x + HALF), ty = Math.floor(o.z + HALF), road = tx3 < 0 || inMap(tx3, ty) && W.road[idx(tx3, ty)], grip = (road ? 8.5 : 4.5) * (1 - U.uWet.value * 0.3 - U.uSnow.value * 0.4) * (hb ? 0.2 : 1), vm = K.vm * (road ? 1 : 0.42);
+  const road = !!footing(o.x, o.z), grip = (road ? 8.5 : 4.5) * (1 - U.uWet.value * 0.3 - U.uSnow.value * 0.4) * (hb ? 0.2 : 1), vm = K.vm * (road ? 1 : 0.42);
   if (thr > 0) o.v += (o.v < 0 ? 2.2 : K.ac * Math.max(0, 1 - o.v / vm)) * thr * dt;
   else if (thr < 0) o.v += (o.v > 0.02 ? 1.9 : K.ac * 0.8 * Math.max(0, 1 + o.v / 0.55)) * thr * dt;
   else o.v -= Math.sign(o.v) * Math.min(Math.abs(o.v), dt * (0.09 + Math.abs(o.v) * 0.12));
@@ -219,7 +253,7 @@ function drive(dt) {
   for (const q of A.cars) {
     if (q.x === void 0) continue;
     const dx = q.x - o.x, dz = q.z - o.z;
-    if (dx * dx + dz * dz > 0.3) continue;
+    if (dx * dx + dz * dz > 0.3 || Math.abs(q.y - o.y) > 0.2) continue;
     const f2 = dx * s + dz * c, r = dx * c - dz * s, ov = (o.L + q.len) / 2 - 0.03 - Math.abs(f2), or = o.wd + 0.062 - Math.abs(r);
     if (ov > 0 && or > 0) {
       const rel = Math.abs(o.v) + q.v;
@@ -295,7 +329,11 @@ function bump(f2) {
 }
 
 function walk(dt) {
-  const o = P2.foot, on = (...k2) => k2.some((q) => key.has(q));
+  const o = P2.foot;
+  py = o.y;
+  x0_ = o.x;
+  z0_ = o.z;
+  const on = (...k2) => k2.some((q) => key.has(q));
   let f2 = (on("w", "arrowup") ? 1 : 0) - (on("s", "arrowdown") ? 1 : 0) + stick.y, r = (on("d", "arrowright") ? 1 : 0) - (on("a", "arrowleft") ? 1 : 0) + stick.x;
   const m = Math.hypot(f2, r);
   if (m > 1) {
@@ -412,9 +450,9 @@ function use() {
     }
     let o = q;
     if (!q.K) {
-      const D = q.pool.D.array, i = q.slot * 4, t = [D[i], D[i + 1], D[i + 2]], { x, z, h, k } = q;
+      const D = q.pool.D.array, i = q.slot * 4, t = [D[i], D[i + 1], D[i + 2]], { x, z, h, k, y } = q;
       dropCar(q);
-      o = makeCar(k, x, z, h, t);
+      o = makeCar(k, x, z, h, t, y);
       const far = cars2.filter((a) => a !== o).sort((a, b) => Math.hypot(b.x - x, b.z - z) - Math.hypot(a.x - x, a.z - z));
       while (far.length > 4) dropMine(far.shift());
     }
@@ -521,11 +559,12 @@ var swIn;
 
 function boom(x, y, z, yaw, pitch, L) {
   const cp = Math.cos(pitch), dx = -Math.sin(yaw) * cp, dz = -Math.cos(yaw) * cp, dy = -Math.sin(pitch);
+  const low = y < ground(x, z) - 0.02;
   let t = 0;
   while (t < L) {
     t += 0.03;
     const X1 = x + dx * t, Z1 = z + dz * t, Y1 = y + dy * t, tx3 = Math.floor(X1 + HALF), ty = Math.floor(Z1 + HALF), b = at(tx3, ty);
-    if (Y1 < ground(X1, Z1) + 0.03 || b && Y1 < b.h + model(modelId(b)).h && solid(X1, Z1)) {
+    if (Y1 < ground(X1, Z1) + 0.03 && !(low && Y1 < y + BORE) || low && Y1 > y + BORE - 0.15 || b && Y1 < b.h + model(modelId(b)).h && solid(X1, Z1)) {
       t -= 0.05;
       break;
     }
@@ -536,17 +575,17 @@ function boom(x, y, z, yaw, pitch, L) {
 
 var NM = ["Harbour", "Linden", "Foundry", "Orchard", "Kestrel", "Station", "Mill", "Juniper", "Beacon", "Quarry", "Willow", "Market", "Lantern", "Chapel", "Heron", "Copper", "Meadow", "Ferry", "Garnet", "Aspen", "Bridge", "Saddler", "Tanner", "Cedar", "Observatory", "Pilot", "Rowan", "Sailmaker", "Thistle", "Weaver", "Amber", "Dovecote"];
 
-function streetName(x, y) {
-  if (x < 0) return "Regional Highway";
-  if (!inMap(x, y)) return "";
-  const r = W.road[idx(x, y)];
-  if (!r) {
-    const b = at(x, y);
-    return b?.s ? "" : "";
-  }
-  if (r === 3) return "Regional Highway";
-  const m = mask(x, y), ew = (m & 10) === 10 || m & 10 && !(m & 5) ? 1 : 0, k = ew ? y * 2 : x * 2 + 1;
-  return NM[Math.floor(hash2(k, 7, 3) * NM.length)] + " " + (r === 2 ? ew ? "Avenue" : "Boulevard" : ew ? "Street" : "Road");
+function streetName(u, v) {
+  const e = footing(u - HALF, v - HALF);
+  if (!e) return "";
+  const s = e.seg, T = e.T;
+  if (s.hwy) return "Regional Highway";
+  if (s.ring) return NM[Math.floor(hash2(Math.round(s.g.X[0] / 3), Math.round(s.g.Y[0] / 3), 5) * NM.length)] + " Circus";
+  const ew = Math.abs(s.g.TX[0]) > 0.7 ? 1 : 0, k = s.grid && !s.nm ? ew ? Math.floor(v) * 2 : Math.floor(u) * 2 + 1 : 500 + (s.nm || s.id), n = NM[Math.floor(hash2(k, 7, 3) * NM.length)];
+  if (T.cls > 2) return n + " Expressway";
+  if (s.t === 8) return n + " Slip Road";
+  if (s.t === 6) return n + " Lane";
+  return n + " " + (T.cls > 1 ? ew ? "Avenue" : "Boulevard" : s.k === 1 ? "Bridge" : s.g.straight ? ew ? "Street" : "Road" : "Crescent");
 }
 
 var mc;
@@ -562,24 +601,31 @@ function mapBase() {
   const g = mc.getContext("2d");
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
     const i = idx(x, y);
-    g.fillStyle = W.water[i] && !W.road[i] ? "#5da3c9" : corner(x, y) > 3 ? "#8f9b84" : "#9cb985";
+    g.fillStyle = W.water[i] ? "#5da3c9" : corner(x, y) > 3 ? "#8f9b84" : "#9cb985";
     g.fillRect(x * MS, y * MS, MS, MS);
   }
   const col = ["", "#e9dcc6", "#d8c2a2", "#b9cde6", "#93b2dc", "#d9c98d", "#aad6d2"];
   for (const b of C2.b.values()) {
     g.fillStyle = b.s ? "#b98d63" : col[b.z];
-    g.fillRect((b.x + 0.1) * MS, (b.y + 0.1) * MS, (b.w - 0.2) * MS, (b.d - 0.2) * MS);
+    if (b.o) {
+      g.save();
+      g.translate((b.x + b.w / 2) * MS, (b.y + b.d / 2) * MS);
+      g.rotate(-b.rot * Math.PI / 2);
+      g.fillRect((0.1 - b.w / 2) * MS, (0.1 - b.d / 2) * MS, (b.w - 0.2) * MS, (b.d - 0.2) * MS);
+      g.restore();
+    } else g.fillRect((b.x + 0.1) * MS, (b.y + 0.1) * MS, (b.w - 0.2) * MS, (b.d - 0.2) * MS);
   }
-  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-    const r = W.road[idx(x, y)];
-    if (r) {
-      g.fillStyle = r === 3 ? "#f2b73c" : r === 2 ? "#fff" : "#f6f7f5";
-      const e = r === 1 ? 0.16 : 0, m = mask(x, y);
-      g.fillRect((x + e) * MS, (y + e) * MS, (1 - 2 * e) * MS, (1 - 2 * e) * MS);
-      if (e) {
-        for (let k = 0; k < 4; k++) if (m >> k & 1) g.fillRect((x + (k === 1 ? 1 - e : k === 3 ? 0 : e)) * MS, (y + (k === 0 ? 1 - e : k === 2 ? 0 : e)) * MS, (k & 1 ? e : 1 - 2 * e) * MS, (k & 1 ? 1 - 2 * e : e) * MS);
-      }
+  g.lineCap = "round";
+  for (const k of [2, 0, 1]) for (const q of [...list].sort((a, b) => ROADS[a.t].cls - ROADS[b.t].cls)) if (q.k === k) {
+    const T = ROADS[q.t], p = {};
+    g.strokeStyle = k === 2 ? "#8b9a94" : T.cls > 2 ? "#f2b73c" : "#fff";
+    g.lineWidth = Math.max(0.5, T.hw * 1.9) * MS * (T.cls < 2 ? 1 : 1.05);
+    g.beginPath();
+    for (let i = 0, n = q.g.straight ? 1 : q.g.m; i <= n; i++) {
+      along(q.g, q.g.L * i / n, p);
+      i ? g.lineTo(p.x * MS, p.y * MS) : g.moveTo(p.x * MS, p.y * MS);
     }
+    g.stroke();
   }
 }
 
@@ -648,7 +694,7 @@ function hud(dt) {
     drawMap();
     const p = P2.car || P2.foot, v = P2.car ? Math.abs(P2.car.v) * KMH : P2.foot.v * KMH;
     tx("#st-v", String(Math.round(v)));
-    const n = streetName(Math.floor(p.x + HALF), Math.floor(p.z + HALF));
+    const n = streetName(p.x + HALF, p.z + HALF);
     if (n) tx("#st-name", n);
     const h = R.hour;
     tx("#st-time", String(Math.floor(h)).padStart(2, "0") + ":" + String(Math.floor(h % 1 * 6) * 10).padStart(2, "0"));
@@ -686,35 +732,19 @@ function setup() {
 function enter(exit) {
   if (P2.on) return false;
   let best = null, bd = 1e9;
-  const cx = R.c.x + HALF - 0.5, cy = R.c.z + HALF - 0.5;
-  for (let y = 0; y < N; y++) for (let x2 = 0; x2 < N; x2++) {
-    const r = W.road[idx(x2, y)];
-    if (!r) continue;
-    const m2 = mask(x2, y);
-    let d = Math.hypot(x2 - cx, y - cy) + (r === 3 ? 30 : 0) + (m2 === 5 || m2 === 10 ? 0 : 4) + (W.water[idx(x2, y)] ? 12 : 0);
-    if (d < bd) {
+  const cx = R.c.x + HALF, cy = R.c.z + HALF;
+  for (const s of list) {
+    if (s.ring || s.k === 2 || s.g.L - s.trim[0] - s.trim[1] < 0.6) continue;
+    const m = along(s.g, s.g.L / 2), d = Math.hypot(m.x - cx, m.y - cy) + (ROADS[s.t].cls > 2 ? 30 : 0) + (s.k ? 12 : 0);
+    if (m.x > 0 && d < bd) {
       bd = d;
-      best = [x2, y, m2];
+      best = s;
     }
   }
   if (!best) return false;
   if (!whl) setup();
   onExit = exit;
   back = { tyaw: R.c.tyaw, tpitch: R.c.tpitch, tdist: R.c.tdist };
-  const [bx, by, m] = best, ew = m & 10 ? 1 : 0, ty = W.road[idx(bx, by)], o = [0, 0.15, 0.298, 0.34][ty];
-  let dir = ew ? 1 : 0;
-  {
-    const far = (d) => {
-      let n = 0, x2 = bx, y = by;
-      while (n < 40 && inMap(x2 + DX[d], y + DY[d]) && W.road[idx(x2 + DX[d], y + DY[d])]) {
-        x2 += DX[d];
-        y += DY[d];
-        n++;
-      }
-      return n;
-    };
-    if (far(dir + 2) > far(dir)) dir += 2;
-  }
   P2.on = true;
   P2.view = 0;
   P2.hb = P2.run = P2.moved = false;
@@ -723,9 +753,19 @@ function enter(exit) {
   key.clear();
   stick = { x: 0, y: 0 };
   look = { y: 0, p: 0, idle: 9 };
-  const x = bx + 0.5 - DY[dir] * o - HALF, z = by + 0.5 + DX[dir] * o - HALF;
+  // start in the right-hand lane, heading for the longer stretch of road
+  const T = ROADS[best.t], m = along(best.g, best.g.L / 2), far = (d) => {
+    let q = best, e = d, n = 0;
+    while (n++ < 12) {
+      const a = net.n.get(e ? q.a : q.b).arms.filter((z) => z.s !== q);
+      if (!a.length) break;
+      q = a[0].s;
+      e = a[0].end;
+    }
+    return n;
+  }, d = T.b && far(1) > far(0) ? -1 : 1, off = laneOff(T, Math.max(0, (d > 0 ? T.f : T.b) - 1)), x = m.x - m.ty * d * off - HALF, z = m.y + m.tx * d * off - HALF, y0 = high(best, best.g.L / 2);
   for (const q of [...A.cars]) if (q.x !== void 0 && Math.hypot(q.x - x, q.z - z) < 0.6) dropCar(q);
-  P2.car = makeCar("hero", x, z, dir * Math.PI / 2);
+  P2.car = makeCar("hero", x, z, Math.atan2(m.tx * d, m.ty * d), void 0, y0);
   carCam.h = P2.car.h;
   touch = matchMedia("(pointer:coarse)").matches;
   mv = "";
@@ -772,9 +812,9 @@ function update(dt) {
   else walk(dt);
   const p = P2.car || P2.foot;
   Object.assign(R.c, { x: p.x, z: p.z, tx: p.x, tz: p.z, y: p.y, dist: 5, tdist: 5 });
-  A.me = { x: p.x, z: p.z, h: p.h, v: p.v, car: !!P2.car };
-  A.obst = cars2.map((q) => ({ x: q.x, z: q.z, r: q.wd, len: q.L, live: q === P2.car }));
-  if (P2.foot) A.obst.push({ x: p.x, z: p.z, r: 0.03, len: 0.05, live: 1 });
+  A.me = { x: p.x, z: p.z, y: p.y, h: p.h, v: p.v, car: !!P2.car };
+  A.obst = cars2.map((q) => ({ x: q.x, z: q.z, y: q.y, r: q.wd, len: q.L, live: q === P2.car }));
+  if (P2.foot) A.obst.push({ x: p.x, z: p.z, y: p.y, r: 0.03, len: 0.05, live: 1 });
   camera(dt);
   hud(dt);
 }

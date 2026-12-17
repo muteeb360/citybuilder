@@ -2,12 +2,12 @@
 import { horn, leave, setView, use } from "./street.js";
 import { clamp, fmt, money } from "./util.js";
 import { MAPS } from "./world.js";
-import { ROADS } from "./roads.js";
+import { ROADS, laneOff } from "./roadinfo.js";
 import { R, RAMP, setQuality, setScale, thumb } from "./render.js";
 import { C2, LOANS, afford, areaPrice, areasAllowed, avg, capOf, date, dirty, ev, grant, loan, monthly, removeB, tier, unlocked } from "./city.js";
 import { CATS, LEVELS, POLICIES, S, ZONES } from "./catalog.js";
 import { play, setOn, snd } from "./audio.js";
-import { G2, VIEWS, confirmGhost, doUndo, drive2, getSel, loadCity, newCity, rotateGhost, select, setSpeed, setTool, setView2, titleScene } from "./game.js";
+import { roadSet, G2, VIEWS, confirmGhost, doUndo, drive2, getSel, loadCity, newCity, rotateGhost, select, setSpeed, setTool, setView2, titleScene } from "./game.js";
 import { fresh, smooth, smoothOn } from "./smooth.js";
 import { copyPerf, perfOn, showPerf } from "./perf.js";
 import { SLOTS, list, pack, save } from "./save.js";
@@ -130,11 +130,11 @@ function openCat(k) {
   setTool(null);
   let h = "";
   const card = (a, v, name, sub, img, lvl, cost2, tip2) => `<button class="card" data-a="${a}" data-v="${v}" data-l="${lvl || 0}" data-c="${cost2 || 0}" title="${esc(tip2 || "")}"><span class="pic">${img}</span><b>${name}</b><small>${sub}</small></button>`;
-  if (k === "roads") h = ROADS.slice(1).map((r) => card("road", r.id, r.name, money(r.cost) + " a tile", roadPic(r.id), [0, 0, 2, 4][r.id], 0, r.text)).join("");
+  if (k === "roads") h = [1, 4, 2, 5, 6, 8, 3, 9, 7].map((i) => ROADS[i]).map((r) => card("road", r.id, r.name, money(r.cost) + " a tile", roadPic(r.id), r.lvl || 0, 0, r.text)).join("");
   else if (k === "zones") h = ZONES.slice(1).map((z, i) => card("zone", i + 1, z.name, z.den, `<i class="zp" style="--z:${ZCOL[i + 1]}">${zonePic(i + 1)}</i>`, z.lvl, 0, z.text)).join("") + card("zone", 0, "Clear zone", "removes zoning", `<i class="zp" style="--z:#c9cfcc">${ic2("close", 30)}</i>`, 0, 0, "Erase zoning from empty land.");
   else if (k === "land") h = card("area", 1, "Buy district", money(areaPrice()), ic2("zones", 38), 0, 0, "Expand onto neighbouring land.") + [["tree", "Plant trees", "§12 a tile", "parks"], ["up", "Raise land", "§35 a tile", "land"], ["down", "Lower land", "§35 a tile", "water"], ["flat", "Level land", "§35 a tile", "menu"]].map((a) => card("land", a[0], a[1], a[2], ic2(a[3], 38), 0, 0, { tree: "Soaks up smoke and lifts land value.", up: "Hold to build hills.", down: "Dig below sea level to make water.", flat: "Smooths slopes to the height where you start." }[a[0]])).join("") + [["meteor", "Meteor"], ["tornado", "Tornado"], ["quake", "Earthquake"]].map((a) => card("disaster", a[0], a[1], "disaster", ic2("disaster", 38), 0, 0, "Cause trouble on purpose. Cannot be undone.")).join("");
   else h = Object.entries(S).filter(([, s]) => s.c === k).map(([id, s]) => card("svc", id, s.n, money(s.cost), thumbs[id] ? `<img alt="" src="${thumbs[id]}">` : `<img alt="" data-t="${id}">`, s.lvl, s.cost, s.t)).join("");
-  $2("#tray").innerHTML = `<div class="row">${h}</div><p id="tip"></p>`;
+  $2("#tray").innerHTML = `${k === "roads" ? '<div id="rb"></div>' : ""}<div class="row">${h}</div><p id="tip"></p>`;
   $2("#tray").hidden = false;
   document.querySelectorAll(".cat").forEach((b) => b.setAttribute("aria-pressed", b.dataset.k === k));
   lockTray();
@@ -142,9 +142,13 @@ function openCat(k) {
     thumbs[im.dataset.t] = u;
     im.src = u;
   }));
-  const t = { roads: "Drag to lay a road. It carries power and water to everything beside it.", zones: "Drag a box beside a street. Buildings arrive when there is demand.", land: "Expand, plant and shape the land." }[k];
+  const t = { roads: "Click or drag to lay a road.", zones: "Drag a box beside a street. Buildings arrive when there is demand.", land: "Expand, plant and shape the land." }[k];
   tipD = t || "Pick a building, then click a spot that touches a street.";
   tip(tipD);
+  if (k === "roads") {
+    setTool({ k: "road", t: 1 });
+    roadBar();
+  }
 }
 
 var tipD = "";
@@ -167,7 +171,26 @@ function lockTray() {
 
 var ZCOL = ["", "#5bbd4f", "#1d8a52", "#4ba5f2", "#2358cf", "#f2b824", "#1bb5ad"];
 var zonePic = (z) => `<svg viewBox="0 0 48 40" width="60" height="50" fill="#fff">${["", '<path d="M8 38V22l10-8 10 8v16zM32 38V26h9v12z"/>', '<path d="M8 38V10h13v28zM25 38V4h14v34z"/>', '<path d="M6 38V18h36v20zM4 18l4-7h32l4 7z"/>', '<path d="M6 38V14h11v24zM19 38V3h12v35zM33 38V18h10v20z"/>', '<path d="M4 38V20l10 6v-6l10 6v-6l10 6V8h8v30z"/>', '<path d="M9 38V6l14-4v36zM26 38V14h13v24z"/>'][z]}</svg>`;
-var roadPic = (t) => `<svg viewBox="0 0 88 60" width="88" height="60"><path fill="#b9b6ac" d="M0 0h88v60H0z"/><path fill="#45484b" d="M0 ${[0, 14, 9, 5][t]}h88v${[0, 32, 42, 50][t]}H0z"/>${t === 1 ? '<path stroke="#fff" stroke-width="2" stroke-dasharray="9 8" d="M0 30h88"/>' : t === 2 ? '<path fill="#5f8a3a" d="M0 27h88v6H0z"/><path stroke="#fff" stroke-width="1.600" stroke-dasharray="9 8" d="M0 18h88M0 42h88"/>' : '<path stroke="#e0b43a" stroke-width="3" d="M0 30h88"/><path stroke="#fff" stroke-width="1.600" stroke-dasharray="9 8" d="M0 14h88M0 22h88M0 38h88M0 46h88"/>'}</svg>`;
+var roadPic = (t) => {
+  const T = ROADS[t], k = 62, y = (o) => 30 + o * k * Math.min(1, 0.42 / T.tw + 0.1), bar = (o, w, c, d) => `<path stroke="${c}" stroke-width="${w}"${d ? ` stroke-dasharray="${d}"` : ""} d="M0 ${y(o).toFixed(1)}h88"/>`;
+  let h = `<path fill="${T.walk ? "#b9b6ac" : "#9aa77e"}" d="M0 0h88v60H0z"/><path fill="${T.cls ? "#45484b" : "#5d5a53"}" d="M0 ${y(-T.hw).toFixed(1)}h88V${y(T.hw).toFixed(1)}H0z"/>`;
+  if (T.med) h += bar(0, (y(T.med) - y(-T.med)).toFixed(1), T.trees ? "#5f8a3a" : "#e0b43a");
+  else if (T.b) h += bar(0, 2, "#fff", "9 8");
+  for (const s of T.b ? [1, -1] : [1]) for (let i = 1; i < T.f; i++) h += bar(s * (laneOff(T, i) + laneOff(T, i - 1)) / 2, 1.4, "#fff", "9 8");
+  if (!T.b) h += `<path fill="#fff" d="M34 ${y(0) - 2}h14v-5l10 7-10 7v-5H34z"/>`;
+  if (T.trees > 1) for (const s of [-1, 1]) for (let x = 8; x < 88; x += 18) h += `<circle cx="${x}" cy="${y(s * 0.9).toFixed(1)}" r="4" fill="#4d7d34"/>`;
+  return `<svg viewBox="0 0 88 60" width="88" height="60">${h}</svg>`;
+};
+
+// drawing modes, height and snapping for the road tools
+var MODES = [["line", "Straight", "M4 20 20 4", "Click to start, click to finish. The next stretch carries on from there."], ["curve", "Curve", "M4 20C4 8 10 4 20 4", "Three clicks: the start, the way it should bend, the end."], ["flow", "Follow", "M3 20h6c7 0 5-14 12-14", "Carries on smoothly from the end of another road, or peels off the side of one like a slip road."], ["ring0", "Roundabout", "M12 6a6 6 0 1 0 .01 0M12 2v4M12 18v4", "Click a crossing to turn it into a roundabout. No lights, no waiting."], ["ring1", "Big roundabout", "M12 4a8 8 0 1 0 .01 0M12 8a4 4 0 1 0 .01 0", "Two lanes round a planted middle, for avenues."], ["up", "Upgrade", "M12 20V5M6 11l6-6 6 6", "Click a stretch of road to change it to the type picked below, or a junction to add or remove traffic lights."]];
+var roadBar = () => {
+  const e = $2("#rb");
+  if (!e) return;
+  const r = G3.road, now = r.m === "ring" ? "ring" + (r.big ? 1 : 0) : r.m, lv = ["Tunnel", "Ground", "Flyover", "High flyover", "Highest"][r.lv + 1];
+  e.innerHTML = `<div class="seg2" role="group" aria-label="How to draw">${MODES.map(([k, n, d, t]) => `<button data-a="rm" data-v="${k}" aria-pressed="${now === k}" title="${t}"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="${d}"/></svg>${n}</button>`).join("")}</div><div class="seg2" role="group" aria-label="Height"><button data-a="rl" data-v="-1" aria-label="Lower" title="Lower (Page Down)">−</button><output>${lv}</output><button data-a="rl" data-v="1" aria-label="Higher" title="Higher (Page Up)">+</button></div><div class="seg2"><button data-a="rg" aria-pressed="${r.grid}" title="Keep ends to the tile grid (G). Hold Shift to place freely.">Snap to grid</button></div>`;
+  if (cat === "roads") tip((G3.tool?.k === "road" ? ROADS[G3.tool.t].text + " " : "") + MODES.find((m) => m[0] === now)[3]);
+};
 
 function toolState(t) {
   document.querySelectorAll("#tray .card").forEach((c) => {
@@ -178,7 +201,8 @@ function toolState(t) {
   confirmBar(false);
   document.body.classList.toggle("tool", !!t);
   legend();
-  if (t) tip(t.k === "road" ? ROADS[t.t].text : t.k === "zone" && t.z ? ZONES[t.z].text : t.s ? svcTip(S[t.s]) : tipD);
+  if (t?.k === "road") roadBar();
+  else if (t) tip(t.k === "zone" && t.z ? ZONES[t.z].text : t.s ? svcTip(S[t.s]) : tipD);
 }
 
 var svcTip = (s) => [s.t, s.power && `Makes ${s.power} MW.`, s.water && `Supplies ${fmt(s.water)} kL.`, s.sewage && `Treats ${fmt(s.sewage)} kL.`, s.trash && `Handles ${fmt(s.trash)} t.`, `Upkeep ${money(s.up)} a month.`].filter(Boolean).join(" ");
@@ -200,7 +224,7 @@ function cost(n, why, x, y, cnt2) {
     return;
   }
   e.hidden = !(n || why);
-  e.className = why ? "bad" : "";
+  e.className = why && !/^(Click|Already|\d+ build)/.test(why) ? "bad" : "";
   e.textContent = (n ? n < 0 ? "Refund " + money(-n) : money(n) : "") + (n && why ? " · " : "") + (why || "") + (cnt2 > 1 && !why ? ` · ${cnt2} tiles` : "");
   moveCost(x, y);
 }
@@ -350,7 +374,7 @@ function legend() {
 }
 
 async function menu() {
-  open("menu", head("Menu", esc(C2.name)) + `<div class="body"><label class="tf">City name<input id="cname" data-i="name" maxlength="28" value="${esc(C2.name)}"></label><h3>Saved cities</h3><div id="slots"><p>Looking for saves…</p></div><div class="two"><button class="btn" data-a="export">Export file</button><label class="btn">Import file<input type="file" id="imp" data-i="import" accept=".json,application/json" hidden></label></div><h3>Graphics</h3><div class="vg" id="qual">${qbtn()}</div><label class="sw"><input type="checkbox" id="o-smooth" data-i="smooth" ${smooth.on ? "checked" : ""}><span><b>Keep it smooth</b><small>Draws the city a little less sharply when the frame rate drops.</small></span></label><label class="sw"><input type="checkbox" id="o-tilt" data-i="tilt" ${R.tilt ? "checked" : ""}><span><b>Miniature look</b><small>Soft focus at the edges, like a scale model.</small></span></label><label class="sw"><input type="checkbox" id="o-perf" data-i="perf" ${perfOn() ? "checked" : ""}><span><b>Show performance</b><small>Frame rate and triangle count, with a report to copy.</small></span></label><h3>Time of day</h3><div class="vg">${[["cycle", "Moves"], ["9.5", "Morning"], ["13", "Noon"], ["18.1", "Sunset"], ["21.5", "Night"]].map(([k, n]) => `<button data-a="tod" data-v="${k}" aria-pressed="${R.dayMode === k}">${n}</button>`).join("")}</div><label class="sw"><input type="checkbox" id="o-wea" data-i="weather" ${G3.weather ? "checked" : ""}><span><b>Weather and seasons</b><small>Rain, cloud and winter snow.</small></span></label><label class="sw"><input type="checkbox" id="o-dis" data-i="disasters" ${C2.disasters ? "checked" : ""}><span><b>Random disasters</b><small>Rare, once the city passes 2,500 residents.</small></span></label><label class="sw"><input type="checkbox" id="o-mus" data-i="music" ${snd.music ? "checked" : ""}><span><b>Music</b><small>Plays when sound is on.</small></span></label><h3>Controls</h3><dl class="keys"><dt>Move</dt><dd>Drag, WASD or arrows</dd><dt>Turn and tilt</dt><dd>Right-drag, Q and E</dd><dt>Zoom</dt><dd>Wheel or pinch</dd><dt>Pause, speed</dt><dd>Space, 1 2 3</dd><dt>Bulldoze</dt><dd>B</dd><dt>Turn a building</dt><dd>R</dd><dt>Bend a road the other way</dt><dd>Shift</dd><dt>Hide the interface</dt><dd>H</dd><dt>Show performance</dt><dd>P</dd></dl><h3>Street mode</h3><dl class="keys"><dt>Drive or walk</dt><dd>WASD or arrows</dd><dt>Look around</dt><dd>Mouse</dd><dt>Get in or out</dt><dd>E</dd><dt>Change view</dt><dd>V</dd><dt>Handbrake or jump</dt><dd>Space</dd><dt>Run</dt><dd>Shift</dd><dt>Back to planning</dt><dd>M</dd></dl><div class="two"><button class="btn red" data-a="totitle">Leave city</button><claude-share></claude-share></div></div>`);
+  open("menu", head("Menu", esc(C2.name)) + `<div class="body"><label class="tf">City name<input id="cname" data-i="name" maxlength="28" value="${esc(C2.name)}"></label><h3>Saved cities</h3><div id="slots"><p>Looking for saves…</p></div><div class="two"><button class="btn" data-a="export">Export file</button><label class="btn">Import file<input type="file" id="imp" data-i="import" accept=".json,application/json" hidden></label></div><h3>Graphics</h3><div class="vg" id="qual">${qbtn()}</div><label class="sw"><input type="checkbox" id="o-smooth" data-i="smooth" ${smooth.on ? "checked" : ""}><span><b>Keep it smooth</b><small>Draws the city a little less sharply when the frame rate drops.</small></span></label><label class="sw"><input type="checkbox" id="o-tilt" data-i="tilt" ${R.tilt ? "checked" : ""}><span><b>Miniature look</b><small>Soft focus at the edges, like a scale model.</small></span></label><label class="sw"><input type="checkbox" id="o-perf" data-i="perf" ${perfOn() ? "checked" : ""}><span><b>Show performance</b><small>Frame rate and triangle count, with a report to copy.</small></span></label><h3>Time of day</h3><div class="vg">${[["cycle", "Moves"], ["9.5", "Morning"], ["13", "Noon"], ["18.1", "Sunset"], ["21.5", "Night"]].map(([k, n]) => `<button data-a="tod" data-v="${k}" aria-pressed="${R.dayMode === k}">${n}</button>`).join("")}</div><label class="sw"><input type="checkbox" id="o-wea" data-i="weather" ${G3.weather ? "checked" : ""}><span><b>Weather and seasons</b><small>Rain, cloud and winter snow.</small></span></label><label class="sw"><input type="checkbox" id="o-dis" data-i="disasters" ${C2.disasters ? "checked" : ""}><span><b>Random disasters</b><small>Rare, once the city passes 2,500 residents.</small></span></label><label class="sw"><input type="checkbox" id="o-mus" data-i="music" ${snd.music ? "checked" : ""}><span><b>Music</b><small>Plays when sound is on.</small></span></label><h3>Controls</h3><dl class="keys"><dt>Move</dt><dd>Drag, WASD or arrows</dd><dt>Turn and tilt</dt><dd>Right-drag, Q and E</dd><dt>Zoom</dt><dd>Wheel or pinch</dd><dt>Pause, speed</dt><dd>Space, 1 2 3</dd><dt>Bulldoze</dt><dd>B</dd><dt>Turn a building</dt><dd>R</dd><dt>Raise or lower a road</dt><dd>Page Up, Page Down</dd><dt>Snap roads to the grid</dt><dd>G, or hold Shift to place freely</dd><dt>Hide the interface</dt><dd>H</dd><dt>Show performance</dt><dd>P</dd></dl><h3>Street mode</h3><dl class="keys"><dt>Drive or walk</dt><dd>WASD or arrows</dd><dt>Look around</dt><dd>Mouse</dd><dt>Get in or out</dt><dd>E</dd><dt>Change view</dt><dd>V</dd><dt>Handbrake or jump</dt><dd>Space</dd><dt>Run</dt><dd>Shift</dd><dt>Back to planning</dt><dd>M</dd></dl><div class="two"><button class="btn red" data-a="totitle">Leave city</button><claude-share></claude-share></div></div>`);
   slots("#slots", true);
 }
 
@@ -375,7 +399,7 @@ async function slots(sel2, canSave) {
 }
 
 function levelUp(n, L) {
-  const un = [...ZONES.slice(1).filter((z) => z.lvl === n).map((z) => z.name), ...ROADS.slice(1).filter((r, i) => [0, 2, 4][i] === n).map((r) => r.name), ...Object.values(S).filter((s) => s.lvl === n).map((s) => s.n)];
+  const un = [...ZONES.slice(1).filter((z) => z.lvl === n).map((z) => z.name), ...ROADS.slice(1).filter((r) => r.lvl === n).map((r) => r.name), ...Object.values(S).filter((s) => s.lvl === n).map((s) => s.n)];
   const m = $2("#modal");
   m.innerHTML = `<div class="limit"><h2>${esc(C2.name)}</h2><p>${esc(L[1])}</p><p class="pop">Pop. ${fmt(C2.pop)}</p></div><div class="after">${L[2] && !C2.sandbox ? `<p>Grant received: <b>${money(L[2])}</b></p>` : ""}${un.length ? `<p>Now available: ${un.join(", ")}.</p>` : ""}<button class="btn go" data-a="modal">Carry on</button></div>`;
   m.hidden = false;
@@ -440,8 +464,13 @@ function act(a, v, el) {
   else if (a === "cat") openCat(v);
   else if (a === "road") {
     if (locked2(el)) return;
-    setTool({ k: "road", t: +v });
-  } else if (a === "zone") {
+    setTool({ k: "road", t: +v, up: G3.road.m === "up" });
+  } else if (a === "rm") {
+    if (v.startsWith("ring")) G3.road.big = v === "ring1";
+    roadSet("m", v.startsWith("ring") ? "ring" : v);
+  } else if (a === "rl") roadSet("lv", G3.road.lv + +v);
+  else if (a === "rg") roadSet("grid", !G3.road.grid);
+  else if (a === "zone") {
     if (locked2(el)) return;
     setTool({ k: "zone", z: +v });
   } else if (a === "svc") {
@@ -660,4 +689,4 @@ async function refreshSaves() {
   }
 }
 
-export { act, bname, build, closeAll, closeSheets, confirmBar, cost, enter2, goal, inspect, levelUp, moveCost, photo, refresh, refreshSaves, speed, tileInfo, toast, toolState, undoState, viewState, enter2 as enter, showTitle };
+export { roadBar, act, bname, build, closeAll, closeSheets, confirmBar, cost, enter2, goal, inspect, levelUp, moveCost, photo, refresh, refreshSaves, speed, tileInfo, toast, toolState, undoState, viewState, enter2 as enter, showTitle };

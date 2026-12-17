@@ -5,8 +5,11 @@ import { W, corner, generate, hi, lotHeight, nearWater, owned, refreshTiles } fr
 import { model } from "./models.js";
 import { LodPool, clearBlocks, joinBlock, leaveBlock } from "./blocks.js";
 import { U } from "./mats.js";
-import { R, ZC, camUpdate, frame, ghost, pick, ray, resize, setHour, setOverlay, setQuality, showTiles, thumbStep, updateFar, updateTerrain, updateTrees, updateZones } from "./render.js";
-import { C2, afford, areaPrice, areasAllowed, at, canPlace, date, dirty, ev, fireTick, f, fits, frontage, grant, modelId, pay, place, removeB, roadCost, roadOk, setB, setRoad } from "./city.js";
+import { R, ZC, camUpdate, frame, ghost, pick, ray, resize, setHour, setOverlay, setQuality, showRoad, showTiles, thumbStep, updateFar, updateRoads, updateTerrain, updateTrees, updateZones } from "./render.js";
+import { C2, afford, areaPrice, areasAllowed, at, canPlace, cells, curved, date, dirty, ev, facing, fireTick, f, frontage, grant, modelId, pay, place, removeB, setB } from "./city.js";
+import { high, list, nearest, net, nodeNear, roadLength, softLand } from "./net.js";
+import { ROADS } from "./roadinfo.js";
+import { arcTo, buildCut, buildRing, buildRoad, buildUpgrade, heading, lift, planCut, planRing, planRoad, planUpgrade, snap as snapRoad, toggleLights, undoNet } from "./lay.js";
 import { perfFrame, perfOn, showPerf } from "./perf.js";
 import { fresh, govern, onStep } from "./smooth.js";
 import { L, adopt, ask, flush, watch } from "./link.js";
@@ -14,7 +17,7 @@ import { LEVELS, S, ZONES } from "./catalog.js";
 import { agents, clearAgents, crane, disaster, emit, firework, furniture, icons, notePath, onAgent, rebuildSmoke, uncrane, unwatchB, watchB, weather } from "./agents.js";
 import { play, start, tick } from "./audio.js";
 import { edits, save } from "./save.js";
-import { act, bname, closeAll, closeSheets, confirmBar, cost, enter2, goal, inspect, levelUp, moveCost, photo, refresh, speed, tileInfo, toast, toolState, undoState, viewState } from "./ui.js";
+import { act, bname, closeAll, closeSheets, confirmBar, cost, enter2, goal, inspect, levelUp, moveCost, photo, refresh, roadBar, speed, tileInfo, toast, toolState, undoState, viewState } from "./ui.js";
 
 var pools = /* @__PURE__ */ new Map();
 var TINT = {
@@ -102,7 +105,7 @@ ev.remodel = (b, up) => {
   show(b);
   if (up > 0 && G2.on) for (let i = 0; i < 14; i++) emit(b.x + Math.random() * b.w - HALF, b.h + Math.random() * mod(b).h, b.y + Math.random() * b.d - HALF, { vy: 0.5, s: 0.03, g: 0.02, l: 1.3, c: 1.3, a: 0.8 });
 };
-ev.path = (p, k) => notePath(p, k);
+ev.path = (a, b, k) => notePath(a, b, k);
 ev.notify = (t, tone2, k) => {
   if (G2.on) {
     toast(t, tone2, k);
@@ -140,7 +143,7 @@ onAgent((k) => {
 L.onDays = () => {
   if ((G2.autoView || G2.view) && C2.day % 3 === 0) G2.viewD = true;
 };
-var G2 = { on: false, speed: 1, tool: null, view: "", last: 1, hover: null, photo: false, rot: 0, weather: true };
+var G2 = { on: false, speed: 1, tool: null, view: "", last: 1, hover: null, photo: false, rot: 0, weather: true, road: { m: "line", lv: 0, grid: true, big: false } };
 var getSel = () => sel;
 
 function select(b) {
@@ -235,15 +238,17 @@ function doUndo() {
   const u = undo.pop();
   undoState(undo.length);
   if (!u) return;
+  if (u.nu) {
+    undoNet(u.nu);
+    rp = [];
+    hovD = true;
+  }
   if (u.tiles) {
-    for (const [i, r, z, t] of u.tiles) {
-      if (W.bid[i] && r) continue;
-      W.road[i] = r;
+    for (const [i, z, t] of u.tiles) {
       if (!W.road[i]) W.zone[i] = z;
       W.tree[i] = t;
     }
-    dirty.net = dirty.cov = dirty.lots = true;
-    W.ver.road++;
+    dirty.lots = true;
     W.ver.zone++;
     W.ver.tree++;
   }
@@ -265,9 +270,12 @@ function setTool(t) {
   G2.tool = t;
   drag = null;
   G2.gp = null;
+  rp = [];
   ghost(null);
   showTiles(null);
+  showRoad(null);
   cost(null);
+  if (t?.k === "road") G2.road.m === "up" && (t.up = true);
   R.gridT = t ? t.k === "road" || t.k === "place" || t.k === "land" ? 0.8 : 1 : 0;
   R.zoneT = t && (t.k === "zone" || t.k === "road" || t.k === "place") ? 1 : 0;
   if (t?.k === "place") {
@@ -303,14 +311,14 @@ function applyView() {
     for (const b of C2.b.values()) {
       if (b.s) continue;
       const q = v === "happy" ? b.hap / 100 : (b.lv - 1) / 4;
-      for (let j = b.y; j < b.y + b.d; j++) for (let i = b.x; i < b.x + b.w; i++) vf[idx(i, j)] = q;
+      for (const i of cells(b)) vf[i] = q;
     }
     a = vf;
     al = (i) => {
       const b = W.bid[i] && C2.b.get(W.bid[i]);
       return b && !b.s ? 0.95 : 0;
     };
-  } else if (v === "traffic") al = (i) => W.road[i] ? 1 : 0;
+  } else if (v === "traffic") al = (i) => W.road[i] || W.over[i] ? 1 : 0;
   else if (d[1] === "cover") al = (i) => 0.25 + 0.7 * a[i];
   else if (v === "park") {
     a = f.park;
@@ -323,30 +331,188 @@ var NO = [0.95, 0.22, 0.14];
 var DIM = [0.6, 0.65, 0.68];
 var drag = null;
 
-function line(a, b, flip) {
-  const L = [], dx = Math.sign(b.x - a.x), dy = Math.sign(b.y - a.y), h = flip !== Math.abs(b.x - a.x) >= Math.abs(b.y - a.y);
-  let x = a.x, y = a.y;
-  L.push([x, y]);
-  if (h) {
-    while (x !== b.x) {
-      x += dx;
-      L.push([x, y]);
+// ---- laying roads ----
+// Click to start, click again to finish, and the next stretch carries on from there; or just drag.
+// rp holds the points chosen so far.
+var rp = [];
+var rnew = false;
+var rplan = null;
+var strip = (s, col, a, b) => ({ g: s.g, tw: ROADS[s.t].tw, col, a, b, h: (d) => high(s, d) });
+
+function roadSet(k, v) {
+  const r = G2.road;
+  if (k === "lv") v = clamp(v, -1, 3);
+  if (k === "m" && v !== r.m) rp = [];
+  r[k] = v;
+  if (G2.tool?.k === "road") {
+    const up = r.m === "up";
+    if (up !== !!G2.tool.up) {
+      G2.tool.up = up;
+      G2.autoView = up ? "traffic" : "";
+      G2.viewD = true;
+      R.zoneT = up ? 0 : 1;
     }
-    while (y !== b.y) {
-      y += dy;
-      L.push([x, y]);
-    }
-  } else {
-    while (y !== b.y) {
-      y += dy;
-      L.push([x, y]);
-    }
-    while (x !== b.x) {
-      x += dx;
-      L.push([x, y]);
+    hovD = true;
+  }
+  roadBar();
+}
+
+function roadStop() {
+  rp = [];
+  rplan = null;
+  hovD = true;
+}
+
+function roadPoint(p) {
+  const u = p.wx + HALF, v = p.wz + HALF, r = G2.road, t = r.m === "ring" ? r.big ? 11 : 10 : G2.tool.t, free = keys.has("shift"), g = r.grid && !free;
+  const deck = p.wy !== void 0 && p.wy > softLand(u, v, 0.5) + 0.25;
+  if (r.lv && !deck) {
+    // a road end in the air or underground is easy to miss: look for one at the height being built
+    const q = snapRoad(u, v, t, false, Math.max(0.1, softLand(u, v)) + lift(r.lv));
+    if (q.node) return q;
+  }
+  return snapRoad(u, v, t, g, deck ? p.wy : softLand(u, v));
+}
+
+function roadPlan(b) {
+  const r = G2.road, t = G2.tool.t, a = rp[0];
+  let c = null;
+  if (r.m === "curve") {
+    if (rp.length < 2) return planRoad(a, null, b, t, r.lv);
+    c = rp[1];
+  } else if (r.m === "flow") {
+    const d = heading(a, b);
+    c = d && arcTo(a, d, b);
+    if (d && !c) {
+      const o = planRoad(a, null, b, t, r.lv);
+      o.why ||= "That turns back on itself";
+      return o;
     }
   }
-  return L;
+  return planRoad(a, c, b, t, r.lv);
+}
+
+function roadHover(p) {
+  const r = G2.road, t = G2.tool;
+  rplan = null;
+  const under = list.filter((s) => s.k === 2).map((s) => strip(s, [0.35, 0.55, 0.95]));
+  if (!p?.in) {
+    showRoad(under);
+    showTiles(null);
+    cost(null);
+    return;
+  }
+  const u = p.wx + HALF, v = p.wz + HALF;
+  if (r.m === "up") {
+    const n = nodeNear(u, v, 0.4, (q) => q.kind === "cross" && q.ctl > 0 && q.ctl < 4 && q.arms.filter((a) => a.T.b || a.end).length > 1);
+    if (n) {
+      rplan = { lights: n, cost: n.ctl === 1 ? 0 : 150, why: "" };
+      showRoad(under, { x: n.x, y: n.y, h: n.h, r: 0.5, col: [1, 0.85, 0.3] });
+      showTiles(null);
+      cost(rplan.cost, n.ctl === 1 ? "Click to take the traffic lights out" : "Click to put traffic lights here", px, py);
+      return;
+    }
+    const hit = nearest(u, v, 1.2, (s) => s.k < 2 && (p.wy === void 0 || Math.abs(high(s, 0) - p.wy) < 1.5));
+    if (!hit) {
+      showRoad(under);
+      cost(null);
+      return;
+    }
+    const o = rplan = planUpgrade(hit.seg, t.t), same = o.why === "same";
+    showRoad([...under, strip(o.segs[0], same ? DIM : o.why ? NO : OK)]);
+    razeTiles(o);
+    same ? cost(0, "Already " + (/^[aeiou]/i.test(ROADS[t.t].name) ? "an " : "a ") + ROADS[t.t].name.toLowerCase(), px, py) : cost(o.cost, o.why || (o.flip ? "Click to turn it round" : ""), px, py);
+    return;
+  }
+  const b = roadPoint(p), H = b.h ?? Math.max(0, softLand(b.x, b.y)) + lift(r.lv);
+  if (r.m === "ring") {
+    const o = rplan = planRing(b, r.big);
+    showRoad([...under, ...o.segs.map((s) => strip(s, o.why ? NO : OK))]);
+    razeTiles(o);
+    cost(o.cost, o.why, px, py);
+    return;
+  }
+  const spot = { x: b.x, y: b.y, h: H, r: b.node || b.seg ? 0.5 : 0.3, col: b.node || b.seg ? [1, 0.85, 0.3] : OK };
+  if (!rp.length) {
+    showRoad(under, spot);
+    showTiles(null);
+    cost(0, "", px, py);
+    return;
+  }
+  const o = rplan = roadPlan(b);
+  o.b = b;
+  const col = (s) => o.why ? NO : s.k === 1 ? [0.45, 0.8, 0.95] : s.k === 2 ? [0.35, 0.55, 0.95] : OK;
+  showRoad([...under, ...o.segs.map((s) => strip(s, col(s)))], spot);
+  razeTiles(o);
+  const n = o.raze.length;
+  cost(o.cost, o.why || (n ? `${n} building${n > 1 ? "s" : ""} will go` : ""), px, py);
+}
+
+var razeTiles = (o) => showTiles(o.raze.flatMap((b) => cells(b).map((i) => [i % N, i / N | 0, NO])));
+
+function roadDown(p) {
+  if (!p?.in) return;
+  const m = G2.road.m;
+  if (m === "up" || m === "ring") {
+    roadHover(p);
+    return;
+  }
+  rnew = !rp.length;
+  if (rnew) rp = [roadPoint(p)];
+  hovD = true;
+}
+
+function roadUp(p, moved) {
+  const r = G2.road;
+  if (!p?.in) return;
+  if (r.m === "up" || r.m === "ring") {
+    if (moved && touch2) return;
+    roadHover(p);
+    const o = rplan;
+    if (!o || o.why === "same") return;
+    if (roadFail(o)) return;
+    finishRoad(o, o.lights ? toggleLights(o.lights) : r.m === "up" ? buildUpgrade(o) : buildRing(o));
+    return;
+  }
+  if (!rp.length) return;
+  if (rnew && !moved) {
+    rnew = false;
+    return; // the first click only sets the start
+  }
+  const b = roadPoint(p);
+  if (r.m === "curve" && rp.length < 2) {
+    if (Math.hypot(b.x - rp[0].x, b.y - rp[0].y) > 0.5) rp.push(b);
+    rnew = false;
+    hovD = true;
+    return;
+  }
+  const o = roadPlan(b);
+  if (roadFail(o)) {
+    if (rnew) rp = [];
+    rnew = false;
+    return;
+  }
+  const drag2 = rnew && moved, to = o.segs[o.segs.length - 1];
+  finishRoad(o, buildRoad(o));
+  // carry on from the end, unless it ran into another road
+  const end = { x: to.B.p.x, y: to.B.p.y, h: to.hb }, n = [...net.n.values()].find((q) => Math.hypot(q.x - end.x, q.y - end.y) < 0.2 && Math.abs(q.h - end.h) < 0.4);
+  rp = drag2 || !n || n.arms.length > 1 ? [] : [{ x: n.x, y: n.y, h: n.h, node: n }];
+  rnew = false;
+  hovD = true;
+}
+
+function roadFail(o) {
+  if (!o.why) return false;
+  toast(o.why, "warn", "tool");
+  play("no");
+  return true;
+}
+
+function finishRoad(o, u) {
+  pay(o.cost, "Construction");
+  pushUndo({ nu: u, cost: o.cost });
+  play("road");
+  hovD = true;
 }
 
 var rect = (a, b) => {
@@ -362,35 +528,12 @@ var nearRoad = (x, y) => {
       if (q && q < 3) return true;
     }
   }
-  return false;
+  return !!nearest(x + 0.5, y + 0.5, 3.9, curved);
 };
 
 function plan(t, a, b, flip) {
   const o = { list: [], cost: 0, why: "", show: [] };
-  if (t.k === "road") {
-    for (const [x, y] of line(a, b, flip)) {
-      const e = roadOk(x, y, t.t);
-      if (e === "same" || inMap(x, y) && W.hwy[idx(x, y)]) {
-        o.show.push([x, y, DIM]);
-        continue;
-      }
-      if (e) {
-        o.why = e;
-        o.show.push([x, y, NO]);
-        o.stop = true;
-      } else {
-        o.list.push([x, y]);
-        o.cost += roadCost(x, y, t.t);
-        o.show.push([x, y, OK]);
-      }
-    }
-    if (o.stop) {
-      const i = o.show.findIndex((s) => s[2] === NO);
-      const keep = new Set(o.show.slice(0, i).map((s) => s[0] + "," + s[1]));
-      o.list = o.list.filter((s) => keep.has(s[0] + "," + s[1]));
-      o.cost = o.list.reduce((s, [x, y]) => s + roadCost(x, y, t.t), 0);
-    }
-  } else if (t.k === "zone") {
+  if (t.k === "zone") {
     const c = t.z ? ZC[t.z] : [1, 0.5, 0.4];
     let far = 0;
     for (const [x, y] of rect(a, b)) {
@@ -424,18 +567,18 @@ function plan(t, a, b, flip) {
       if (g) {
         bs.add(g);
         o.show.push([x, y, NO]);
-      } else if (W.road[i] && !W.hwy[i]) {
-        o.list.push([x, y]);
-        o.show.push([x, y, NO]);
       } else if (W.tree[i] || W.burnt[i]) {
         o.list.push([x, y]);
         o.show.push([x, y, [1, 0.6, 0.3]]);
       }
     }
     o.b = [...bs];
+    const x0 = Math.min(a.x, b.x), y0 = Math.min(a.y, b.y);
+    o.cut = planCut(x0, y0, Math.max(a.x, b.x), Math.max(a.y, b.y)).filter(([s]) => owned(Math.floor(s.g.X[0]), Math.floor(s.g.Y[0])) || owned(Math.floor(s.g.X[s.g.m]), Math.floor(s.g.Y[s.g.m])));
+    o.lanes = o.cut.flatMap(([s, r]) => r.map(([p, q]) => strip(s, NO, p, q)));
     o.cost = -o.b.reduce((s, g) => s + (g.s ? S[g.s].cost * 0.25 : 0), 0) + o.b.filter((g) => g.z && !g.ab).length * 20;
-    for (const g of o.b) for (let j = g.y; j < g.y + g.d; j++) for (let i = g.x; i < g.x + g.w; i++) o.show.push([i, j, NO]);
-    if (!o.show.length) o.why = owned(b.x, b.y) ? "Nothing to clear here" : "You do not own this land yet";
+    for (const g of o.b) for (const i of cells(g)) o.show.push([i % N, i / N | 0, NO]);
+    if (!o.show.length && !o.cut.length) o.why = owned(b.x, b.y) ? "Nothing to clear here" : "You do not own this land yet";
   } else if (t.k === "land") {
     const r = t.m === "tree" ? 1 : 1;
     for (const [x, y] of rect({ x: b.x - r, y: b.y - r }, { x: b.x + r, y: b.y + r })) {
@@ -445,12 +588,12 @@ function plan(t, a, b, flip) {
         continue;
       }
       if (t.m === "tree") {
-        if (!W.road[i] && !W.bid[i] && !W.water[i] && W.tree[i] < 2) {
+        if (!W.road[i] && !W.over[i] && !W.bid[i] && !W.water[i] && W.tree[i] < 2) {
           o.list.push([x, y]);
           o.cost += 12;
           o.show.push([x, y, OK]);
         }
-      } else if (W.road[i] || W.bid[i]) o.show.push([x, y, NO]);
+      } else if (W.road[i] || W.edge[i] || W.bid[i] || W.brim[i]) o.show.push([x, y, NO]);
       else {
         o.list.push([x, y]);
         o.cost += 35;
@@ -484,26 +627,18 @@ function plan(t, a, b, flip) {
 
 var snap = (L) => L.map(([x, y]) => {
   const i = idx(x, y);
-  return [i, W.road[i], W.zone[i], W.tree[i]];
+  return [i, W.zone[i], W.tree[i]];
 });
 
 function commit(t, o) {
-  if (o.poor || o.why && !o.list.length && !o.b?.length) {
+  if (o.poor || o.why && !o.list.length && !o.b?.length && !o.cut?.length) {
     if (o.why) {
       toast(o.why, "warn", "tool");
       play("no");
     }
     return;
   }
-  if (t.k === "road") {
-    if (!o.list.length) return;
-    const u = snap(o.list);
-    for (const [x, y] of o.list) setRoad(x, y, t.t);
-    pay(o.cost, "Construction");
-    pushUndo({ tiles: u, cost: o.cost });
-    play("road");
-    if (o.why) toast(o.why, "warn", "tool");
-  } else if (t.k === "zone") {
+  if (t.k === "zone") {
     const u = snap(o.list);
     for (const [x, y] of o.list) {
       const g = at(x, y);
@@ -516,18 +651,18 @@ function commit(t, o) {
     pushUndo({ tiles: u, cost: o.cost });
     play("zone");
   } else if (t.k === "raze") {
-    if (!o.list.length && !o.b.length) return;
+    if (!o.list.length && !o.b.length && !o.cut.length) return;
     const u = snap(o.list);
     for (const b of o.b) removeB(b);
+    const nu = o.cut.length ? buildCut(o.cut) : null;
     for (const [x, y] of o.list) {
       const i = idx(x, y);
-      if (W.road[i]) setRoad(x, y, 0);
       W.tree[i] = 0;
       W.burnt[i] = 0;
     }
     W.ver.tree++;
     pay(o.cost, "Construction");
-    if (!o.b.length) pushUndo({ tiles: u, cost: 0 });
+    if (!o.b.length) pushUndo({ nu, tiles: u, cost: 0 });
     play("raze");
   } else if (t.k === "area") {
     if (o.why) return;
@@ -563,7 +698,7 @@ function landStroke(t, b, dt) {
     let ok = true;
     for (let k = 0; k < 4; k++) {
       const a = x + u - (k & 1), c = y + v - (k >> 1);
-      if (inMap(a, c) && (W.road[idx(a, c)] || W.bid[idx(a, c)])) ok = false;
+      if (inMap(a, c) && (W.road[idx(a, c)] || W.edge[idx(a, c)] || W.bid[idx(a, c)] || W.brim[idx(a, c)])) ok = false;
     }
     if (ok) cs.set(hi(x + u, y + v), [x + u, y + v]);
   }
@@ -614,6 +749,16 @@ function ghostAt(p) {
       y = Y2;
     }
   } else r = fr;
+  // beside a curved road the building turns to face it
+  const hit = frontage(x, y, w, d) < 0 ? nearest(p.wx + HALF, p.wz + HALF, c.d + 1.8, curved) : null, q = hit && facing(hit, c.w, c.d);
+  if (q) {
+    const X = q.x - c.w / 2, Y = q.y - c.d / 2, why = canPlace(t.s, X, Y, q.rot, 1);
+    G2.gp = { x: X, y: Y, r: q.rot, w: c.w, d: c.d, o: 1, why };
+    ghost("S_" + t.s, q.x - HALF, Math.max(0, softLand(q.x, q.y, 0.8)) + 0.06, q.y - HALF, q.rot * Math.PI / 2, !why);
+    showTiles(null);
+    cost(c.cost, why, px, py);
+    return;
+  }
   const why = canPlace(t.s, x, y, r);
   G2.gp = { x, y, r, w, d, why };
   const ok = !why;
@@ -634,7 +779,7 @@ function confirmGhost() {
     play("no");
     return;
   }
-  const b = place(t.s, g.x, g.y, g.r);
+  const b = place(t.s, g.x, g.y, g.r, false, g.o);
   pushUndo({ b, cost: S[t.s].cost });
   play("build");
   if (S[t.s].one) setTool(null);
@@ -666,7 +811,7 @@ var planePt = (x, y) => {
   const q = ray(x, y), t = (R.c.y - q.origin.y) / q.direction.y;
   return t > 0 && t < 600 ? [q.origin.x + q.direction.x * t, q.origin.z + q.direction.z * t] : null;
 };
-var isDrag = (t) => t && t.k !== "place" && t.k !== "area";
+var isDrag = (t) => t && t.k !== "place" && t.k !== "area" && t.k !== "road";
 
 function bindInput(cv) {
   cv.addEventListener("contextmenu", (e) => e.preventDefault());
@@ -685,6 +830,8 @@ function bindInput(cv) {
     closeSheets();
     if (ptr.size === 2) {
       drag = null;
+      if (rnew) rp = [];
+      showRoad(null);
       showTiles(null);
       cost(null);
       const [a, b] = [...ptr.values()];
@@ -701,6 +848,10 @@ function bindInput(cv) {
     } else if (e.button === 0 && t) {
       hov = pick(px, py);
       if (t.k === "place") ghostAt(hov);
+      if (t.k === "road") {
+        roadDown(hov);
+        return;
+      }
     }
     if (!drag && (e.button === 0 || e.button === 1)) {
       const g = planePt(px, py);
@@ -743,6 +894,12 @@ function bindInput(cv) {
       }
       return;
     }
+    if (G2.tool?.k === "road" && (!q || q.b === 0)) {
+      hovD = true;
+      if (q) q.moved = false;
+      if (touch2) hov = pick(px, py);
+      return;
+    }
     const tp = G2.tool?.k === "place";
     if (tp && q && touch2) {
       hov = pick(px, py);
@@ -773,12 +930,18 @@ function bindInput(cv) {
     }
     if (!q || !G2.on) return;
     const t = G2.tool;
+    if (t?.k === "road" && q.b === 0) {
+      if (e.type !== "pointercancel") roadUp(pick(e.clientX, e.clientY), Math.hypot(e.clientX - q.sx, e.clientY - q.sy) > 14);
+      else rp = [];
+      return;
+    }
     if (drag) {
       if (t?.k === "land") {
         if (drag.uh) pushUndo({ h: [...drag.uh], cost: drag.uc });
       } else if (e.type !== "pointercancel") commit(t, plan(t, drag.a, drag.b, e.shiftKey));
       drag = null;
       showTiles(null);
+      showRoad(null);
       cost(null);
       return;
     }
@@ -786,7 +949,8 @@ function bindInput(cv) {
       if (!(touch2 && t?.k === "place")) return;
     }
     if (q.b === 2) {
-      if (t) setTool(null);
+      if (t?.k === "road" && rp.length) roadStop();
+      else if (t) setTool(null);
       else select(null);
       return;
     }
@@ -856,10 +1020,14 @@ function bindInput(cv) {
     } else if (k === "1" || k === "2" || k === "3") setSpeed([1, 2, 4][k - 1]);
     else if (k === "escape") {
       if (G2.photo) photo(false);
+      else if (rp.length) roadStop();
       else if (G2.tool) setTool(null);
       else if (sel) select(null);
       else closeAll();
-    } else if (k === "r") rotateGhost();
+    } else if (G2.tool?.k === "road" && (k === "pageup" || k === "]")) roadSet("lv", G2.road.lv + 1);
+    else if (G2.tool?.k === "road" && (k === "pagedown" || k === "[")) roadSet("lv", G2.road.lv - 1);
+    else if (G2.tool?.k === "road" && k === "g") roadSet("grid", !G2.road.grid);
+    else if (k === "r") rotateGhost();
     else if (k === "b") setTool({ k: "raze" });
     else if (k === "h") photo(!G2.photo);
     else if (k === "p" && !e.repeat) showPerf(!perfOn());
@@ -907,6 +1075,14 @@ function keysMove(dt) {
 function toolFrame(dt) {
   const t = G2.tool;
   if (!t) return;
+  if (t.k === "road") {
+    if (hovD) {
+      hovD = false;
+      hov = pick(px, py);
+      roadHover(hov);
+    } else if (!touch2) moveCost(px, py);
+    return;
+  }
   if (drag) {
     if (t.k === "land") {
       const p = pick(px, py);
@@ -922,6 +1098,7 @@ function toolFrame(dt) {
       drag.key = key2;
       const o = plan(t, drag.a, drag.b, keys.has("shift"));
       showTiles(o.show);
+      showRoad(o.lanes);
       cost(o.cost, o.why, px, py, o.list.length);
     } else moveCost(px, py);
     return;
@@ -933,7 +1110,8 @@ function toolFrame(dt) {
   if (t.k === "place") ghostAt(hov);
   else if (hov.in) {
     const o = plan(t, hov, hov);
-    showTiles(o.show.length ? o.show : [[hov.x, hov.y, NO]]);
+    showTiles(o.show.length ? o.show : o.lanes?.length ? null : [[hov.x, hov.y, NO]]);
+    showRoad(o.lanes);
     cost(o.cost, o.why, px, py);
   } else {
     showTiles(null);
@@ -946,11 +1124,7 @@ var cnt = (s) => {
   for (const b of C2.b.values()) if (b.s === s || Array.isArray(s) && s.includes(b.s)) n++;
   return n;
 };
-var roads = () => {
-  let n = 0;
-  for (let i = 0; i < N * N; i++) if (W.road[i] && !W.hwy[i]) n++;
-  return n;
-};
+var roads = () => roadLength();
 var zoned = (z) => {
   let n = 0;
   for (let i = 0; i < N * N; i++) if (z.includes(W.zone[i])) n++;
@@ -968,11 +1142,7 @@ var GOALS = [
   ["Protect the town with a fire station", () => cnt(["fire", "firehq"]), 2500, "safety"],
   ["Open a primary school and a clinic", () => (Math.min(1, cnt("school")) + Math.min(1, cnt(["clinic", "hospital"]))) / 2, 3500, "school"],
   ["Reach 1,000 residents", () => C2.pop / 1e3, 8e3, ""],
-  ["Turn a busy street into an avenue: 10 tiles", () => {
-    let n = 0;
-    for (let i = 0; i < N * N; i++) if (W.road[i] === 2) n++;
-    return n / 10;
-  }, 4e3, "roads"],
+  ["Turn a busy street into an avenue: 10 tiles", () => roadLength((s) => ROADS[s.t].cls === 2 && !s.ring) / 10, 4e3, "roads"],
   ["Lift average happiness to 70", () => C2.happy / 70, 6e3, "parks"],
   ["Buy a new district", () => C2.areas - 2, 5e3, "land"],
   ["Reach 5,000 residents", () => C2.pop / 5e3, 2e4, ""],
@@ -1039,7 +1209,7 @@ function sync() {
     seen2.road = -1;
   }
   if (seen2.road !== v.road) {
-    if (R.roads.build(ids)) furniture();
+    if (updateRoads(ids)) furniture();
     seen2.road = v.road;
     seen2.tree = -1;
   }
@@ -1177,4 +1347,4 @@ function run() {
   requestAnimationFrame(loop);
 }
 
-export { commit, landStroke, plan, G2, VIEWS, bindInput, confirmGhost, doUndo, drive2, getSel, leaveTitle, loadCity, newCity, rotateGhost, run, select, setSpeed, setTool, setView2, titleScene, C2 as C, G2 as G, GOALS, drive2 as drive, home, sel, setView2 as setView, step2 as step, undoCount, wipe };
+export { roadDown, roadHover, roadPoint, roadSet, roadUp, commit, landStroke, plan, G2, VIEWS, bindInput, confirmGhost, doUndo, drive2, getSel, leaveTitle, loadCity, newCity, rotateGhost, run, select, setSpeed, setTool, setView2, titleScene, C2 as C, G2 as G, GOALS, drive2 as drive, home, sel, setView2 as setView, step2 as step, undoCount, wipe };

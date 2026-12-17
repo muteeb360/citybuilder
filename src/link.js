@@ -2,17 +2,17 @@
 // The page's side of the simulation. Edits are applied to the page's copy at once and sent to the worker;
 // the worker's answers are folded back in. Money spent since the worker's last answer is kept on top of it.
 import simMain from "sim-worker";
-import { N } from "./util.js";
+import { list, net, packNet, refreshNet, unpackNet } from "./net.js";
 import { W, refreshTiles } from "./world.js";
-import { C2, LOANS, ev, f, hook, ignite, modelId, removeB, reset, setB, unrecord } from "./city.js";
+import { C2, LOANS, boxesMeet, box, cells, clash, ev, f, frees, hook, ignite, modelId, removeB, reset, setB, unrecord } from "./city.js";
 import { edits } from "./save.js";
 import { sums } from "./check.js";
 
 const OWN = ["name", "sandbox", "hard", "tax", "fund", "pol", "disasters", "goal", "areas"];
-const GRIDS = { road: "road", zone: "zone", tree: "tree", burnt: "tree", own: "own" };
+const GRIDS = { zone: "zone", tree: "tree", burnt: "tree", own: "own" };
 
 export const L = { mode: "", ms: 0, tick: 0, wait: 0, onDays: null };
-let port = null, seq = 0, gen = 0, queue = [], owing = [], sent = {}, own = "", pool = [], asked = null, askIds = false, hold = true, ack = 0;
+let port = null, seq = 0, gen = 0, queue = [], owing = [], sent = {}, own = "", pool = [], asked = null, netSeq = 0, askIds = false, hold = true, ack = 0;
 
 const post = (cmds, move) => {
   port.postMessage({ seq: ++seq, gen, cmds }, move || []);
@@ -77,8 +77,13 @@ export function adopt(s, add) {
   hook.cmd = null;
   W.map = s.map;
   W.H.set(s.H);
-  for (const k of ["road", "zone", "tree", "burnt", "own", "hwy"]) W[k].set(s[k]);
+  for (const k of ["zone", "tree", "burnt", "own", "hwy"]) W[k].set(s[k]);
   W.bid.fill(0);
+  W.brim.fill(0);
+  net.s.clear();
+  unpackNet(s.net);
+  refreshNet();
+  loads(s.ld);
   refreshTiles();
   reset();
   Object.assign(C2, s.c);
@@ -93,6 +98,7 @@ export function adopt(s, add) {
   owing = [];
   L.wait = 0;
   for (const k in GRIDS) sent[k] = W.ver[GRIDS[k]];
+  sent.net = net.ver;
   sent.terrain = W.ver.terrain;
   sent.H = W.H.slice();
   own = ownText();
@@ -140,6 +146,11 @@ export function flush(days = 0, traffic = false) {
     L.ground = false;
     if (changed(sent.H, W.H)) c.push(["height", sent.H = W.H.slice()]);
   }
+  if (sent.net !== net.ver) {
+    sent.net = net.ver;
+    netSeq = seq + 1;
+    c.push(["net", packNet()]);
+  }
   for (const k in GRIDS) if (sent[k] !== W.ver[GRIDS[k]]) {
     sent[k] = W.ver[GRIDS[k]];
     c.push(["grid", k, W[k].slice()]);
@@ -163,6 +174,11 @@ export const watch = (id) => {
   if (!hold) queue.push(["sel", id]);
 };
 
+// traffic on each road, in the order of the list both sides build
+function loads(a) {
+  if (a?.length === list.length * 2) list.forEach((s, i) => s.ld = [a[i * 2], a[i * 2 + 1]]);
+}
+
 function maps(o) {
   for (const k in o) {
     const a = f[k], u = o[k];
@@ -172,10 +188,11 @@ function maps(o) {
 }
 
 const free = (b) => {
-  for (let y = b.y; y < b.y + b.d; y++) for (let x = b.x; x < b.x + b.w; x++) {
-    const i = y * N + x;
-    if (W.bid[i] || W.road[i]) return false;
-  }
+  for (const i of cells(b)) if (W.bid[i] || W.over[i] || !b.o && (W.road[i] || W.edge[i] || W.brim[i])) return false;
+  if (!b.o) return true;
+  if (clash(b)) return false;
+  const q = box(b);
+  for (const o of frees) if (boxesMeet(q, box(o))) return false;
   return true;
 };
 
@@ -237,12 +254,13 @@ function receive(m) {
     if (!owing.some((o) => o.loan)) C2.loans = loans;
     if (m.hist) C2.hist = m.hist;
     if (m.f) maps(m.f);
+    if (m.ld && ack >= netSeq) loads(m.ld);
     for (const [k, id, ...a] of m.ev) {
       if (k === "add") news.add(id);
       else if (news[k]) {
         const b = C2.b.get(id);
         if (b) news[k](b, ...a);
-      } else if (k === "path") ev.path?.(id, a[0]);
+      } else if (k === "path") ev.path?.(id, ...a);
       else ev[{ note: "notify", level: "level", dis: "disaster", cover: "cover" }[k]]?.(id, ...a);
     }
     if (m.n) {
