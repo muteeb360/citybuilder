@@ -1,12 +1,10 @@
 // Brightwater: town.js
 // Lays out the ready-made towns (title screen and "a small town" start). Runs inside the worker.
 import { DX, DY, N, hash2, idx, inMap } from "./util.js";
-import { W, corner, nearWater, owned, refreshTiles } from "./world.js";
+import { W, corner, nearWater, owned } from "./world.js";
 import { LEVELS, S } from "./catalog.js";
 import { C2, fits, frontage, place, roadOk, setRoad } from "./city.js";
 import { dayTick, fill } from "./sim.js";
-import { fromTiles, settle } from "./net.js";
-import { edits } from "./save.js";
 
 function planTown(size) {
   const big = size > 1;
@@ -41,15 +39,6 @@ function planTown(size) {
   for (const x of col) for (let y = ys[0]; y <= ys[1]; y++) lay(x, y, mainX.includes(x) ? 2 : 1);
   if (!big) for (let x = 41; x < 48; x++) lay(x, 64, 2);
   trimRoads();
-  const tiles = W.road.slice();
-  W.road.fill(0);
-  refreshTiles();
-  fromTiles(tiles, W.hwy);
-  settle((i, h) => {
-    W.H[i] = h;
-    edits.set(i, h);
-  });
-  refreshTiles();
   const P3 = (s, px2, py2, rmax = 26) => {
     let best = null, bd = 1e9;
     const c = S[s];

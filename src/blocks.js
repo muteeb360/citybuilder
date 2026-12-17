@@ -296,11 +296,11 @@ export function joinBlock(b) {
   b.baked = false;
   k.set.add(b);
   k.dirty = true;
-  const e = b.o ? 0.7 : 0, x = b.x - HALF - e, z = b.y - HALF - e, o = k.box ||= { x0: k.x0, z0: k.z0, x1: k.x1, z1: k.z1 };
+  const x = b.x - HALF, z = b.y - HALF, o = k.box ||= { x0: k.x0, z0: k.z0, x1: k.x1, z1: k.z1 };
   o.x0 = Math.min(o.x0, x);
   o.z0 = Math.min(o.z0, z);
-  o.x1 = Math.max(o.x1, x + b.w + 2 * e);
-  o.z1 = Math.max(o.z1, z + b.d + 2 * e);
+  o.x1 = Math.max(o.x1, x + b.w);
+  o.z1 = Math.max(o.z1, z + b.d);
   k.hi = Math.max(k.hi, b.h + b.pool.top + 0.3);
 }
 
@@ -331,11 +331,10 @@ function bake(k) {
   k.hi = k.gh + 1;
   const o = { x0: k.x0, z0: k.z0, x1: k.x1, z1: k.z1 };
   for (const b of k.set) {
-    const e = b.o ? 0.7 : 0;
-    o.x0 = Math.min(o.x0, b.x - HALF - e);
-    o.z0 = Math.min(o.z0, b.y - HALF - e);
-    o.x1 = Math.max(o.x1, b.x + b.w - HALF + e);
-    o.z1 = Math.max(o.z1, b.y + b.d - HALF + e);
+    o.x0 = Math.min(o.x0, b.x - HALF);
+    o.z0 = Math.min(o.z0, b.y - HALF);
+    o.x1 = Math.max(o.x1, b.x + b.w - HALF);
+    o.z1 = Math.max(o.z1, b.y + b.d - HALF);
     k.hi = Math.max(k.hi, b.h + b.pool.top + 0.3);
     b.baked = b.bt >= 1;
     b.pool.dirt = true;
@@ -355,7 +354,7 @@ function bake(k) {
   const p = new Float32Array(n * 3), nr = new Int8Array(n * 4), c = new Uint16Array(n * 4), f = new Float32Array(n * 4), D = new Uint16Array(n * 4), S = new Uint8Array(n * 4);
   let v = 0;
   for (const [b, g] of L) {
-    const t = b.rot * Math.PI / 2, cs = b.o ? Math.cos(t) : Math.round(Math.cos(t)), sn = b.o ? Math.sin(t) : Math.round(Math.sin(t)), X = b.x + b.w / 2 - HALF, Y = b.h, Z = b.y + b.d / 2 - HALF, dA = b.pool.D.array, sA = b.pool.S.array, s = b.slot * 4;
+    const t = b.rot * Math.PI / 2, cs = Math.round(Math.cos(t)), sn = Math.round(Math.sin(t)), X = b.x + b.w / 2 - HALF, Y = b.h, Z = b.y + b.d / 2 - HALF, dA = b.pool.D.array, sA = b.pool.S.array, s = b.slot * 4;
     const d0 = U16(dA[s]), d1 = U16(dA[s + 1]), d2 = U16(dA[s + 2]), d3 = U16(dA[s + 3]), s0 = U8(sA[s]), s1 = U8(sA[s + 1]), s2 = U8(sA[s + 2]), s3 = U8(sA[s + 3]);
     for (let i = 0; i < g.n; i++, v++) {
       const a = i * 3, o4 = v * 4, x = g.p[a], z = g.p[a + 2], nx = g.m[a], nz = g.m[a + 2];

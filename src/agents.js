@@ -1,14 +1,13 @@
 // Brightwater: agents.js
-import { HALF, clamp, lerp } from "./util.js";
-import { ground } from "./world.js";
-import { net, route } from "./net.js";
-import { T as TR, addCar, cars, clearTraffic, doorOf, dropCar, noteTrip, peds, phase } from "./traffic.js";
+import { DX, DY, HALF, N, clamp, hash2, idx, inMap, lerp } from "./util.js";
+import { W, ground, roadH } from "./world.js";
+import { CURB, ROADS, mask } from "./roads.js";
 import { model } from "./models.js";
 import { Pool } from "./pool.js";
 import { LodPool } from "./blocks.js";
 import { U } from "./mats.js";
 import { R } from "./render.js";
-import { C2, at, ignite, removeB } from "./city.js";
+import { C2, at, f, ignite, removeB, roadTile, route } from "./city.js";
 import { S } from "./catalog.js";
 
 var A = { obst: [], me: null, cars: [], peds: [], boats: [], planes: [], pools: {}, maxCars: 520, maxPeds: 380 };
@@ -197,12 +196,50 @@ function firework(x, y, z) {
   }
 }
 
-var notePath = noteTrip;
+var lanes = [0, [0.15], [0.135, 0.298], [0.095, 0.22, 0.34]];
+var P = { x: 0, z: 0, y: 0, h: 0 };
+
+function lanePos(ti, din, dout, t, lane, out) {
+  const x = ti % N, y = ti / N | 0, r = W.road[ti] || 1, L = lanes[r], o = L[Math.min(lane, L.length - 1)], cx = x + 0.5, cy = y + 0.5;
+  const ix = DX[din], iy = DY[din], ox = DX[dout], oy = DY[dout];
+  const ax = cx - ix * 0.5 - iy * o, ay = cy - iy * 0.5 + ix * o, bx = cx + ox * 0.5 - oy * o, by = cy + oy * 0.5 + ox * o;
+  let u, v;
+  if (din === dout) {
+    u = ax + (bx - ax) * t;
+    v = ay + (by - ay) * t;
+    out.h = Math.atan2(ix, iy);
+  } else if ((din + 2) % 4 === dout) {
+    const a = t * Math.PI;
+    u = lerp(ax, bx, t) + ix * 0.3 * Math.sin(a);
+    v = lerp(ay, by, t) + iy * 0.3 * Math.sin(a);
+    out.h = Math.atan2(ix * Math.cos(a) + iy * Math.sin(a), iy * Math.cos(a) - ix * Math.sin(a));
+  } else {
+    const d = ix ? Math.abs(bx - ax) : Math.abs(by - ay), mx = ax + ix * d, my = ay + iy * d, s = 1 - t;
+    u = s * s * ax + 2 * s * t * mx + t * t * bx;
+    v = s * s * ay + 2 * s * t * my + t * t * by;
+    out.h = Math.atan2(2 * s * (mx - ax) + 2 * t * (bx - mx), 2 * s * (my - ay) + 2 * t * (by - my));
+  }
+  out.x = u - HALF;
+  out.z = v - HALF;
+  out.y = roadH(x, y, clamp(u - x, 0, 1), clamp(v - y, 0, 1));
+  return out;
+}
+
+var dirOf = (a, b) => {
+  const d = b - a;
+  return d === N ? 0 : d === 1 ? 1 : d === -N ? 2 : 3;
+};
+var paths = [];
+
+function notePath(p, kind) {
+  if (p.length < 4) return;
+  if (paths.length < 260) paths.push([p, kind]);
+  else paths[Math.random() * 260 | 0] = [p, kind];
+}
 
 function clearAgents() {
   for (const k in A.pools) A.pools[k].clear();
-  clearTraffic();
-  A.planes.length = parts.length = 0;
+  A.cars.length = A.peds.length = A.planes.length = paths.length = parts.length = 0;
   A.boats.length = 0;
   events.length = 0;
   rotors.clear();
@@ -211,9 +248,268 @@ function clearAgents() {
   sparks.length = 0;
 }
 
+var KINDS2 = [["sedan", 34], ["suv", 26], ["van", 8], ["taxi", 6]];
 var getPool = pool;
 var CCOL = CC;
-var horn = (c) => call_("horn", c);
+var dropCar = (c) => {
+  const q = A.cars.indexOf(c);
+  if (q >= 0) kill(q);
+};
+
+function addCar(path, kind, extra) {
+  if (path.some((t) => !W.road[t])) return null;
+  const k = extra?.kind || (kind === "truck" ? pick2(["truck", "truck", "van", "garbage"]) : Math.random() < 0.035 && C2.pop > 800 ? pick2(["bus", "police", "amb"]) : (() => {
+    let r = Math.random() * 74;
+    for (const [n, w] of KINDS2) if ((r -= w) < 0) return n;
+    return "sedan";
+  })());
+  const p = pool(k), c = { p: path, i: 0, t: 0.5, v: 0, lane: Math.random() * 3 | 0, k, pool: p, s: 0, wait: 0, len: k === "bus" ? 0.62 : k === "truck" || k === "fire" || k === "garbage" ? 0.54 : 0.34, ...extra };
+  p.add(c);
+  const q = pick2(CC);
+  p.data(c.slot, ...q, Math.random());
+  A.cars.push(c);
+  return c;
+}
+
+var GREEN = 7;
+var phase = (i) => {
+  const t = (U.uTime.value + hash2(i, 3) * GREEN * 2) % (GREEN * 2);
+  return t < GREEN - 1.2 ? 0 : t < GREEN ? -1 : t < GREEN * 2 - 1.2 ? 1 : -1;
+};
+var sigMask = new Uint8Array(N * N);
+var grid = /* @__PURE__ */ new Map();
+
+function cars(dt, sp) {
+  const want = Math.min(A.maxCars, C2.pop / 9 + 5) * (U.uLate.value > 0.5 ? 0.45 : 1);
+  if (paths.length && A.cars.length < want && Math.random() < dt * 40) {
+    for (let q = 0; q < (want - A.cars.length > 60 ? 5 : 1); q++) {
+      const [p, k] = pick2(paths);
+      const c = addCar(p, k);
+      if (c && p.length > 12 && q) {
+        c.i = Math.random() * (p.length - 4) | 0;
+      }
+    }
+  }
+  grid.clear();
+  for (const c of A.cars) {
+    const ti = c.p[c.i], din = c.i ? dirOf(c.p[c.i - 1], ti) : dirOf(ti, c.p[1]);
+    c.key = ti * 16 + din * 4 + Math.min(c.lane, (lanes[W.road[ti]] || [0]).length - 1);
+    c.din = din;
+    let l = grid.get(c.key);
+    if (!l) grid.set(c.key, l = []);
+    l.push(c);
+  }
+  let hg = 0;
+  const night = U.uNight.value > 0.02, ha = A.headGlow.instanceMatrix.array;
+  for (let q = A.cars.length - 1; q >= 0; q--) {
+    const c = A.cars[q], ti = c.p[c.i], r = W.road[ti];
+    if (!r) {
+      kill(q);
+      continue;
+    }
+    const last2 = c.i >= c.p.length - 1, nx = last2 ? -1 : c.p[c.i + 1], dout = last2 ? c.din : dirOf(ti, nx);
+    let vmax = ROADS[r].sp * (c.em ? 1.5 : 0.9) * (dout !== c.din ? 0.62 : 1) * (1 - f.traffic[ti] * 0.35);
+    let gap = 9;
+    if (!c.em && c.wait < 9) {
+      for (const o of grid.get(c.key) || []) if (o !== c && o.t > c.t) gap = Math.min(gap, o.t - c.t - (o.len + c.len) / 2);
+      if (gap > 1 && !last2 && W.road[nx]) {
+        const l22 = grid.get(nx * 16 + dout * 4 + Math.min(c.lane, lanes[W.road[nx]].length - 1));
+        if (l22) for (const o of l22) gap = Math.min(gap, 1 - c.t + o.t - (o.len + c.len) / 2);
+      }
+      if (!last2 && sigMask[nx] && !sigMask[ti]) {
+        const ph = phase(nx);
+        let full = false;
+        if (c.i + 2 < c.p.length && W.road[c.p[c.i + 2]]) {
+          const t2 = c.p[c.i + 2], l3 = grid.get(t2 * 16 + dirOf(nx, t2) * 4 + Math.min(c.lane, lanes[W.road[t2]].length - 1));
+          if (l3) {
+            for (const o of l3) if (o.t < 0.42 && o.v < 0.12) full = true;
+          }
+        }
+        if (full || ph !== (dout & 1)) {
+          const st = 0.86 - c.len / 2 - c.t;
+          if (st > -0.08) gap = Math.min(gap, Math.max(0, st));
+        }
+      }
+    }
+    if (c.x !== void 0) for (const o of A.obst) {
+      if (!o.live && c.wait > 8) continue;
+      const dx = o.x - c.x, dz = o.z - c.z;
+      if (dx * dx + dz * dz > 1.4) continue;
+      const sh = Math.sin(c.h), ch = Math.cos(c.h), fw2 = dx * sh + dz * ch, la = Math.abs(dx * ch - dz * sh);
+      if (fw2 > 0 && la < o.r + 0.075) {
+        const g2 = fw2 - o.len / 2 - c.len / 2 - 0.04;
+        if (g2 < gap) {
+          gap = Math.max(0, g2);
+          if (o.live && c.wait > 2 && !c.horn) {
+            c.horn = 1;
+            call_("horn", c);
+          }
+        }
+      }
+    }
+    if (c.stun > 0) {
+      c.stun -= dt;
+      vmax = 0;
+      c.v *= 0.8;
+    }
+    if (c.v > 0.2) c.horn = 0;
+    vmax = Math.min(vmax, gap < 0.05 ? 0 : gap * 2.4);
+    c.v += clamp(vmax - c.v, -dt * 5, dt * 1.6);
+    if (c.v < 0.04) c.wait += dt * (gap < 0.05 ? 1 : 0);
+    else if (c.wait > 9) {
+      c.wait += dt;
+      if (c.wait > 12) c.wait = 0;
+    } else c.wait = 0;
+    c.t += c.v * dt;
+    c.s = Math.min(1, c.s + dt * 3);
+    if (c.t >= 1) {
+      if (last2) {
+        arrive(c, q);
+        continue;
+      }
+      c.t -= 1;
+      c.i++;
+      c.din = dout;
+      if (c.lane > 2) c.lane = 0;
+      if (c.i >= c.p.length - 1 && !c.stay) {
+      }
+    }
+    const l2 = c.i >= c.p.length - 1;
+    if (l2 && c.t > 0.5) {
+      if (c.em) {
+        arrive(c, q);
+        continue;
+      }
+      c.s -= dt * 5;
+      if (c.s <= 0) {
+        kill(q);
+        continue;
+      }
+    }
+    const d2 = l2 ? c.din : dirOf(c.p[c.i], c.p[c.i + 1]);
+    lanePos(c.p[c.i], c.din, d2, Math.min(c.t, 1), c.lane, P);
+    c.pool.put(c.slot, P.x, P.y + 6e-3, P.z, P.h, clamp(c.s, 0.01, 1));
+    c.x = P.x;
+    c.z = P.z;
+    c.y = P.y;
+    c.h = P.h;
+    if (night && hg < 1199) {
+      const o = hg++ * 16, sx = 0.2, sz = 0.36, cs = Math.cos(P.h), sn = Math.sin(P.h);
+      ha[o] = cs * sx;
+      ha[o + 1] = 0;
+      ha[o + 2] = -sn * sx;
+      ha[o + 4] = 0;
+      ha[o + 5] = 1;
+      ha[o + 6] = 0;
+      ha[o + 8] = sn * sz;
+      ha[o + 9] = 0;
+      ha[o + 10] = cs * sz;
+      ha[o + 12] = P.x + sn * 0.48;
+      ha[o + 13] = P.y + 0.012;
+      ha[o + 14] = P.z + cs * 0.48;
+      ha[o + 15] = 1;
+    }
+  }
+  if (night && A.beamAt) {
+    const b = A.beamAt, o = hg++ * 16, cs = Math.cos(b.h), sn = Math.sin(b.h);
+    ha.fill(0, o, o + 16);
+    ha[o] = cs * 0.34;
+    ha[o + 2] = -sn * 0.34;
+    ha[o + 5] = 1;
+    ha[o + 8] = sn * 0.7;
+    ha[o + 10] = cs * 0.7;
+    ha[o + 12] = b.x + sn * 0.84;
+    ha[o + 13] = b.y + 0.012;
+    ha[o + 14] = b.z + cs * 0.84;
+    ha[o + 15] = 1;
+  }
+  A.headGlow.count = hg;
+  A.headGlow.instanceMatrix.needsUpdate = true;
+}
+
+function kill(q) {
+  const c = A.cars[q];
+  c.pool.remove(c.slot);
+  A.cars.splice(q, 1);
+}
+
+function arrive(c, q) {
+  if (c.job) {
+    c.job(c);
+  }
+  kill(q);
+}
+
+function peds(dt) {
+  const cx = R.c.x + HALF, cy = R.c.z + HALF, near = R.c.dist < 46, want = near ? Math.min(A.maxPeds, C2.pop / 4) * (U.uLate.value > 0.5 ? 0.2 : 1) : 0;
+  const p = pool("ped", true);
+  for (let k = 0; k < 6 && A.peds.length < want; k++) {
+    const x = Math.floor(cx + rnd2(-16, 16)), y = Math.floor(cy + rnd2(-16, 16));
+    if (!inMap(x, y)) continue;
+    const i = idx(x, y);
+    if (!W.road[i] || W.road[i] === 3 || A.me && Math.hypot(x - cx, y - cy) < 5) continue;
+    let nb = 0;
+    for (let d = 0; d < 4; d++) if (inMap(x + DX[d], y + DY[d]) && W.bid[idx(x + DX[d], y + DY[d])]) nb++;
+    if (!nb) continue;
+    const m = mask(x, y), ds = [0, 1, 2, 3].filter((d) => m >> d & 1);
+    if (!ds.length) continue;
+    const o = { i, d: pick2(ds), s: Math.random() < 0.5 ? 1 : -1, t: Math.random(), v: rnd2(0.1, 0.17), ph: Math.random() * 6, o: rnd2(-0.03, 0.03), l: rnd2(20, 60) };
+    p.add(o);
+    const q = pick2(CC);
+    p.data(o.slot, q[0] + 0.1, q[1] + 0.08, q[2] + 0.08, Math.random());
+    A.peds.push(o);
+  }
+  for (let q = A.peds.length - 1; q >= 0; q--) {
+    const o = A.peds[q];
+    o.l -= dt;
+    const x = o.i % N, y = o.i / N | 0;
+    if (o.l < 0 || !W.road[o.i] || !near && Math.random() < 0.1 || Math.abs(x - cx) > 30 || Math.abs(y - cy) > 30) {
+      p.remove(o.slot);
+      A.peds.splice(q, 1);
+      continue;
+    }
+    o.t += o.v * dt;
+    if (o.t >= 1) {
+      const X2 = x + DX[o.d], Y2 = y + DY[o.d];
+      if (inMap(X2, Y2) && W.road[idx(X2, Y2)] && W.road[idx(X2, Y2)] < 3) {
+        o.i = idx(X2, Y2);
+        o.t = 0;
+      } else {
+        o.d = (o.d + 2) % 4;
+        o.s *= -1;
+        o.t = 0;
+      }
+    }
+    const X = o.i % N, Y = o.i / N | 0, off = (ROADS[W.road[o.i]].hw + 0.08 + o.o) * o.s, u = 0.5 + DX[o.d] * (o.t - 0.5) - DY[o.d] * off, v = 0.5 + DY[o.d] * (o.t - 0.5) + DX[o.d] * off;
+    o.ax ??= 0;
+    o.az ??= 0;
+    let X1 = X + u - HALF, Z1 = Y + v - HALF;
+    const me = A.me;
+    let sc = 0;
+    if (me) {
+      const dx = X1 + o.ax - me.x, dz = Z1 + o.az - me.z, d = Math.hypot(dx, dz) || 1, rr = me.car ? 0.16 + Math.min(0.22, Math.abs(me.v) * 0.16) : 0.075;
+      if (d < rr) {
+        const k = (rr - d) * Math.min(1, dt * (me.car ? 16 : 7));
+        let sx = dx / d, sz = dz / d;
+        if (me.car && Math.abs(me.v) > 0.25) {
+          const rx = -Math.cos(me.h), rz = Math.sin(me.h), q2 = dx * rx + dz * rz >= 0 ? 1 : -1;
+          sx = rx * q2;
+          sz = rz * q2;
+        }
+        o.ax += sx * k;
+        o.az += sz * k;
+        sc = 1;
+      } else {
+        o.ax *= 1 - dt * 0.8;
+        o.az *= 1 - dt * 0.8;
+      }
+    }
+    X1 += o.ax;
+    Z1 += o.az;
+    p.put(o.slot, X1, roadH(X, Y, clamp(u + o.ax, 0, 1), clamp(v + o.az, 0, 1)) + CURB + Math.abs(Math.sin(U.uTime.value * 9 + o.ph)) * 2e-3, Z1, Math.atan2(DX[o.d], DY[o.d]));
+    p.state(o.slot, sc ? 1.6 : 1, 0, 0, 0);
+  }
+}
 
 function boats(dt) {
   if (!A.boats.length) for (let k = 0, g = 0; k < 9 && g < 900; g++) {
@@ -504,9 +800,11 @@ function furniture() {
   A.lampGlow.instanceMatrix.needsUpdate = true;
   const s = pool("signal", false), G4 = R.roads.signals;
   s.clear();
+  sigMask.fill(0);
   for (const g of G4) {
     s.add(null);
     s.put(s.n - 1, ...g.p, g.r);
+    sigMask[g.i] = 1;
   }
 }
 
@@ -518,7 +816,7 @@ function signals(dt) {
   const s = A.pools.signal, G4 = R.roads.signals;
   if (!s) return;
   for (let i = 0; i < G4.length; i++) {
-    const n = net.n.get(G4[i].n), ph = n && phase(n), c = !n ? [0, 0, 0] : ph.g !== G4[i].g ? [1, 0.1, 0.05] : ph.amber ? [1, 0.6, 0.05] : [0.1, 1, 0.35];
+    const ph = phase(G4[i].i), c = ph === G4[i].axis ? [0.1, 1, 0.35] : ph < 0 ? [1, 0.6, 0.05] : [1, 0.1, 0.05];
     s.data(i, ...c, 0);
     s.state(i, 2.2, 0, 0, 0);
   }
@@ -537,12 +835,17 @@ function dispatch(b) {
     }
   }
   if (!best) return;
-  const a = doorOf(best), z = doorOf(b), p = a && z && route(a, z, false);
+  const p = route(roadTile(best), roadTile(b), false) || (roadTile(best) === roadTile(b) ? [roadTile(b)] : null);
   if (!p) return;
   b.sent = (b.sent || 0) + 1;
   trucksOut.set(best.id, (trucksOut.get(best.id) || 0) + 1);
   const free = () => trucksOut.set(best.id, Math.max(0, (trucksOut.get(best.id) || 1) - 1));
-  const c = addCar(p, a, z, "car", { toId: b.id, kind: "fire", em: 1, job: () => {
+  if (p.length < 2) {
+    b.hose = 1;
+    free();
+    return;
+  }
+  const c = addCar(p, "car", { kind: "fire", em: 1, job: () => {
     b.hose = 1;
     b.sent = 0;
     free();
@@ -697,7 +1000,7 @@ function weather(kind, dt) {
 function agents(dt, sim, height2, get) {
   const sp = Math.min(dt, 0.05) * (sim ? Math.min(2, 0.7 + sim * 0.3) : 0);
   if (sim) {
-    cars(sp);
+    cars(sp, sim);
     peds(sp);
     planes(sp);
     fires(sp, height2);
@@ -711,4 +1014,4 @@ function agents(dt, sim, height2, get) {
   particles(Math.min(dt, 0.05) * (sim ? 1 : 0.3));
 }
 
-export { TR, horn, A, agents, clearAgents, crane, disaster, dropCar, emit, firework, furniture, getPool, icons, notePath, onAgent, rebuildSmoke, uncrane, unwatchB, watchB, weather, CCOL, dispatch, events, initAgents, phase, smokeList };
+export { A, agents, clearAgents, crane, disaster, dropCar, emit, firework, furniture, getPool, icons, notePath, onAgent, rebuildSmoke, uncrane, unwatchB, watchB, weather, CCOL, dispatch, events, initAgents, phase, smokeList };

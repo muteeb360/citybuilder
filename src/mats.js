@@ -209,7 +209,6 @@ function roadMaterial(map) {
       "#include <color_fragment>",
       /*glsl*/
       `
-#include <color_fragment>
 float n=texture2D(uNoise,vWp.xz*.9).b, n2=texture2D(uNoise,vWp.xz*.13).g; vec3 c=diffuseColor.rgb*(.82+.24*n+.2*(n2-.5))*(.8+.4*texture2D(uNoise,vWp.xz*7.).b);
 
 #ifndef USE_MAP
@@ -250,7 +249,6 @@ vec2 wv(vec2 p){ vec2 a=texture2D(uNoise,p*.06+uTime*vec2(.006,.004)).ra-.5, b=t
       /*glsl*/
       `
 vec2 uvd=(vWp.xz+${(HALF + 64).toFixed(1)})/${(N + 128).toFixed(1)}; float hgt=(uvd.x>0.&&uvd.y>0.&&uvd.x<1.&&uvd.y<1.)?texture2D(uDepth,uvd).r:-3.; float dp=clamp(-hgt,0.,3.);
-if(hgt>.04)discard;
 vec3 c=mix(vec3(.10,.34,.33),vec3(.02,.12,.15),smoothstep(.0,1.5,dp));
 float fn=texture2D(uNoise,vWp.xz*.35+uTime*.012).b; float edge=1.-smoothstep(.0,.2,dp); foam=clamp(edge*smoothstep(.35,.6,fn+.25*sin(dp*38.-uTime*1.6)+edge*.3),0.,1.)*.75;
 c=mix(c,vec3(.85,.92,.93),foam); c*=1.-.25*cloudSh(vWp.xz)*(1.-uNight);

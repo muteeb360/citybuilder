@@ -4,8 +4,7 @@ import { DX, DY, N, clamp, idx, inMap, lerp, rng } from "./util.js";
 import { W, corner, nearWater } from "./world.js";
 import { ROADS } from "./roadinfo.js";
 import { LEVELS, S, ZONES } from "./catalog.js";
-import { along, gate, list, nearest, net, route } from "./net.js";
-import { C2, F32, access, avg, call, capOf, curved, dirty, earn, ev, f, facing, freeOk, ignite, live, monthly, put2, removeB, tier, warned } from "./city.js";
+import { C2, F32, acc, avg, call, capOf, comp, dirty, earn, ev, f, ignite, live, monthly, put2, removeB, roadTile, route, tier, warned } from "./city.js";
 
 var R2 = rng(1);
 ev.reseed = () => {
@@ -17,74 +16,67 @@ ev.reseed = () => {
 var fresh = new Set();
 var touch = (...k) => k.forEach((q) => fresh.add(q));
 
-function grow(z, x, y, w, d, rot, lv = 1, o = 0) {
-  const k = ZONES[z].k, odd = !o && rot % 2;
-  return put2({ z, x, y, w, d, fw: odd ? d : w, fd: odd ? w : d, rot, o, lv, v: R2.i(0, k === "R1" ? 5 : 2), pop: 0, job: 0, bt: 0, pw: 1, wa: 1 });
+function grow(z, x, y, w, d, rot, lv = 1) {
+  const k = ZONES[z].k, odd = rot % 2;
+  return put2({ z, x, y, w, d, fw: odd ? d : w, fd: odd ? w : d, rot, lv, v: R2.i(0, k === "R1" ? 5 : 2), pop: 0, job: 0, bt: 0, pw: 1, wa: 1 });
 }
 
-// which roads are joined up, and which of those carry pipes and wires to each other
 function network() {
-  const walk = (key, ok) => {
-    let n = 0;
-    for (const s of list) s[key] = 0;
-    for (const s0 of list) {
-      if (s0[key] || !ok(s0)) continue;
-      s0[key] = ++n;
-      const st = [s0];
-      while (st.length) {
-        const s = st.pop();
-        for (const id of [s.a, s.b]) for (const a of net.n.get(id).arms) if (!a.s[key] && ok(a.s)) {
-          a.s[key] = n;
-          st.push(a.s);
+  comp.fill(0);
+  let n = 0;
+  const st = [];
+  for (let i = 0; i < N * N; i++) {
+    if (!W.road[i] || comp[i]) continue;
+    comp[i] = ++n;
+    st.push(i);
+    while (st.length) {
+      const c = st.pop(), x = c % N, y = c / N | 0;
+      for (let k = 0; k < 4; k++) {
+        const a = x + DX[k], b = y + DY[k];
+        if (inMap(a, b)) {
+          const j = idx(a, b);
+          if (W.road[j] && !comp[j]) {
+            comp[j] = n;
+            st.push(j);
+          }
         }
       }
     }
-  };
-  walk("cm", () => true);
-  walk("um", (s) => ROADS[s.t].util);
+  }
   for (const b of C2.b.values()) {
-    const r = b.rt = access(b);
-    b.net = r ? r.s.cm : 0;
-    b.un = r ? r.s.um : 0;
+    const r = roadTile(b);
+    b.net = r < 0 ? 0 : comp[r];
+    b.rt = r;
   }
   dirty.net = false;
 }
 
 var dist = F32();
-var PACE = [1.1, 1, 0.72, 0.5];
 
-// how well a service reaches each tile, fading with the distance by road
 function roadSpread(out, src, range, str) {
-  const D = new Map(), q = [], pace = (s) => PACE[ROADS[s.t].cls], at = /* @__PURE__ */ new Map();
-  const put = (id, d) => {
-    if (d < range && d < (D.get(id) ?? 1e9) - 1e-4) {
-      D.set(id, d);
-      q.push(id);
-    }
-  };
-  for (const r of src) if (r) {
-    at.has(r.s) ? at.get(r.s).push(r.p) : at.set(r.s, [r.p]);
-    put(r.s.a, r.p * pace(r.s));
-    put(r.s.b, (r.s.g.L - r.p) * pace(r.s));
-  }
-  for (let i = 0; i < q.length; i++) {
-    const n = net.n.get(q[i]), d = D.get(q[i]);
-    for (const a of n.arms) put(a.end ? a.s.a : a.s.b, d + a.s.g.L * pace(a.s));
-  }
   dist.fill(1e9);
-  const o = {};
-  for (const s of list) {
-    const da = D.get(s.a) ?? 1e9, db = D.get(s.b) ?? 1e9, own = at.get(s), c = pace(s), L = s.g.L;
-    if (da > range && db > range && !own || s.k === 2) continue;
-    for (let i = 0, n = Math.max(1, Math.round(L)); i <= n; i++) {
-      const p = L * i / n;
-      let d = Math.min(da + p * c, db + (L - p) * c);
-      if (own) for (const e of own) d = Math.min(d, Math.abs(p - e) * c);
-      if (d >= range) continue;
-      along(s.g, p, o);
-      const x = Math.floor(o.x), y = Math.floor(o.y);
-      if (inMap(x, y) && d < dist[idx(x, y)]) dist[idx(x, y)] = d;
+  let q = [];
+  for (const s of src) if (s >= 0) {
+    dist[s] = 0;
+    q.push(s);
+  }
+  while (q.length) {
+    const nx = [];
+    for (const c of q) {
+      const x = c % N, y = c / N | 0, d0 = dist[c];
+      for (let k = 0; k < 4; k++) {
+        const a = x + DX[k], b = y + DY[k];
+        if (!inMap(a, b)) continue;
+        const j = idx(a, b), r = W.road[j];
+        if (!r) continue;
+        const d = d0 + (r === 1 ? 1 : r === 2 ? 0.72 : 0.5);
+        if (d < dist[j] - 1e-4 && d < range) {
+          dist[j] = d;
+          nx.push(j);
+        }
+      }
     }
+    q = nx;
   }
   for (let i = 0; i < N * N; i++) if (dist[i] < range) {
     const v = str * (1 - (dist[i] / range) ** 2.2);
@@ -116,7 +108,7 @@ function coverage() {
     const c = S[b.s], fund = (C2.fund[c.c] ?? 100) / 100, ok = b.pw && b.wa ? 1 : 0.35;
     if (c.cov) {
       const k = b.s;
-      (by[k] ||= { c, fund, src: [] }).src.push([b.rt, ok]);
+      (by[k] ||= { c, fund, src: [] }).src.push([b.rt ?? roadTile(b), ok]);
     }
     if (c.park) radial(f.park, b.x + b.w / 2, b.y + b.d / 2, c.park[0], c.park[1] * Math.min(1.2, 0.4 + 0.6 * fund));
   }
@@ -153,18 +145,13 @@ function environment() {
     } else if (b.z === 4) radial(noi, cx, cy, 3.5, 0.16 + (C2.pol.shops ? 0.08 : 0));
     else if (b.z === 3) radial(noi, cx, cy, 2.5, 0.07);
   }
-  const jam = dist.fill(0);
-  f.load.fill(0);
-  for (const s of list) {
-    const l = s.ld[0] + s.ld[1], c = clamp(busy(s) / 1.25, 0, 1);
-    for (const i of s.tiles) {
-      if (c > jam[i]) jam[i] = c;
-      if (l > f.load[i]) f.load[i] = l;
-    }
-  }
-  for (let i = 0; i < N * N; i++) {
-    f.traffic[i] = f.load[i] ? lerp(f.traffic[i], jam[i], 0.5) : 0;
+  for (let i = 0; i < N * N; i++) if (W.road[i]) {
+    const c = f.load[i] / ROADS[W.road[i]].cap;
+    f.traffic[i] = lerp(f.traffic[i], clamp(c / 1.25, 0, 1), 0.5);
     if (f.load[i] > 60) radial(noi, i % N + 0.5, (i / N | 0) + 0.5, 2.6, clamp(f.load[i] / 5200, 0, 0.3) * 0.35);
+  } else {
+    f.traffic[i] = 0;
+    f.load[i] = 0;
   }
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
     const i = idx(x, y);
@@ -208,8 +195,8 @@ function value() {
 function utilities() {
   const net = {};
   const U2 = { pw: [0, 0], wa: [0, 0], se: [0, 0], tr: [0, 0] }, G4 = (n) => net[n] ||= { p: 0, w: 0, s: 0 };
-  for (const b of C2.b.values()) if (b.s && live(b) && b.un) {
-    const c = S[b.s], g = G4(b.un), fund = 1;
+  for (const b of C2.b.values()) if (b.s && live(b) && b.net) {
+    const c = S[b.s], g = G4(b.net), fund = 1;
     if (c.power) {
       const p = c.power * (c.windy ? windAt(b) : 1) * fund;
       g.p += p;
@@ -226,6 +213,7 @@ function utilities() {
     }
     if (c.trash) U2.tr[1] += c.trash;
   }
+  const pooled = C2.pw === void 0;
   let chg = false;
   for (const b of C2.b.values()) {
     const people = b.pop + b.job * 0.6, a = b.w * b.d, c = b.s && S[b.s];
@@ -237,7 +225,7 @@ function utilities() {
     U2.wa[0] += b.nw;
     U2.se[0] += b.nw * 0.9;
     U2.tr[0] += b.nt;
-    const g = b.un ? G4(b.un) : null;
+    const g = b.net ? G4(b.net) : null;
     let pw = 0, wa = 0;
     if (g) {
       if (g.p >= b.np || !b.np) {
@@ -261,29 +249,24 @@ function utilities() {
   C2.sew = U2.se[1] ? clamp(U2.se[0] / U2.se[1], 0, 3) : U2.se[0] > 40 ? 3 : 0;
 }
 
-var windAt = (b) => clamp(0.55 + corner(Math.floor(b.x), Math.floor(b.y)) * 0.16 + (nearWater(Math.floor(b.x), Math.floor(b.y), Math.ceil(b.w), Math.ceil(b.d), 4) ? 0.3 : 0), 0.5, 1.5);
+var windAt = (b) => clamp(0.55 + corner(b.x, b.y) * 0.16 + (nearWater(b.x, b.y, b.w, b.d, 4) ? 0.3 : 0), 0.5, 1.5);
 var lots = [null, [], [], [], [], [], []];
 
 function scanLots() {
   lots = [null, [], [], [], [], [], []];
-  const bent = list.some(curved);
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
     const i = idx(x, y), z = W.zone[i];
-    if (!z || W.bid[i] || !W.build[i] || W.water[i] || W.road[i] && W.road[i] < 4) continue;
-    let sq = false;
+    if (!z || W.bid[i] || !W.build[i] || W.water[i] || W.road[i]) continue;
     for (let k = 0; k < 4; k++) {
       const a = x + DX[k], b = y + DY[k];
       if (inMap(a, b)) {
         const r = W.road[idx(a, b)];
         if (r && r < 3) {
           lots[z].push(i);
-          sq = true;
           break;
         }
       }
     }
-    // beside a curved or slanting road: a negative number
-    if (!sq && bent && nearest(x + 0.5, y + 0.5, 2.2, curved)) lots[z].push(-i - 1);
   }
   dirty.lots = false;
 }
@@ -293,7 +276,7 @@ var okLot = (x, y, w, d, z) => {
   for (let j = y; j < y + d; j++) for (let i = x; i < x + w; i++) {
     if (!inMap(i, j)) return false;
     const k = idx(i, j);
-    if (W.zone[k] !== z || W.bid[k] || W.brim[k] || W.road[k] || W.edge[k] || W.over[k] || !W.build[k] || W.water[k]) return false;
+    if (W.zone[k] !== z || W.bid[k] || W.road[k] || !W.build[k] || W.water[k]) return false;
   }
   return true;
 };
@@ -302,7 +285,6 @@ function tryGrow(z) {
   const L = lots[z];
   if (!L.length) return false;
   const i = L[R2() * L.length | 0], x = i % N, y = i / N | 0;
-  if (i < 0) return growFree(z, -i - 1);
   if (W.bid[i] || W.zone[i] !== z) return false;
   const key2 = ZONES[z].k;
   const dirs = [0, 1, 2, 3].filter((k2) => {
@@ -345,34 +327,6 @@ function tryGrow(z) {
   return false;
 }
 
-// a lot that faces a curved road: pick a size, then slide along the kerb until it meets its neighbour
-function growFree(z, i) {
-  if (W.bid[i] || W.zone[i] !== z) return false;
-  const hit = nearest(i % N + 0.5, (i / N | 0) + 0.5, 2.2, curved);
-  if (!hit) return false;
-  const L = hit.seg.g.L, opts = SIZES[ZONES[z].k].map((s) => [s, s[2] * (0.3 + R2())]).sort((a, b) => b[1] - a[1]);
-  for (const [[w, d]] of opts) {
-    const fit = (s) => {
-      const t = hit.seg.trim;
-      if (s < 0 || s > L || t[0] > 0.05 && s < t[0] + w / 2 - 0.15 || t[1] > 0.05 && s > L - t[1] - w / 2 + 0.15) return null;
-      const q = facing(hit, w, d, s);
-      return q && !freeOk(q.x, q.y, w, d, q.rot, z) ? q : null;
-    };
-    let s = hit.s, q = fit(s);
-    for (let e = 1; !q && e < 5; e++) q = fit(s = hit.s + (e % 2 ? 1 : -1) * Math.ceil(e / 2) * 0.35);
-    if (!q) continue;
-    for (let e = 0; e < 30; e++) {
-      const n = fit(s - 0.07);
-      if (!n) break;
-      s -= 0.07;
-      q = n;
-    }
-    grow(z, q.x - w / 2, q.y - d / 2, w, d, q.rot, 1, 1);
-    return true;
-  }
-  return false;
-}
-
 var nAcc = 0;
 var homes = [];
 var works = [];
@@ -387,19 +341,14 @@ var wpick = (L, key2) => {
   }
   return best;
 };
-// the way out of the region
-var out_ = () => {
-  const n = gate(), a = n?.arms[0];
-  return a ? { s: a.s, p: a.end ? a.s.g.L : 0, side: 0, out: 1 } : null;
-};
-var busy = (s) => (s.ld[0] + s.ld[1]) / ROADS[s.t].cap;
+var OUT = idx(0, 64);
 
 function traffic_() {
   traffic();
 }
 
 function traffic() {
-  const n = C2.fast ? 4 : 14, OUT = out_();
+  const n = C2.fast ? 4 : 14;
   for (let q = 0; q < n; q++) {
     let a, b, kind = "car", p = R2();
     if (p < 0.5) {
@@ -417,39 +366,31 @@ function traffic() {
       b = wpick(R2() < 0.5 ? shops : works, "job");
     }
     if (!a || !b) continue;
-    if (a.id && b.id && R2() < 0.5) {
+    if (a.rt !== OUT && b.rt !== OUT && R2() < 0.5) {
       const b2 = p < 0.5 ? wpick(works, "job") : wpick(shops, "job");
       if (b2 && Math.hypot(b2.x - a.x, b2.y - a.y) < Math.hypot(b.x - a.x, b.y - a.y)) b = b2;
     }
     nAcc++;
-    if (a.id && kind === "car" && R2() < avg(a, "transit") * (C2.pol.transit ? 0.6 : 0.45)) continue;
-    // half the trips are the drive home
-    if (R2() < 0.5) [a, b] = [b, a];
-    const r = route(a.rt, b.rt);
+    if (a.x !== void 0 && kind === "car" && R2() < avg(a, "transit") * (C2.pol.transit ? 0.6 : 0.45)) continue;
+    const r = route(a.rt ?? -1, b.rt ?? -1);
     if (!r) continue;
-    for (const c of r) {
-      const s = list[c >> 1];
-      s.acc ||= [0, 0];
-      s.acc[c & 1]++;
-    }
-    call("path", a.id || 0, b.id || 0, kind);
+    for (const t of r) acc[t] += 1;
+    call("path", r, kind, a, b);
   }
   if (nAcc >= 168) {
     const trips = C2.pop * 0.42 + C2.jobs * 0.25 + C2.tour * 0.4, k = trips / nAcc * 1.3;
     let tot = 0, bad = 0;
-    for (const s of list) {
-      const n2 = s.acc || [0, 0];
-      for (const d of [0, 1]) s.ld[d] = lerp(s.ld[d], n2[d] * k, 0.4);
-      s.acc = null;
-      const l = (s.ld[0] + s.ld[1]) * s.g.L;
-      if (s.ld[0] + s.ld[1] > 5) {
-        tot += l;
-        bad += l * clamp(busy(s) - 0.65, 0, 1);
+    for (let i = 0; i < N * N; i++) if (W.road[i]) {
+      f.load[i] = lerp(f.load[i], acc[i] * k, 0.4);
+      const c = f.load[i] / ROADS[W.road[i]].cap;
+      if (f.load[i] > 5) {
+        tot += f.load[i];
+        bad += f.load[i] * clamp(c - 0.65, 0, 1);
       }
+      acc[i] = 0;
     }
     C2.flow = Math.round(100 * (1 - (tot ? bad / tot : 0)));
     nAcc = 0;
-    fresh.add("ld");
   }
 }
 
@@ -580,12 +521,12 @@ function dayTick() {
       pop2 += b.pop;
       hap += b.hap * b.pop;
       eduSum += b.pop * (avg(b, "edu1") * C2.capf.edu1 * 0.4 + avg(b, "edu2") * C2.capf.edu2 * 0.35 + avg(b, "edu3") * C2.capf.edu3 * 0.25);
-      if (b.rt) homes.push(b);
+      if (b.rt >= 0) homes.push(b);
       cap += cp;
     } else {
       b.job += clamp(cp * clamp(0.3 + b.hap / 75, 0, 1) - b.job, -cp * 0.05, cp * 0.1);
       jobs[b.z <= 4 ? "C" : b.z === 5 ? "I" : "O"] += b.job;
-      if (b.rt) {
+      if (b.rt >= 0) {
         works.push(b);
         if (b.z <= 4) shops.push(b);
         if (b.z === 5) inds.push(b);
@@ -673,7 +614,7 @@ function advise() {
   if (u.wa[0] > u.wa[1] * 0.92 && u.wa[0] > 10) warn("wa", u.wa[0] > u.wa[1] ? "Taps are running dry. Add a water tower or pump." : "Water supply is nearly maxed out.", "bad");
   if (C2.sew > 1.02 && C2.pop > 100) warn("se", "Sewage is backing up. Build a sewage works.", "bad");
   if (C2.pop > 100 && u.tr[0] > 10 && u.tr[0] > u.tr[1]) warn("tr", "Garbage is piling up. Build a landfill.", "bad");
-  if (C2.flow < 70) warn("tf", "Drivers are stuck in jams. Upgrade the busiest roads, add a roundabout or a flyover, or build transit.", "bad");
+  if (C2.flow < 70) warn("tf", "Drivers are stuck in jams. Try avenues, a second route, or transit.", "bad");
   if (C2.workers > 80 && C2.employed < C2.workers * 0.82) warn("jb", "Unemployment is rising. Zone more shops, industry or offices.", "bad");
   if ((C2.inc.net || 0) < 0 && C2.day > 90) warn("mn", "The city is losing money each month. Check the Budget panel.", "bad");
   if (C2.pop > 900 && avgPop("pol") > 0.16) warn("po", "Smoke is drifting over homes. Plant trees or move industry away.", "bad");
@@ -733,4 +674,4 @@ function fill(lvAt, share = 1) {
   prime();
 }
 
-export { fresh, R2, SIZES, advise, avgPop, budget, coverage, dayTick, demand, dist, environment, fill, grow, homes, inds, level, lots, monthEnd, nAcc, network, okLot, prime, radial, roadSpread, scanLots, score, shops, tmpA, tmpB, traffic, traffic_, tryGrow, utilities, value, warn, wet, wetV, windAt, works, wpick };
+export { fresh, OUT, R2, SIZES, advise, avgPop, budget, coverage, dayTick, demand, dist, environment, fill, grow, homes, inds, level, lots, monthEnd, nAcc, network, okLot, prime, radial, roadSpread, scanLots, score, shops, tmpA, tmpB, traffic, traffic_, tryGrow, utilities, value, warn, wet, wetV, windAt, works, wpick };
