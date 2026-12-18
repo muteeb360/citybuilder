@@ -4,8 +4,9 @@
 // so neighbours with different detail meet without cracks.
 import { G, M, N, onSize } from "./util.js";
 import { W } from "./world.js";
-import { WAYS } from "./roadinfo.js";
-import { net, project, wayShape } from "./net.js";
+import { ROADS, WAYS } from "./roadinfo.js";
+import { list, net, pointAt, project, wayShape } from "./net.js";
+import { rails } from "./rail.js";
 import { BN, BS, Picked, SHADOW, V, blocks } from "./blocks.js";
 
 const STEPS = [1, 2, 4, 8];
@@ -128,6 +129,24 @@ export class Terrain {
       for (const [u, v] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
         const a = (y + v + M) * Qn + x + u + M;
         if (W.H[a] < 0.06) now.push(a);
+      }
+    }
+    // A tunnel whose roof reaches above the water line would fill with water where the ground over it is low
+    // (cities from before cover() in net.js). It is dry inside.
+    const o = {};
+    for (const s of [...list, ...rails]) if (s.k === 2) {
+      const w = ROADS[s.t].tw + 0.15, m = Math.max(1, Math.ceil(s.g.L / 0.25));
+      for (let i = 0; i <= m; i++) {
+        pointAt(s, s.g.L * i / m, o);
+        if (o.h + 0.3 < -0.02) continue;
+        for (const f of [-1, 0, 1]) {
+          const fx = o.x - o.ty * f * w, fy = o.y + o.tx * f * w;
+          for (const cy of [Math.floor(fy), Math.ceil(fy)]) for (const cx of [Math.floor(fx), Math.ceil(fx)]) {
+            if (cx < -M || cy < -M || cx > N + M || cy > N + M) continue;
+            const a = (cy + M) * Qn + cx + M;
+            if (W.H[a] < 0.06) now.push(a);
+          }
+        }
       }
     }
     // beside a stone bank the water is deep right up to the wall

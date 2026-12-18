@@ -6,7 +6,7 @@ import { model } from "./models.js";
 import { LodPool, clearBlocks, joinBlock, leaveBlock } from "./blocks.js";
 import { U } from "./mats.js";
 import { R, ZC, camUpdate, farthest, frame, ghost, pick, ray, resize, setHour, setOverlay, setQuality, showRoad, showTiles, thumbStep, updateFar, updateRoads, updateTerrain, updateTrees, updateZones } from "./render.js";
-import { C2, afford, areaPrice, areasAllowed, at, canPlace, cells, deposit, poolAt, curved, date, dirty, ev, facing, fireTick, f, fits, frontage, grant, modelId, pay, place, removeB, setB } from "./city.js";
+import { C2, access, afford, areaPrice, areasAllowed, at, canPlace, cells, deposit, poolAt, curved, date, dirty, ev, facing, fireTick, f, fits, frontage, grant, modelId, pay, place, removeB, setB } from "./city.js";
 import { along, curveTable, channel, high, land, list, nearest, net, nodeNear, roadLength, softLand } from "./net.js";
 import { LINES, ROADS, WAYS } from "./roadinfo.js";
 import { joint, lineAt } from "./grid.js";
@@ -1062,7 +1062,7 @@ function ghostAt(p) {
     G2.gp = { x: X, y: Y, r: q.rot, w: c.w, d: c.d, o: 1, why };
     ghost("S_" + t.s, q.x - HALF, Math.max(0, softLand(q.x, q.y, 0.8)) + 0.06, q.y - HALF, q.rot * Math.PI / 2, !why);
     showTiles(null);
-    cost(c.cost, why || dig(t.s, X, Y, c.w, c.d), px, py);
+    cost(c.cost, why || dig(t.s, X, Y, c.w, c.d, q.rot, 1), px, py);
     return;
   }
   const why = canPlace(t.s, x, y, r);
@@ -1074,19 +1074,20 @@ function ghostAt(p) {
   for (let j = y; j < y + d; j++) for (let i = x; i < x + w; i++) if (inMap(i, j)) L.push([i, j, ok ? OK : NO]);
   const rad = c.park ? c.park[0] : 0;
   showTiles(L);
-  cost(c.cost, why || dig(t.s, x, y, w, d), px, py);
+  cost(c.cost, why || dig(t.s, x, y, w, d, r), px, py);
 }
 
 // what a mine or a forestry camp would find here
-function dig(s, x, y, w, d) {
-  const c = S[s];
+function dig(s, x, y, w, d, rot = 0, o = 0) {
+  const c = S[s], r = !c.rig && !c.off && access({ x, y, w, d, fw: c.w, fd: c.d, rot, o });
+  if (r && !ROADS[r.s.t].util && !access({ x, y, w, d, fw: c.w, fd: c.d, rot, o }, true)) return `Only a country road reaches it, with no wires or pipes: ${c.power ? "its power can not reach the city" : c.water || c.sewage ? "its water can not reach the city" : "it will get no power or water"}. Upgrade the road to a street.`;
   if (c.wood) return `Click to build: ${Math.round(Math.min(1, yieldOf({ s, x, y, w, d })) * 100)}% of full output with the trees here`;
   if (c.pool) {
     const q = poolAt(x + w / 2, y + d / 2, c.pool);
     if (!q.why) return `Click to build: ${fmt(q.left)} t of oil below`;
   }
-  const o = c.ore && deposit(x + w / 2, y + d / 2, c.ore);
-  return o?.left ? `Click to build: ${fmt(o.left)} t of ${GOODS[o.k].n.toLowerCase()} below` : "";
+  const ore = c.ore && deposit(x + w / 2, y + d / 2, c.ore);
+  return ore?.left ? `Click to build: ${fmt(ore.left)} t of ${GOODS[ore.k].n.toLowerCase()} below` : "";
 }
 
 function confirmGhost() {

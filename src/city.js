@@ -372,8 +372,9 @@ function setRoad(x, y, t) {
 }
 
 // where a building meets the road: its front first, then any other side. { s: segment, p: distance along, side }
-function access(b) {
-  const q = box(b), F = (u, v) => [q.x + u * q.c + v * q.s, q.y - u * q.s + v * q.c], ok = (s) => s.k === 0 && ROADS[s.t].zone;
+// util: only roads with pipes and wires count
+function access(b, util) {
+  const q = box(b), F = (u, v) => [q.x + u * q.c + v * q.s, q.y - u * q.s + v * q.c], ok = (s) => s.k === 0 && ROADS[s.t].zone && (!util || ROADS[s.t].util);
   const L = [F(0, q.d), F(q.w, 0), F(0, -q.d), F(-q.w, 0)];
   for (let i = 0; i < b.fw; i++) L.push(F(i + 0.5 - q.w, q.d), F(i + 0.5 - q.w, -q.d));
   for (let i = 0; i < b.fd; i++) L.push(F(q.w, i + 0.5 - q.d), F(-q.w, i + 0.5 - q.d));

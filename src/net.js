@@ -710,9 +710,19 @@ export function cover(segs, touch) {
       for (const o of [-1, -0.5, 0, 0.5, 1]) {
         const fx = p.x - p.ty * o * (T.tw + 0.2), fy = p.y + p.tx * o * (T.tw + 0.2);
         for (const cy of [Math.floor(fy), Math.ceil(fy)]) for (const cx of [Math.floor(fx), Math.ceil(fx)]) {
-          const j = hi(cx, cy);
-          if (W.H[j] === undefined || W.H[j] < -0.02 || W.H[j] >= want) continue;
-          let busy = false;
+          const j = hi(cx, cy), H = W.H[j];
+          if (H === undefined || H >= want) continue;
+          let busy = false, wet = H < -0.06;
+          for (const [a, b] of [[0, 0], [-1, 0], [0, -1], [-1, -1]]) if (inMap(cx + a, cy + b) && W.water[idx(cx + a, cy + b)]) wet = true;
+          if (wet) {
+            // under water the bed goes down out of the way instead, so the tube stands clear
+            const bed = Math.round((p.h - 0.1) * 100) / 100;
+            if (H > bed && Math.abs(o) < 1) {
+              touch(j, bed);
+              n++;
+            }
+            continue;
+          }
           for (const [a, b] of [[0, 0], [-1, 0], [0, -1], [-1, -1]]) if (inMap(cx + a, cy + b) && W.bid[idx(cx + a, cy + b)]) busy = true;
           // where something runs over the tunnel, that has the say
           const over = (q) => q.k < 2 && project(q.g, cx, cy).d < ROADS[q.t].tw + 0.7;

@@ -1477,8 +1477,8 @@
     W.ver.zone++;
     W.ver.tree++;
   }
-  function access(b) {
-    const q = box(b), F2 = (u, v) => [q.x + u * q.c + v * q.s, q.y - u * q.s + v * q.c], ok = (s) => s.k === 0 && ROADS[s.t].zone;
+  function access(b, util) {
+    const q = box(b), F2 = (u, v) => [q.x + u * q.c + v * q.s, q.y - u * q.s + v * q.c], ok = (s) => s.k === 0 && ROADS[s.t].zone && (!util || ROADS[s.t].util);
     const L2 = [F2(0, q.d), F2(q.w, 0), F2(0, -q.d), F2(-q.w, 0)];
     for (let i = 0; i < b.fw; i++) L2.push(F2(i + 0.5 - q.w, q.d), F2(i + 0.5 - q.w, -q.d));
     for (let i = 0; i < b.fd; i++) L2.push(F2(q.w, i + 0.5 - q.d), F2(-q.w, i + 0.5 - q.d));
@@ -2256,9 +2256,18 @@
         for (const o of [-1, -0.5, 0, 0.5, 1]) {
           const fx = p.x - p.ty * o * (T2.tw + 0.2), fy = p.y + p.tx * o * (T2.tw + 0.2);
           for (const cy of [Math.floor(fy), Math.ceil(fy)]) for (const cx of [Math.floor(fx), Math.ceil(fx)]) {
-            const j = hi(cx, cy);
-            if (W.H[j] === void 0 || W.H[j] < -0.02 || W.H[j] >= want) continue;
-            let busy2 = false;
+            const j = hi(cx, cy), H = W.H[j];
+            if (H === void 0 || H >= want) continue;
+            let busy2 = false, wet2 = H < -0.06;
+            for (const [a, b] of [[0, 0], [-1, 0], [0, -1], [-1, -1]]) if (inMap(cx + a, cy + b) && W.water[idx(cx + a, cy + b)]) wet2 = true;
+            if (wet2) {
+              const bed = Math.round((p.h - 0.1) * 100) / 100;
+              if (H > bed && Math.abs(o) < 1) {
+                touch3(j, bed);
+                n3++;
+              }
+              continue;
+            }
             for (const [a, b] of [[0, 0], [-1, 0], [0, -1], [-1, -1]]) if (inMap(cx + a, cy + b) && W.bid[idx(cx + a, cy + b)]) busy2 = true;
             const over = (q) => q.k < 2 && project(q.g, cx, cy).d < ROADS[q.t].tw + 0.7;
             if (busy2 || nearest(cx, cy, 1.6, over) || nearestRail(cx, cy, 1.6, over)) continue;
@@ -6920,6 +6929,22 @@ if(d.y<0.)c=mix(c,uHor*.6,smoothstep(0.,-.25,d.y)); gl_FragColor=vec4(c,1.);
         for (const [u, v] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
           const a = (y + v + M) * Qn + x + u + M;
           if (W.H[a] < 0.06) now.push(a);
+        }
+      }
+      const o = {};
+      for (const s of [...list, ...rails]) if (s.k === 2) {
+        const w = ROADS[s.t].tw + 0.15, m = Math.max(1, Math.ceil(s.g.L / 0.25));
+        for (let i = 0; i <= m; i++) {
+          pointAt(s, s.g.L * i / m, o);
+          if (o.h + 0.3 < -0.02) continue;
+          for (const f2 of [-1, 0, 1]) {
+            const fx = o.x - o.ty * f2 * w, fy = o.y + o.tx * f2 * w;
+            for (const cy of [Math.floor(fy), Math.ceil(fy)]) for (const cx of [Math.floor(fx), Math.ceil(fx)]) {
+              if (cx < -M || cy < -M || cx > N + M || cy > N + M) continue;
+              const a = (cy + M) * Qn + cx + M;
+              if (W.H[a] < 0.06) now.push(a);
+            }
+          }
         }
       }
       const deep = [];
@@ -12063,9 +12088,18 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
             for (const o of [-1, -0.5, 0, 0.5, 1]) {
               const fx = p.x - p.ty * o * (T2.tw + 0.2), fy = p.y + p.tx * o * (T2.tw + 0.2);
               for (const cy of [Math.floor(fy), Math.ceil(fy)]) for (const cx of [Math.floor(fx), Math.ceil(fx)]) {
-                const j = hi2(cx, cy);
-                if (W2.H[j] === void 0 || W2.H[j] < -0.02 || W2.H[j] >= want) continue;
-                let busy22 = false;
+                const j = hi2(cx, cy), H = W2.H[j];
+                if (H === void 0 || H >= want) continue;
+                let busy22 = false, wet22 = H < -0.06;
+                for (const [a, b] of [[0, 0], [-1, 0], [0, -1], [-1, -1]]) if (inMap2(cx + a, cy + b) && W2.water[idx2(cx + a, cy + b)]) wet22 = true;
+                if (wet22) {
+                  const bed = Math.round((p.h - 0.1) * 100) / 100;
+                  if (H > bed && Math.abs(o) < 1) {
+                    touch22(j, bed);
+                    n3++;
+                  }
+                  continue;
+                }
                 for (const [a, b] of [[0, 0], [-1, 0], [0, -1], [-1, -1]]) if (inMap2(cx + a, cy + b) && W2.bid[idx2(cx + a, cy + b)]) busy22 = true;
                 const over = (q) => q.k < 2 && project2(q.g, cx, cy).d < ROADS2[q.t].tw + 0.7;
                 if (busy22 || nearest2(cx, cy, 1.6, over) || nearestRail2(cx, cy, 1.6, over)) continue;
@@ -13128,8 +13162,8 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         W2.ver.zone++;
         W2.ver.tree++;
       }
-      function access2(b) {
-        const q = box3(b), F2 = (u, v) => [q.x + u * q.c + v * q.s, q.y - u * q.s + v * q.c], ok = (s) => s.k === 0 && ROADS2[s.t].zone;
+      function access2(b, util) {
+        const q = box3(b), F2 = (u, v) => [q.x + u * q.c + v * q.s, q.y - u * q.s + v * q.c], ok = (s) => s.k === 0 && ROADS2[s.t].zone && (!util || ROADS2[s.t].util);
         const L2 = [F2(0, q.d), F2(q.w, 0), F2(0, -q.d), F2(-q.w, 0)];
         for (let i = 0; i < b.fw; i++) L2.push(F2(i + 0.5 - q.w, q.d), F2(i + 0.5 - q.w, -q.d));
         for (let i = 0; i < b.fd; i++) L2.push(F2(q.w, i + 0.5 - q.d), F2(-q.w, i + 0.5 - q.d));
@@ -13646,7 +13680,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         for (const b of C22.b.values()) {
           const r = b.rt = access2(b);
           b.net = r ? r.s.cm : 0;
-          b.un = r ? r.s.um : 0;
+          b.un = !r ? 0 : r.s.um || access2(b, true)?.s.um || 0;
         }
         dirty2.net = false;
       }
@@ -17372,8 +17406,12 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     }
     open("insp", h + `</div><footer><button class="btn red" data-a="raze-sel">Bulldoze${s ? " and recover " + money(s.cost * 0.25) : ""}</button></footer>`);
   }
-  var PR = { road: "No street connection.", power: "No electricity.", water: "No running water.", trash: "Garbage is not being collected.", sewage: "Sewage is backing up.", workers: "Cannot find enough workers.", sad: "Close to moving out.", sea: "Ships cannot get here. The water must be wide enough, with no low bridge on the way to the open sea.", pipe: "Its oil has no way ashore. Lay an oil pipeline to a street or a works, or open a cargo harbour.", rail: "No trains yet. Join it by track to another station, or run the track to the edge of the map.", freight: "No trains yet. Run its track to the edge of the map, where the railway joins the region." };
-  var prob = (b) => b.s && b.prob === "road" ? `<p class="al">${b.net === 0 ? PR.road : "Not joined by road to the highway, so its goods can not leave."}</p>` : b.prob === "sea" && b.s && berthOf(b).why ? `<p class="al">${berthOf(b).why.replace(/\.?$/, ".")}</p>` : b.prob && PR[b.prob] ? `<p class="al">${PR[b.prob]}</p>` : b.s && (!b.pw || !b.wa) ? `<p class="al">${b.pw ? PR.water : PR.power}</p>` : "";
+  var PR = { util: "No electricity or water: it only touches a country road, which has no wires or pipes. Upgrade that road to a street, or join the building to one.", road: "No street connection.", power: "No electricity.", water: "No running water.", trash: "Garbage is not being collected.", sewage: "Sewage is backing up.", workers: "Cannot find enough workers.", sad: "Close to moving out.", sea: "Ships cannot get here. The water must be wide enough, with no low bridge on the way to the open sea.", pipe: "Its oil has no way ashore. Lay an oil pipeline to a street or a works, or open a cargo harbour.", rail: "No trains yet. Join it by track to another station, or run the track to the edge of the map.", freight: "No trains yet. Run its track to the edge of the map, where the railway joins the region." };
+  var bare = (b) => {
+    const r = access(b);
+    return !!r && !ROADS[r.s.t].util && !access(b, true);
+  };
+  var prob = (b) => (!b.pw || !b.wa) && bare(b) ? `<p class="al">${PR.util}</p>` : b.s && b.prob === "road" ? `<p class="al">${b.net === 0 ? PR.road : "Not joined by road to the highway, so its goods can not leave."}</p>` : b.prob === "sea" && b.s && berthOf(b).why ? `<p class="al">${berthOf(b).why.replace(/\.?$/, ".")}</p>` : b.prob && PR[b.prob] ? `<p class="al">${PR[b.prob]}</p>` : b.s && (!b.pw || !b.wa) ? `<p class="al">${b.pw ? PR.water : PR.power}</p>` : "";
   function hint2(b) {
     if ((b.sc || 0) >= b.need) return "Ready. Work starts once the building is full and content.";
     const a = (k) => avg(b, k) * (C2.capf?.[k] ?? 1);
@@ -18760,7 +18798,7 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
       G2.gp = { x: X, y: Y, r: q.rot, w: c.w, d: c.d, o: 1, why: why2 };
       ghost("S_" + t3.s, q.x - HALF, Math.max(0, softLand(q.x, q.y, 0.8)) + 0.06, q.y - HALF, q.rot * Math.PI / 2, !why2);
       showTiles(null);
-      cost2(c.cost, why2 || dig(t3.s, X, Y, c.w, c.d), px, py2);
+      cost2(c.cost, why2 || dig(t3.s, X, Y, c.w, c.d, q.rot, 1), px, py2);
       return;
     }
     const why = canPlace(t3.s, x, y, r);
@@ -18772,17 +18810,18 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     for (let j = y; j < y + d; j++) for (let i = x; i < x + w; i++) if (inMap(i, j)) L2.push([i, j, ok ? OK : NO]);
     const rad = c.park ? c.park[0] : 0;
     showTiles(L2);
-    cost2(c.cost, why || dig(t3.s, x, y, w, d), px, py2);
+    cost2(c.cost, why || dig(t3.s, x, y, w, d, r), px, py2);
   }
-  function dig(s, x, y, w, d) {
-    const c = S[s];
+  function dig(s, x, y, w, d, rot = 0, o = 0) {
+    const c = S[s], r = !c.rig && !c.off && access({ x, y, w, d, fw: c.w, fd: c.d, rot, o });
+    if (r && !ROADS[r.s.t].util && !access({ x, y, w, d, fw: c.w, fd: c.d, rot, o }, true)) return `Only a country road reaches it, with no wires or pipes: ${c.power ? "its power can not reach the city" : c.water || c.sewage ? "its water can not reach the city" : "it will get no power or water"}. Upgrade the road to a street.`;
     if (c.wood) return `Click to build: ${Math.round(Math.min(1, yieldOf({ s, x, y, w, d })) * 100)}% of full output with the trees here`;
     if (c.pool) {
       const q = poolAt(x + w / 2, y + d / 2, c.pool);
       if (!q.why) return `Click to build: ${fmt(q.left)} t of oil below`;
     }
-    const o = c.ore && deposit(x + w / 2, y + d / 2, c.ore);
-    return o?.left ? `Click to build: ${fmt(o.left)} t of ${GOODS[o.k].n.toLowerCase()} below` : "";
+    const ore = c.ore && deposit(x + w / 2, y + d / 2, c.ore);
+    return ore?.left ? `Click to build: ${fmt(ore.left)} t of ${GOODS[ore.k].n.toLowerCase()} below` : "";
   }
   function confirmGhost() {
     const g = G2.gp, t3 = G2.tool;

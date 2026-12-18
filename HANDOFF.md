@@ -70,12 +70,19 @@ Nothing that `worker.js` imports may use `THREE` or the page. The build warns if
 - To change roads, edit `net` and call `applyNet()` in `lay.js`. It levels the ground, rounds the numbers so page
   and worker agree, clears buildings in the way and marks everything that must be redone. The whole network is
   sent to the worker.
-- Road types are in `roadinfo.js`. `util: 0` means no pipes or wires underneath (country road).
+- Road types are in `roadinfo.js`. `util: 0` means no pipes or wires underneath (country road). A building gets
+  power and water through `b.un`, from its access road or, failing that, any other side that touches a road with
+  utilities (`access(b, true)` in `city.js`). The info panel and the placing hint say so when only a country road
+  reaches a building.
 - Buildings on curved roads have `b.o = 1`, float `x, y` and a `rot` that is not whole. Use `cells(b)` for the
   tiles of any building, never a loop over `x..x+w`.
 - Tunnel mouths: `holes()` in `roads.js` replaces the ground tiles there with a finer patch.
-- `cover()` in `net.js` keeps the ground over a tunnel above its roof, away from the mouths, from water, from buildings
-  and from anything that crosses over it. It runs in `levelLand()` and when a city loads.
+- `cover()` in `net.js` keeps the ground over a tunnel above its roof, away from the mouths, from buildings
+  and from anything that crosses over it. Under water (a water tile next to the corner) it lowers the bed below the
+  road instead, so the tube stands clear. It runs in `levelLand()` and when a city loads, which mends older cities.
+- The sea is one flat sheet at height 0 that shows wherever the ground is below it. `drain()` in `terrain.js` tells it
+  that road tiles, and tunnels whose roof reaches above the water line, are dry. Without that an old tunnel near a
+  river filled with water.
 - Upgrade changes the whole stretch between junctions (`stretch()` in `lay.js`). Special buildings in the way are
   pulled down after a second click (`sure` in `game.js`), and Undo puts them back (`u.back`). The Lights mode of the
   road bar turns traffic lights on or off at a junction.

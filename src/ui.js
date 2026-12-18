@@ -11,7 +11,7 @@ import { ROADS, laneOff } from "./roadinfo.js";
 import { R, RAMP, setQuality, setScale, thumb } from "./render.js";
 import { answer } from "./econ.js";
 import { cause, cityTab, dealTab, grade, makes, marketTab, plantRows } from "./ecoui.js";
-import { BONDS, bond, hook, C2, LOANS, afford, areaPrice, areasAllowed, avg, capOf, date, ev, grant, loan, monthly, removeB, tier, unlocked } from "./city.js";
+import { BONDS, bond, hook, C2, LOANS, access, afford, areaPrice, areasAllowed, avg, capOf, date, ev, grant, loan, monthly, removeB, tier, unlocked } from "./city.js";
 import { CATS, LEVELS, POLICIES, S, ZONES } from "./catalog.js";
 import { play, setOn, snd } from "./audio.js";
 import { roadSet, G2, VIEWS, confirmGhost, doUndo, drive2, getSel, loadCity, newCity, rotateGhost, select, setSpeed, setTool, setView2, takeLine, titleScene } from "./game.js";
@@ -358,8 +358,13 @@ function inspect(b, quiet) {
   open("insp", h + `</div><footer><button class="btn red" data-a="raze-sel">Bulldoze${s ? " and recover " + money(s.cost * 0.25) : ""}</button></footer>`);
 }
 
-var PR = { road: "No street connection.", power: "No electricity.", water: "No running water.", trash: "Garbage is not being collected.", sewage: "Sewage is backing up.", workers: "Cannot find enough workers.", sad: "Close to moving out.", sea: "Ships cannot get here. The water must be wide enough, with no low bridge on the way to the open sea.", pipe: "Its oil has no way ashore. Lay an oil pipeline to a street or a works, or open a cargo harbour.", rail: "No trains yet. Join it by track to another station, or run the track to the edge of the map.", freight: "No trains yet. Run its track to the edge of the map, where the railway joins the region." };
-var prob = (b) => b.s && b.prob === "road" ? `<p class="al">${b.net === 0 ? PR.road : "Not joined by road to the highway, so its goods can not leave."}</p>` : b.prob === "sea" && b.s && berthOf(b).why ? `<p class="al">${berthOf(b).why.replace(/\.?$/, ".")}</p>` : b.prob && PR[b.prob] ? `<p class="al">${PR[b.prob]}</p>` : b.s && (!b.pw || !b.wa) ? `<p class="al">${b.pw ? PR.water : PR.power}</p>` : "";
+var PR = { util: "No electricity or water: it only touches a country road, which has no wires or pipes. Upgrade that road to a street, or join the building to one.", road: "No street connection.", power: "No electricity.", water: "No running water.", trash: "Garbage is not being collected.", sewage: "Sewage is backing up.", workers: "Cannot find enough workers.", sad: "Close to moving out.", sea: "Ships cannot get here. The water must be wide enough, with no low bridge on the way to the open sea.", pipe: "Its oil has no way ashore. Lay an oil pipeline to a street or a works, or open a cargo harbour.", rail: "No trains yet. Join it by track to another station, or run the track to the edge of the map.", freight: "No trains yet. Run its track to the edge of the map, where the railway joins the region." };
+// it touches no road with wires and pipes, only a country road
+var bare = (b) => {
+  const r = access(b);
+  return !!r && !ROADS[r.s.t].util && !access(b, true);
+};
+var prob = (b) => (!b.pw || !b.wa) && bare(b) ? `<p class="al">${PR.util}</p>` : b.s && b.prob === "road" ? `<p class="al">${b.net === 0 ? PR.road : "Not joined by road to the highway, so its goods can not leave."}</p>` : b.prob === "sea" && b.s && berthOf(b).why ? `<p class="al">${berthOf(b).why.replace(/\.?$/, ".")}</p>` : b.prob && PR[b.prob] ? `<p class="al">${PR[b.prob]}</p>` : b.s && (!b.pw || !b.wa) ? `<p class="al">${b.pw ? PR.water : PR.power}</p>` : "";
 
 function hint2(b) {
   if ((b.sc || 0) >= b.need) return "Ready. Work starts once the building is full and content.";

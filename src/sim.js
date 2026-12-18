@@ -49,7 +49,8 @@ function network() {
   for (const b of C2.b.values()) {
     const r = b.rt = access(b);
     b.net = r ? r.s.cm : 0;
-    b.un = r ? r.s.um : 0;
+    // on a country road, any other side that touches a street brings power and water
+    b.un = !r ? 0 : r.s.um || access(b, true)?.s.um || 0;
   }
   dirty.net = false;
 }
