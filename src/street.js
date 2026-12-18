@@ -1,5 +1,5 @@
 // Brightwater: street.js
-import { HALF, N, clamp, hash2, idx, inMap, lerp } from "./util.js";
+import { HALF, N, clamp, hash2, idx, inMap, lerp, onSize } from "./util.js";
 import { W, corner, ground } from "./world.js";
 import { along, high, list, net, roadAt } from "./net.js";
 import { ROADS, laneOff } from "./roadinfo.js";
@@ -106,7 +106,7 @@ function solid(x, z) {
   }
   if (W.bid[i]) return 0;
   // the roundabout island is a kerb you can drive over, but not its trees
-  if (g < -0.015 && !W.edge[i]) return 2;
+  if (g < -0.015 && W.edge[i] !== 1) return 2;
   const t = W.road[i] || W.over[i] ? 0 : W.tree[i];
   for (let k = 0; k < t; k++) if (Math.hypot(u - tx3 - hash2(tx3, ty, 31 + k * 7) * 0.8 - 0.1, v - ty - hash2(tx3, ty, 57 + k * 7) * 0.8 - 0.1) < 0.035) return 1;
   return 0;
@@ -592,6 +592,10 @@ var mc;
 var mv = "";
 var mt = 0;
 var MS = 7;
+onSize(() => {
+  mc = null;
+  MS = N > 256 ? 5 : 7; // some phones refuse very large canvases
+});
 
 function mapBase() {
   const v = W.ver.road + "/" + C2.b.size + "/" + W.ver.terrain;

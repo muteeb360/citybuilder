@@ -1,13 +1,20 @@
 // Brightwater: ui.js
 import { horn, leave, setView, use } from "./street.js";
-import { clamp, fmt, money } from "./util.js";
-import { MAPS } from "./world.js";
+import { HALF, clamp, fmt, money } from "./util.js";
+import { berthOf, ferryLines } from "./nav.js";
+import { landChoice, openLand, setLand, surprise } from "./landui.js";
+import { LINES, WAYS } from "./roadinfo.js";
+import { lineAt } from "./grid.js";
+import { HUE } from "./lines.js";
+import { landName } from "./world.js";
 import { ROADS, laneOff } from "./roadinfo.js";
 import { R, RAMP, setQuality, setScale, thumb } from "./render.js";
-import { C2, LOANS, afford, areaPrice, areasAllowed, avg, capOf, date, dirty, ev, grant, loan, monthly, removeB, tier, unlocked } from "./city.js";
+import { answer } from "./econ.js";
+import { cause, cityTab, dealTab, grade, makes, marketTab, plantRows } from "./ecoui.js";
+import { BONDS, bond, hook, C2, LOANS, afford, areaPrice, areasAllowed, avg, capOf, date, ev, grant, loan, monthly, removeB, tier, unlocked } from "./city.js";
 import { CATS, LEVELS, POLICIES, S, ZONES } from "./catalog.js";
 import { play, setOn, snd } from "./audio.js";
-import { roadSet, G2, VIEWS, confirmGhost, doUndo, drive2, getSel, loadCity, newCity, rotateGhost, select, setSpeed, setTool, setView2, titleScene } from "./game.js";
+import { roadSet, G2, VIEWS, confirmGhost, doUndo, drive2, getSel, loadCity, newCity, rotateGhost, select, setSpeed, setTool, setView2, takeLine, titleScene } from "./game.js";
 import { fresh, smooth, smoothOn } from "./smooth.js";
 import { copyPerf, perfOn, showPerf } from "./perf.js";
 import { SLOTS, list, pack, save } from "./save.js";
@@ -27,7 +34,10 @@ var I = {
   school: '<path d="m2 9 10-5 10 5-10 5zM6 11v5c3 3 9 3 12 0v-5M22 9v6"/>',
   parks: '<path d="M12 21v-6M12 15c-5 0-7-3-7-6s3-6.500 7-6.500S19 6 19 9s-2 6-7 6z"/>',
   transit: '<path d="M6 3h12a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM4 11h16M8 18l-2 3M16 18l2 3M8 14.500h.01M16 14.500h.01"/>',
+  trade: '<path d="m3 9 9-6 9 6v12H3zM9 21v-7h6v7M12 7.500v2.500"/>',
+  eco: '<path d="M3 17l5.500-6 4 4L21 6M15 6h6v6"/>',
   marks: '<path d="m12 2 3 6.500 7 .8-5.200 4.800L18.200 21 12 17.500 5.800 21l1.400-6.900L2 9.300l7-.8z"/>',
+  port: '<path d="M12 2a2.500 2.500 0 0 1 1.2 4.7V9H17v2h-3.800v8.400c2.700-.4 4.800-2 5.500-4.400l-1.900.8.2-3.800 4 3-1 .4C19 19.500 16 22 12 22s-7-2.500-8-6.600l-1-.4 4-3 .2 3.800-1.900-.8c.7 2.400 2.800 4 5.500 4.400V11H7V9h3.800V6.700A2.500 2.500 0 0 1 12 2z"/>',
   land: '<path d="m2 19 7-12 4.500 7 2.500-3.500L22 19z"/>',
   raze: '<path d="M3 17h11v-6H8L6 7H3zM14 13l3-1 4 6h-7M5 20.500h.01M11 20.500h.01"/>',
   view: '<path d="M2 12s3.500-7 10-7 10 7 10 7-3.500 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
@@ -58,7 +68,7 @@ var bname = (b) => b.s ? S[b.s].n : { R1: b.w * b.d >= 4 ? "Terraced homes" : "H
 function build() {
   G3 = G2;
   $2("#cats").innerHTML = CATS.map((c) => `<button class="cat" data-a="cat" data-v="${c.k}" data-k="${c.k}" aria-label="${c.n}">${ic2(c.k)}<span>${c.n}</span></button>`).join("") + `<button class="cat" data-a="raze" data-k="raze" id="b-raze" aria-label="Bulldoze">${ic2("raze")}<span>Bulldoze</span></button>`;
-  $2("#tools").innerHTML = [["view", "Info views"], ["budget", "Budget"], ["undo", "Undo"], ["photo", "Photo mode"], ["mute", "Sound"], ["menu", "Menu"]].map(([k, n]) => `<button class="rb" data-a="${k === "mute" ? "sound" : k}" id="b-${k}" title="${n}" aria-label="${n}">${ic2(k)}</button>`).join("");
+  $2("#tools").innerHTML = [["view", "Info views"], ["budget", "Budget"], ["eco", "Economy"], ["undo", "Undo"], ["photo", "Photo mode"], ["mute", "Sound"], ["menu", "Menu"]].map(([k, n]) => `<button class="rb" data-a="${k === "mute" ? "sound" : k}" id="b-${k}" title="${n}" aria-label="${n}">${ic2(k)}</button>`).join("");
   $2("#spd").innerHTML = [["pause", 0, "Pause"], ["p1", 1, "Normal speed"], ["p2", 2, "Fast"], ["p3", 4, "Very fast"]].map(([k, v, n]) => `<button data-a="speed" data-v="${v}" title="${n}" aria-label="${n}">${ic2(k, 18)}</button>`).join("");
   $2("#chips").innerHTML = `<button class="chip" data-a="budget" title="Treasury">${ic2("coin", 20)}<b id="s-money"></b><i id="s-net"></i></button><button class="chip" data-a="stats" title="Residents">${ic2("people", 20)}<b id="s-pop"></b></button><button class="chip" data-a="viewset" data-v="happy" title="Happiness">${ic2("smile", 20)}<b id="s-hap"></b></button>`;
   document.querySelectorAll("[data-ic]").forEach((e) => e.insertAdjacentHTML("afterbegin", ic2(e.dataset.ic, 26)));
@@ -103,6 +113,8 @@ function refresh() {
   }
   if (sheet === "insp") inspect(getSel(), true);
   else if (sheet === "budget" && tab === "sum") budget2(true);
+  else if (sheet === "eco") eco();
+  $2("#b-eco").classList.toggle("dot", C2.eco.offers.length > 0);
   if (cat) lockTray();
 }
 
@@ -133,22 +145,31 @@ function openCat(k) {
   if (k === "roads") h = [1, 4, 2, 5, 6, 8, 3, 9, 7].map((i) => ROADS[i]).map((r) => card("road", r.id, r.name, money(r.cost) + " a tile", roadPic(r.id), r.lvl || 0, 0, r.text)).join("");
   else if (k === "zones") h = ZONES.slice(1).map((z, i) => card("zone", i + 1, z.name, z.den, `<i class="zp" style="--z:${ZCOL[i + 1]}">${zonePic(i + 1)}</i>`, z.lvl, 0, z.text)).join("") + card("zone", 0, "Clear zone", "removes zoning", `<i class="zp" style="--z:#c9cfcc">${ic2("close", 30)}</i>`, 0, 0, "Erase zoning from empty land.");
   else if (k === "land") h = card("area", 1, "Buy district", money(areaPrice()), ic2("zones", 38), 0, 0, "Expand onto neighbouring land.") + [["tree", "Plant trees", "§12 a tile", "parks"], ["up", "Raise land", "§35 a tile", "land"], ["down", "Lower land", "§35 a tile", "water"], ["flat", "Level land", "§35 a tile", "menu"]].map((a) => card("land", a[0], a[1], a[2], ic2(a[3], 38), 0, 0, { tree: "Soaks up smoke and lifts land value.", up: "Hold to build hills.", down: "Dig below sea level to make water.", flat: "Smooths slopes to the height where you start." }[a[0]])).join("") + [["meteor", "Meteor"], ["tornado", "Tornado"], ["quake", "Earthquake"]].map((a) => card("disaster", a[0], a[1], "disaster", ic2("disaster", 38), 0, 0, "Cause trouble on purpose. Cannot be undone.")).join("");
-  else h = Object.entries(S).filter(([, s]) => s.c === k).map(([id, s]) => card("svc", id, s.n, money(s.cost), thumbs[id] ? `<img alt="" src="${thumbs[id]}">` : `<img alt="" data-t="${id}">`, s.lvl, s.cost, s.t)).join("");
-  $2("#tray").innerHTML = `${k === "roads" ? '<div id="rb"></div>' : ""}<div class="row">${h}</div><p id="tip"></p>`;
+  else h = (k === "port" ? WAYS.slice(1).map((w) => card("way", w.id, w.name, money(w.cost) + " a tile", wayPic(w), w.lvl || 0, 0, w.text)).join("") + card("way", 0, "Fill in", "a river or canal you dug", ic2("close", 34), 0, 0, "Turns a river or canal you dug back into land.") : "") + Object.entries(S).filter(([, s]) => s.c === k).map(([id, s]) => card("svc", id, s.n, money(s.cost), thumbs[id] ? `<img alt="" src="${thumbs[id]}">` : `<img alt="" data-t="${id}">`, s.lvl, s.cost, s.t)).join("");
+  if (LINEUP[k]) {
+    // pipelines come after the wells and rigs they join
+    const L = LINEUP[k].map((i) => LINES[i]).map((l) => card("grid", l.id, l.n, money(l.cost) + " a tile", linePic(l), l.lvl || 0, 0, l.text)).join("") + card("grid", 0, "Take away", "a pipeline", ic2("close", 34), 0, 0, "Click an oil pipeline to take it away.");
+    h = k === "trade" ? h.replace(/(<button class="card" data-a="svc" data-v="refinery")/, L + "$1") : h + L;
+  }
+  $2("#tray").innerHTML = `${k === "roads" || LINEUP[k] || k === "port" ? '<div id="rb"></div>' : ""}<div class="row">${h}</div><p id="tip"></p>`;
   $2("#tray").hidden = false;
+  // the legend of a view sits just above the tray, however tall that is
+  sized ||= new ResizeObserver(([e]) => e.target.offsetHeight && document.documentElement.style.setProperty("--tray", e.target.offsetHeight + "px"));
+  sized.observe($2("#tray"));
   document.querySelectorAll(".cat").forEach((b) => b.setAttribute("aria-pressed", b.dataset.k === k));
   lockTray();
   $2("#tray").querySelectorAll("img[data-t]").forEach((im) => thumb("S_" + im.dataset.t).then((u) => {
     thumbs[im.dataset.t] = u;
     im.src = u;
   }));
-  const t = { roads: "Click or drag to lay a road.", zones: "Drag a box beside a street. Buildings arrive when there is demand.", land: "Expand, plant and shape the land." }[k];
+  const t = { roads: "Click or drag to lay a road.", zones: "Drag a box beside a street. Buildings arrive when there is demand.", land: "Expand, plant and shape the land.", port: "Dig rivers and canals, or open a harbour. Harbours must stand on the water and touch a road." }[k];
   tipD = t || "Pick a building, then click a spot that touches a street.";
   tip(tipD);
   if (k === "roads") {
     setTool({ k: "road", t: 1 });
     roadBar();
   }
+  if (k === "port" || LINEUP[k]) roadBar();
 }
 
 var tipD = "";
@@ -184,9 +205,28 @@ var roadPic = (t) => {
 
 // drawing modes, height and snapping for the road tools
 var MODES = [["line", "Straight", "M4 20 20 4", "Click to start, click to finish. The next stretch carries on from there."], ["curve", "Curve", "M4 20C4 8 10 4 20 4", "Three clicks: the start, the way it should bend, the end."], ["flow", "Follow", "M3 20h6c7 0 5-14 12-14", "Carries on smoothly from the end of another road, or peels off the side of one like a slip road."], ["ring0", "Roundabout", "M12 6a6 6 0 1 0 .01 0M12 2v4M12 18v4", "Click a crossing to turn it into a roundabout. No lights, no waiting."], ["ring1", "Big roundabout", "M12 4a8 8 0 1 0 .01 0M12 8a4 4 0 1 0 .01 0", "Two lanes round a planted middle, for avenues."], ["up", "Upgrade", "M12 20V5M6 11l6-6 6 6", "Click a stretch of road to change it to the type picked below, or a junction to add or remove traffic lights."]];
+var sized = null;
+var LINEUP = { trade: [6] };
+var linePic = () => '<svg viewBox="0 0 88 60" width="88" height="60"><path fill="#7fa356" d="M0 0h88v18H0z"/><path fill="#8a6f4e" d="M0 18h88v42H0z"/><path fill="none" stroke="#00000033" stroke-width="14" d="M-4 42h96"/><path fill="none" stroke="#8d5bc0" stroke-width="10" d="M-4 40h96"/><path fill="none" stroke="#ffffff66" stroke-width="2" d="M-4 37h96"/></svg>';
+var WAYHOW = { line: "Click to start, click to finish. Roads in its way get a bridge.", curve: "Three clicks: the start, the way it should bend, the end.", flow: "Carries on smoothly from the end of another channel." };
+var wayPic = (w) => `<svg viewBox="0 0 88 60" width="88" height="60"><path fill="${w.wall ? "#b9b6ac" : "#7fa356"}" d="M0 0h88v60H0z"/>${w.wall ? `<path stroke="#d9d3c4" stroke-width="${12 + w.hw * 9}" d="M0 30h88"/><path stroke="#2d7d9c" stroke-width="${6 + w.hw * 9}" d="M0 30h88"/>` : `<path fill="none" stroke="#dcc894" stroke-width="${9 + w.hw * 6.500}" d="M-4 36c30-22 56 14 98-12"/><path fill="none" stroke="#2d7d9c" stroke-width="${3 + w.hw * 6.500}" d="M-4 36c30-22 56 14 98-12"/>`}</svg>`;
 var roadBar = () => {
   const e = $2("#rb");
   if (!e) return;
+  if (LINEUP[cat]) {
+    const on = G3.tool?.line;
+    e.hidden = !on;
+    e.innerHTML = `<div class="seg2"><button data-a="rg" aria-pressed="${G3.road.grid}" title="Keep ends to the tile grid (G). Hold Shift to place freely.">Snap to grid</button></div>`;
+    if (on !== void 0) tip(on ? LINES[on].text + " Click to start, then click for each stretch." : "Click an oil pipeline to take it away.");
+    return;
+  }
+  if (cat === "port") {
+    const on = G3.tool?.way, m = ["curve", "flow"].includes(G3.road.m) ? G3.road.m : "line";
+    e.hidden = !on;
+    e.innerHTML = `<div class="seg2" role="group" aria-label="How to draw">${MODES.slice(0, 3).map(([k, n, d, t]) => `<button data-a="rm" data-v="${k}" aria-pressed="${m === k}" title="${t}"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="${d}"/></svg>${n}</button>`).join("")}</div><div class="seg2"><button data-a="rg" aria-pressed="${G3.road.grid}" title="Keep ends to the tile grid (G). Hold Shift to place freely.">Snap to grid</button></div>`;
+    if (on !== void 0) tip(on ? WAYS[on].text + " " + WAYHOW[m] : "Click a river or canal you dug to turn it back into land.");
+    return;
+  }
   const r = G3.road, now = r.m === "ring" ? "ring" + (r.big ? 1 : 0) : r.m, lv = ["Tunnel", "Ground", "Flyover", "High flyover", "Highest"][r.lv + 1];
   e.innerHTML = `<div class="seg2" role="group" aria-label="How to draw">${MODES.map(([k, n, d, t]) => `<button data-a="rm" data-v="${k}" aria-pressed="${now === k}" title="${t}"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="${d}"/></svg>${n}</button>`).join("")}</div><div class="seg2" role="group" aria-label="Height"><button data-a="rl" data-v="-1" aria-label="Lower" title="Lower (Page Down)">−</button><output>${lv}</output><button data-a="rl" data-v="1" aria-label="Higher" title="Higher (Page Up)">+</button></div><div class="seg2"><button data-a="rg" aria-pressed="${r.grid}" title="Keep ends to the tile grid (G). Hold Shift to place freely.">Snap to grid</button></div>`;
   if (cat === "roads") tip((G3.tool?.k === "road" ? ROADS[G3.tool.t].text + " " : "") + MODES.find((m) => m[0] === now)[3]);
@@ -195,7 +235,7 @@ var roadBar = () => {
 function toolState(t) {
   document.querySelectorAll("#tray .card").forEach((c) => {
     const a = c.dataset.a, v = c.dataset.v;
-    c.setAttribute("aria-pressed", !!t && (a === "road" && t.k === "road" && t.t === +v || a === "zone" && t.k === "zone" && t.z === +v || a === "svc" && t.s === v || a === "land" && t.m === v || a === "area" && t.k === "area"));
+    c.setAttribute("aria-pressed", !!t && (a === "road" && t.k === "road" && t.line === void 0 && t.way === void 0 && t.t === +v || a === "way" && t.way === +v || a === "grid" && t.line === +v || a === "zone" && t.k === "zone" && t.z === +v || a === "svc" && t.s === v || a === "land" && t.m === v || a === "area" && t.k === "area"));
   });
   $2("#b-raze").setAttribute("aria-pressed", t?.k === "raze");
   confirmBar(false);
@@ -205,7 +245,7 @@ function toolState(t) {
   else if (t) tip(t.k === "zone" && t.z ? ZONES[t.z].text : t.s ? svcTip(S[t.s]) : tipD);
 }
 
-var svcTip = (s) => [s.t, s.power && `Makes ${s.power} MW.`, s.water && `Supplies ${fmt(s.water)} kL.`, s.sewage && `Treats ${fmt(s.sewage)} kL.`, s.trash && `Handles ${fmt(s.trash)} t.`, `Upkeep ${money(s.up)} a month.`].filter(Boolean).join(" ");
+var svcTip = (s) => [s.t, s.power && `Makes ${s.power} MW.`, s.water && `Supplies ${fmt(s.water)} kL.`, s.sewage && `Treats ${fmt(s.sewage)} kL.`, s.trash && `Handles ${fmt(s.trash)} t.`, makes(s), `Upkeep ${money(s.up)} a month.`].filter(Boolean).join(" ");
 
 function closeTray() {
   cat = null;
@@ -286,22 +326,23 @@ function inspect(b, quiet) {
     if (s.trash) r.push(["Handles", fmt(s.trash) + " t"]);
     if (s.cap) r.push(["Serves", fmt(s.cap) + " residents"]);
     if (s.trucks) r.push(["Engines", s.trucks]);
-    if (s.tour) r.push(["Visitors", fmt(s.tour) + " a month"]);
+    if (s.tour) r.push(["Visitors", "up to " + fmt(s.tour) + " a month"]);
+    r.push(...plantRows(b, s));
     if (s.home) r.push(["Residents", `${fmt(b.pop)} of ${fmt(s.home)}`]);
     r.push(["Upkeep", money(s.up) + " a month"]);
     h += `<p>${s.t}</p>${prob(b)}<dl>${r.map((a) => `<dt>${a[0]}</dt><dd>${a[1]}</dd>`).join("")}</dl>`;
   } else {
     const occ = b.z <= 2 ? b.pop : b.job;
-    h += `${prob(b)}<dl><dt>${b.z <= 2 ? "Residents" : "Workers"}</dt><dd>${fmt(occ)} of ${fmt(cap)}</dd><dt>Happiness</dt><dd>${Math.round(b.hap)}%</dd></dl>${bar(b.hap)}`;
-    const t = Object.entries(b.t || {}).filter((a) => Math.abs(a[1]) >= 1).sort((a, c) => c[1] - a[1]);
+    h += `${prob(b)}<dl><dt>${b.z <= 2 ? "Residents" : "Workers"}</dt><dd>${fmt(occ)} of ${fmt(cap)}</dd><dt>Happiness</dt><dd>${Math.round(b.hap)}%</dd></dl>${bar(b.hap)}${b.prob && PR[b.prob] ? "" : cause(b)}`;
+    const t = Object.entries(b.t || {}).filter((a) => Math.abs(a[1]) >= 1).sort((a, c) => Math.abs(c[1]) - Math.abs(a[1])).slice(0, 11).sort((a, c) => c[1] - a[1]);
     if (t.length) h += `<h3>What people here feel</h3><ul class="fac">${t.map(([k, v]) => `<li class="${v > 0 ? "p" : "n"}"><span>${k}</span><i style="--w:${Math.min(50, Math.abs(v) * 2.4)}%"></i><b>${v > 0 ? "+" : "−"}${Math.abs(Math.round(v))}</b></li>`).join("")}</ul>`;
     if (b.lv < 5 && b.need) h += `<h3>Progress to level ${b.lv + 1}</h3>${bar((b.sc || 0) / b.need * 100, "#2b66c9")}<p>${hint2(b)}</p>`;
   }
   open("insp", h + `</div><footer><button class="btn red" data-a="raze-sel">Bulldoze${s ? " and recover " + money(s.cost * 0.25) : ""}</button></footer>`);
 }
 
-var PR = { road: "No street connection.", power: "No electricity.", water: "No running water.", trash: "Garbage is not being collected.", sewage: "Sewage is backing up.", workers: "Cannot find enough workers.", sad: "Close to moving out." };
-var prob = (b) => b.prob && PR[b.prob] ? `<p class="al">${PR[b.prob]}</p>` : b.s && (!b.pw || !b.wa) ? `<p class="al">${b.pw ? PR.water : PR.power}</p>` : "";
+var PR = { road: "No street connection.", power: "No electricity.", water: "No running water.", trash: "Garbage is not being collected.", sewage: "Sewage is backing up.", workers: "Cannot find enough workers.", sad: "Close to moving out.", sea: "Ships cannot get here. The water must be wide enough, with no low bridge on the way to the open sea.", pipe: "Its oil has no way ashore. Lay an oil pipeline to a street or a works, or open a cargo harbour." };
+var prob = (b) => b.s && b.prob === "road" ? `<p class="al">${b.net === 0 ? PR.road : "Not joined by road to the highway, so its goods can not leave."}</p>` : b.prob === "sea" && b.s && berthOf(b).why ? `<p class="al">${berthOf(b).why.replace(/\.?$/, ".")}</p>` : b.prob && PR[b.prob] ? `<p class="al">${PR[b.prob]}</p>` : b.s && (!b.pw || !b.wa) ? `<p class="al">${b.pw ? PR.water : PR.power}</p>` : "";
 
 function hint2(b) {
   if ((b.sc || 0) >= b.need) return "Ready. Work starts once the building is full and content.";
@@ -312,26 +353,46 @@ function hint2(b) {
 }
 
 function tileInfo(p) {
+  // pipelines are buried, so they can be clicked only in the underground view
+  const q = G3.view === "under" && lineAt(p.wx + HALF, p.wz + HALF, 0.7), l = q?.l, T = l && LINES[l.t];
+  if (!l) return;
+  const L = Math.hypot(l.x1 - l.x0, l.y1 - l.y0);
+  open("line", head(T.n, `${Math.round(L)} tiles`) + `<div class="body"><p>${T.text}</p><dl><dt>Upkeep</dt><dd>${money(L * T.up)} a month</dd></dl></div><footer><button class="btn red" data-a="line-cut" data-v="${l.id}">Take away</button></footer>`);
 }
 
 var tab = "sum";
 
 function budget2(quiet) {
-  const m = monthly();
+  const m = monthly(), to = monthly(true), E = C2.eco;
   C2.inc = m;
   let b = "";
   const T = [["sum", "Summary"], ["tax", "Taxes"], ["fund", "Services"], ["pol", "Policies"], ["loan", "Loans"]];
   if (tab === "sum") {
-    const inc = [["Homes", m.R], ["Shops", m.C], ["Industry", m.I], ["Offices", m.O], ["Visitors", m.visitors]].filter((a) => a[1]), out = [["Roads", m.roads], ...CATS.filter((c) => m[c.k] && c.k !== "roads").map((c) => [c.n, m[c.k]]), ["City staff", m.staff], ["Policies", m.policy], ["Loan payments", m.loans]].filter((a) => a[1]).sort((a, c) => a[1] - c[1]), mx = Math.max(1, ...inc.map((a) => a[1]), ...out.map((a) => -a[1]));
+    const inc = [["Homes", m.R], ["Shops", m.C], ["Industry", m.I], ["Offices", m.O], ["Visitors", m.visitors], ["Goods sold", m.sales], ["Power, water", Math.max(0, m.grid)], ["Export duty", m.duty], ["Data centres", m.data], ["Tolls, parking", m.fees]].filter((a) => a[1] > 0.5), out = [["City works", m.trade], ["Bought goods", m.buy], ["Bought power", Math.min(0, m.grid)], ["Roads", m.roads], ...CATS.filter((c) => m[c.k] && c.k !== "roads" && c.k !== "trade").map((c) => [c.n, m[c.k]]), ["City staff", m.staff], ["Policies", m.policy], ["Loan payments", m.loans]].filter((a) => a[1] < -0.5).sort((a, c) => a[1] - c[1]), mx = Math.max(1, ...inc.map((a) => a[1]), ...out.map((a) => -a[1]));
     const rows = (L, c) => L.map(([n, v]) => `<li><span>${n}</span><i style="--w:${Math.abs(v) / mx * 100}%;--c:${c}"></i><b>${money(Math.abs(v))}</b></li>`).join("") || "<li><span>Nothing yet</span></li>";
-    b = `<p class="big ${m.net < 0 ? "neg" : "pos"}">${m.net < 0 ? "−" : "+"}${money(Math.abs(m.net)).replace("−", "")}<small> a month</small></p><h3>Coming in</h3><ul class="rows">${rows(inc, "#1b8f5a")}</ul><h3>Going out</h3><ul class="rows">${rows(out, "#d8402a")}</ul>${chart()}`;
-  } else if (tab === "tax") b = "<p>Higher taxes bring money now, but slow growth and sour moods. 9% is neutral.</p>" + [["R", "Homes"], ["C", "Shops"], ["I", "Industry"], ["O", "Offices"]].map(([k, n]) => slider("tax-" + k, n, C2.tax[k], 0, 20, "%", money(m[k]) + " a month")).join("");
-  else if (tab === "fund") b = "<p>Cut funding to save money, or overspend to stretch coverage.</p>" + [["safety", "Police and fire"], ["health", "Health"], ["school", "Schools"], ["parks", "Parks"], ["transit", "Transit"], ["roads", "Road upkeep"]].map(([k, n]) => slider("fund-" + k, n, C2.fund[k], 50, 150, "%", money(Math.abs(m[k])) + " a month")).join("");
+    b = `<p class="big ${m.net < 0 ? "neg" : "pos"}">${m.net < 0 ? "−" : "+"}${money(Math.abs(m.net)).replace("−", "")}<small> a month</small></p>${Math.abs(to.net - m.net) > Math.max(40, Math.abs(m.net) * 0.02) ? `<p class="why">Heading for ${to.net < 0 ? "−" : "+"}${money(Math.abs(to.net))} a month as your latest changes take hold.</p>` : ""}<h3>Coming in</h3><ul class="rows">${rows(inc, "#1b8f5a")}</ul><h3>Going out</h3><ul class="rows">${rows(out, "#d8402a")}</ul>${chart()}`;
+  } else if (tab === "tax") b = "<p>9% is neutral. A change takes about three months to come in, and people need longer to get used to it. High taxes drive some people away, and others avoid paying.</p>" + [["R", "Homes"], ["C", "Shops"], ["I", "Industry"], ["O", "Offices"]].map(([k, n]) => slider("tax-" + k, n, C2.tax[k], 0, 20, "%", taxSub(k, m, to))).join("") + "<h3>Fees</h3>" + slider("fee-toll", "Highway toll", C2.deal.toll || 0, 0, 10, "", feeSub("toll")) + slider("fee-park", "City centre parking", C2.deal.park || 0, 0, 8, "", feeSub("park"));
+  else if (tab === "fund") b = "<p>Cut funding to save money, or overspend to stretch coverage. Staff take about two months to hire or let go.</p>" + [["safety", "Police and fire"], ["health", "Health"], ["school", "Schools"], ["parks", "Parks"], ["transit", "Transit"], ["roads", "Road upkeep"]].map(([k, n]) => slider("fund-" + k, n, C2.fund[k], 50, 150, "%", fundSub(k, m, to))).join("");
   else if (tab === "pol") {
     const ok = C2.sandbox || [...C2.b.values()].some((x) => x.s === "cityhall");
-    b = (ok ? "<p>Each policy costs a little for every resident.</p>" : '<p class="al">Build a city hall to pass policies.</p>') + Object.entries(POLICIES).map(([k, p]) => `<label class="sw"><input type="checkbox" id="pol-${k}" data-i="pol-${k}" ${C2.pol[k] ? "checked" : ""} ${ok ? "" : "disabled"}><span><b>${p.n}</b><small>${p.t} ${money(C2.pop * p.per)} a month.</small></span></label>`).join("");
-  } else b = `<p>You can hold three loans at once.</p>` + LOANS.map((l, i) => `<div class="loan"><span><b>${money(l.sum)}</b><small>${money(l.pay)} a month for ${l.left} months</small></span><button class="btn" data-a="loan" data-v="${i}" ${C2.loans.length >= 3 ? "disabled" : ""}>Borrow</button></div>`).join("") + (C2.loans.length ? "<h3>Outstanding</h3>" + C2.loans.map((l) => `<p>${money(l.pay)} a month, ${l.left} months left</p>`).join("") : "");
+    b = (ok ? "<p>Each policy costs a little for every resident, and takes a couple of months to work fully.</p>" : '<p class="al">Build a city hall to pass policies.</p>') + Object.entries(POLICIES).map(([k, p]) => `<label class="sw"><input type="checkbox" id="pol-${k}" data-i="pol-${k}" ${C2.pol[k] ? "checked" : ""} ${ok ? "" : "disabled"}><span><b>${p.n}</b><small>${p.t} ${money(C2.pop * p.per)} a month.</small></span></label>`).join("");
+  } else {
+    const gr = grade(), lend = C2.loans.filter((l) => !l.end), bonds = C2.loans.filter((l) => l.end);
+    b = `<p>You can hold three loans at once.</p>` + LOANS.map((l, i) => `<div class="loan"><span><b>${money(l.sum)}</b><small>${money(l.pay)} a month for ${l.left} months</small></span><button class="btn" data-a="loan" data-v="${i}" ${lend.length >= 3 ? "disabled" : ""}>Borrow</button></div>`).join("") + `<h3>City bonds</h3><p>Credit rating <b>${gr[1]}</b>. You pay ${gr[2]}% interest a year, and the whole sum back after five years. Savings and a healthy budget lift the rating; debt lowers it.</p>` + BONDS.map((s) => `<div class="loan"><span><b>${money(s)}</b><small>${money(s * gr[2] / 1200)} a month, ${money(s)} after 5 years</small></span><button class="btn" data-a="bond" data-v="${s}" ${bonds.length >= 3 || C2.lvl < 3 && !C2.sandbox ? "disabled" : ""}>Issue</button></div>`).join("") + (C2.lvl < 3 && !C2.sandbox ? "<p>Bonds open up when the city becomes a village.</p>" : "") + (C2.loans.length ? "<h3>Outstanding</h3>" + C2.loans.map((l) => `<p>${money(l.pay)} a month, ${l.left} months left${l.end ? `, then ${money(l.end)}` : ""}</p>`).join("") : "");
+  }
   open("budget", head("Budget", C2.sandbox ? "Sandbox: money is unlimited" : "Treasury " + money(C2.money)) + `<nav class="tabs">${T.map(([k, n]) => `<button data-a="tab" data-v="${k}" aria-pressed="${tab === k}">${n}</button>`).join("")}</nav><div class="body">${b}</div>`);
+}
+
+var taxSub = (k, m, to) => {
+  const now = C2.eco.paid[k], off = Math.abs(now - C2.tax[k]) > 0.15;
+  return `${money(m[k])} a month${off ? `, heading for ${money(to[k])}. Now at ${now.toFixed(1)}%` : ""}`;
+};
+var fundSub = (k, m, to) => money(Math.abs(m[k])) + " a month" + (Math.abs(C2.eco.fund[k] - C2.fund[k]) > 1.5 ? `, heading for ${money(Math.abs(to[k]))}` : "");
+var feeSub = (k) => k === "toll" ? C2.deal.toll ? `§${C2.deal.toll} a car, ${money(C2.eco.flow.toll || 0)} a month. Fewer visitors, dearer deliveries.` : "Free. A toll earns money from everyone who drives in or out." : C2.deal.park ? `§${C2.deal.park} a visit, ${money(C2.eco.flow.parking || 0)} a month. Fewer cars, but shops lose some customers.` : "Free. Charging earns money and thins out traffic downtown.";
+var ecoTab = "city";
+function eco() {
+  const n = C2.eco.offers.length, T = [["city", "How it is going"], ["market", "Market"], ["deals", "Contracts" + (n ? ` (${n})` : "")]];
+  open("eco", head("Economy", LEVELS[C2.lvl - 1][1]) + `<nav class="tabs">${T.map(([k, t]) => `<button data-a="etab" data-v="${k}" aria-pressed="${ecoTab === k}">${t}</button>`).join("")}</nav><div class="body">${ecoTab === "city" ? cityTab() : ecoTab === "market" ? marketTab() : dealTab()}</div>`);
 }
 
 var slider = (id, n, v, a, z, u, sub) => `<label class="sl"><span>${n}<b id="v-${id}">${v}${u}</b></span><input type="range" id="${id}" data-i="${id}" min="${a}" max="${z}" value="${v}"><small id="m-${id}">${sub}</small></label>`;
@@ -370,6 +431,15 @@ function legend() {
   e.hidden = !k;
   if (!k) return;
   const v = VIEWS[k], r = RAMP[v[1]];
+  if (k === "under") {
+    const O = (n, c) => `<span><u style="background:${c}"></u>${n}</span>`, c = (a) => `rgb(${a.map((v) => Math.round(v * 225))})`;
+    e.innerHTML = `<b>${v[0]}</b><div class="ol">${O("Oil field", `rgb(${r[2]})`)}${O("Oil pipeline", c(HUE[6]))}</div>`;
+    return;
+  }
+  if (k === "ore") {
+    e.innerHTML = `<b>${v[0]}</b><div class="ol">${["Stone", "Coal", "Iron", "Rare metals"].map((n, i) => `<span><u style="background:rgb(${r[i]})"></u>${n}</span>`).join("")}</div>`;
+    return;
+  }
   e.innerHTML = `<b>${v[0]}</b><span>${v[2]}</span><i style="background:linear-gradient(90deg,${r.map((c) => `rgb(${c})`).join()})"></i><span>${v[3]}</span>`;
 }
 
@@ -418,8 +488,8 @@ function toast(t, tone2 = "", key2, b) {
     const g = document.createElement("button");
     g.textContent = "Go there";
     g.onclick = () => {
-      R.c.tx = b.x + b.w / 2 - 64;
-      R.c.tz = b.y + b.d / 2 - 64;
+      R.c.tx = b.x + b.w / 2 - HALF;
+      R.c.tz = b.y + b.d / 2 - HALF;
       R.c.tdist = 16;
     };
     e.append(g);
@@ -477,6 +547,11 @@ function act(a, v, el) {
     if (locked2(el)) return;
     setTool({ k: "place", s: v });
   } else if (a === "land") setTool({ k: "land", m: v });
+  else if (a === "way") {
+    if (!locked2(el)) setTool({ k: "road", t: 1, way: +v });
+  } else if (a === "grid") {
+    if (!locked2(el)) setTool({ k: "road", t: 1, line: +v });
+  } else if (a === "line-cut") takeLine(+v);
   else if (a === "area") {
     setTool({ k: "area" });
     R.c.tdist = Math.max(R.c.tdist, 85);
@@ -513,6 +588,25 @@ function act(a, v, el) {
     tab = v;
     $2("#sheet").dataset.k = "";
     budget2();
+  } else if (a === "eco") toggle("eco", eco);
+  else if (a === "etab") {
+    ecoTab = v;
+    $2("#sheet").dataset.k = "";
+    eco();
+  } else if (a === "hold") {
+    C2.deal.hold[v] ? delete C2.deal.hold[v] : C2.deal.hold[v] = 1;
+    eco();
+  } else if (a === "line") {
+    C2.deal[v] = C2.deal[v] === 0 ? 1 : 0;
+    eco();
+  } else if (a === "deal" || a === "nodeal") {
+    if (answer(+v, a === "deal")) hook.cmd?.(["answer", +v, a === "deal"]);
+    s(a === "deal" ? "coin" : "tap");
+    eco();
+  } else if (a === "bond") {
+    bond(+v, grade()[2]);
+    s("coin");
+    budget2();
   } else if (a === "loan") {
     loan(+v);
     s("coin");
@@ -539,14 +633,8 @@ function act(a, v, el) {
       slots("#slots", true);
     });
   } else if (a === "load") {
-    try {
-      const d = found[v].get();
-      setTimeout(() => {
-        loadCity(d).catch(badSave);
-      }, 20);
-    } catch {
-      toast("That save could not be read.", "bad", "save");
-    }
+    const s = found[v];
+    (async () => s.get())().then((d) => setTimeout(() => loadCity(d).catch(badSave), 20), () => toast("That save could not be read.", "bad", "save"));
   } else if (a === "export") exportFile();
   else if (a === "qual") {
     R.auto = false;
@@ -572,6 +660,7 @@ function act(a, v, el) {
   } else if (a === "new") {
     $2("#t-main").hidden = true;
     $2("#t-new").hidden = false;
+    openLand();
   } else if (a === "back") {
     $2("#t-main").hidden = false;
     $2("#t-new").hidden = $2("#t-load").hidden = true;
@@ -580,14 +669,16 @@ function act(a, v, el) {
     $2("#t-load").hidden = false;
     slots("#t-slots", false);
   } else if (a === "opt") {
-    opt[el.dataset.g] = v;
+    const g = el.dataset.g;
+    if (g === "map" || g === "n") setLand(g, v);
+    else opt[g] = v;
     document.querySelectorAll(`[data-g="${el.dataset.g}"]`).forEach((b) => b.setAttribute("aria-pressed", b === el));
-    if (el.dataset.g === "map") tx2("#map-t", MAPS[v].text);
-  } else if (a === "start") {
+  } else if (a === "surprise") surprise();
+  else if (a === "start") {
     const n = $2("#nname").value.trim() || "New Brightwater";
     $2("#go").textContent = "Surveying the land…";
     setTimeout(() => {
-      newCity({ ...opt, name: n }).catch((e) => e?.message === "replaced" || toast("The city could not be started. Reload the page and try again.", "bad", "save")).then(() => $2("#go").textContent = "Found the city");
+      newCity({ ...opt, ...landChoice(), name: n }).catch((e) => e?.message === "replaced" || toast("The city could not be started. Reload the page and try again.", "bad", "save")).then(() => $2("#go").textContent = "Found the city");
     }, 40);
   } else if (a === "cont") {
     const s0 = Object.entries(found).sort((x, y) => y[1].at - x[1].at)[0];
@@ -601,7 +692,7 @@ var badSave = (e) => {
   showTitle();
   toast("That save could not be read.", "bad", "save");
 };
-var opt = { map: "delta", start: "empty", mode: "normal" };
+var opt = { start: "empty", mode: "normal" };
 var locked2 = (el) => {
   if (el.classList.contains("lock")) {
     const l = +el.dataset.l;
@@ -626,14 +717,19 @@ function input(k, e) {
   if (k.startsWith("tax-")) {
     C2.tax[k[4]] = +e.value;
     tx2("#v-" + k, e.value + "%");
-    tx2("#m-" + k, money(monthly()[k[4]]) + " a month");
+    tx2("#m-" + k, taxSub(k[4], monthly(), monthly(true)));
   } else if (k.startsWith("fund-")) {
     const q = k.slice(5);
     C2.fund[q] = +e.value;
-    dirty.cov = true;
     tx2("#v-" + k, e.value + "%");
-    tx2("#m-" + k, money(Math.abs(monthly()[q])) + " a month");
-  } else if (k.startsWith("pol-")) C2.pol[k.slice(4)] = e.checked;
+    tx2("#m-" + k, fundSub(q, monthly(), monthly(true)));
+  } else if (k.startsWith("fee-")) {
+    const q = k.slice(4);
+    C2.deal[q] = +e.value;
+    tx2("#v-" + k, e.value);
+    tx2("#m-" + k, feeSub(q));
+  } else if (k === "buyP") C2.deal.buyP = e.checked ? 1 : 0;
+  else if (k.startsWith("pol-")) C2.pol[k.slice(4)] = e.checked;
   else if (k === "name") C2.name = e.value.slice(0, 28);
   else if (k === "tilt") R.tilt = e.checked ? 1 : 0;
   else if (k === "weather") {
@@ -642,11 +738,12 @@ function input(k, e) {
   else if (k === "smooth") smoothOn(e.checked);
   else if (k === "perf") showPerf(e.checked);
   else if (k === "music") snd.music = e.checked;
+  else if (k.startsWith("g-")) setLand(k.slice(2), e.value);
   else if (k === "import") {
     const f2 = e.files[0];
     if (f2) f2.text().then((t) => {
       const s = JSON.parse(t);
-      if (!s.c || !MAPS[s.map]) throw 0;
+      if (!s.c || !landName(s)) throw 0;
       return loadCity(s);
     }).catch(() => toast("That file is not a Brightwater city.", "bad", "save"));
   }

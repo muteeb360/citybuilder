@@ -17,6 +17,8 @@ import * as agents_exports from "./agents.js";
 import * as game_exports from "./game.js";
 import { G2, bindInput, loadCity, run, titleScene } from "./game.js";
 import * as save_exports from "./save.js";
+import * as nav_exports from "./nav.js";
+import * as ships_exports from "./ships.js";
 import { connect, pack } from "./save.js";
 import * as ui_exports from "./ui.js";
 import { build, refreshSaves } from "./ui.js";
@@ -48,7 +50,7 @@ async function boot(data) {
     if (data?.save) await loadCity(data.save).catch(() => titleScene());
     else await titleScene();
     window.__cat = S;
-    window.__g = { Net: net_exports, Lay: lay_exports, Tr: traffic_exports, C: city_exports, Street: street_exports, X: render_exports, Ag: agents_exports, Game: game_exports, Sim: sim_exports, R, UI: ui_exports, W, Save: save_exports, L, compare, flush };
+    window.__g = { Nav: nav_exports, Ships: ships_exports, Net: net_exports, Lay: lay_exports, Tr: traffic_exports, C: city_exports, Street: street_exports, X: render_exports, Ag: agents_exports, Game: game_exports, Sim: sim_exports, R, UI: ui_exports, W, Save: save_exports, L, compare, flush };
     initPerf();
     if (location.search.includes("hold")) G2.hold = true;
     run();

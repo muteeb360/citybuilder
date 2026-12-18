@@ -29,6 +29,22 @@
   var G = N + 2 * M;
   var HALF = N / 2;
   var AREA = 32;
+  var AN = N / AREA;
+  var OY = HALF - 64;
+  var sized = [];
+  var onSize = (f2) => {
+    sized.push(f2);
+    f2();
+  };
+  function setSize(n3 = 128) {
+    if (n3 === N) return;
+    N = n3;
+    G = N + 2 * M;
+    HALF = N / 2;
+    AN = N / AREA;
+    OY = HALF - 64;
+    for (const f2 of sized) f2();
+  }
   var clamp = (v, a, b) => v < a ? a : v > b ? b : v;
   var lerp = (a, b, t3) => a + (b - a) * t3;
   var sstep = (a, b, v) => {
@@ -60,8 +76,145 @@
     h = Math.imul(h ^ h >>> 13, 1274126177);
     return ((h ^ h >>> 16) >>> 0) / 4294967296;
   }
+  function vnoise(x, y, s = 0) {
+    const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi;
+    const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
+    return lerp(lerp(hash2(xi, yi, s), hash2(xi + 1, yi, s), u), lerp(hash2(xi, yi + 1, s), hash2(xi + 1, yi + 1, s), u), v);
+  }
+  function fbm(x, y, s = 0, o = 4) {
+    let a = 0.5, r = 0, t3 = 0;
+    for (let i = 0; i < o; i++) {
+      r += a * vnoise(x, y, s + i * 17);
+      t3 += a;
+      a *= 0.5;
+      x = x * 2.03 + 11.3;
+      y = y * 2.03 + 7.7;
+    }
+    return r / t3 * 2 - 1;
+  }
   var fmt = (n3) => Math.round(n3).toLocaleString("en-US");
   var money = (n3) => (n3 < 0 ? "−§" : "§") + fmt(Math.abs(n3));
+
+  // src/land.js
+  var LANDS = {
+    delta: { name: "River delta", text: "A wide river runs south, splits up and meets the sea.", sea: 1 },
+    island: { name: "Lone island", text: "Coast on every side and a long bridge to the mainland.", sea: 1 },
+    lake: { name: "Highland lake", text: "A great lake ringed by mountains. No way out to sea, so no cargo ships.", sea: 0 },
+    islands: { name: "Archipelago", text: "A main island and many small ones. Made for ferries and bridges.", sea: 1 },
+    valley: { name: "River valley", text: "A broad river with side streams, between two mountain ranges.", sea: 1 },
+    coast: { name: "Natural harbour", text: "An open coast with a deep, sheltered bay. The best start for shipping.", sea: 1 },
+    desert: { name: "Desert oasis", text: "Dunes, rock and a few green lakes. Little timber or farmland, but rich in minerals.", sea: 0 }
+  };
+  var PRESET = { water: 50, hills: 50, forest: 50, ore: 50 };
+  var SIZES = { 128: "Normal", 256: "Large", 384: "Huge" };
+  var SEA = -3;
+  function landFn(gen3, n3) {
+    const s = gen3.seed | 0, k = n3 / 128, oy = n3 / 2 - 64, W2 = lerp(0.45, 1.55, gen3.water / 100), H = gen3.hills / 50, r = rng(s * 131 + 7), dry = gen3.type === "desert", sea = { island: 1, islands: 1 }[gen3.type];
+    const ph = r() * 6.28, ph2 = r() * 6.28, hillAt = [], lakes = [], isles = [];
+    for (let i = 0; i < Math.round(3 * k * k); i++) hillAt.push([r() * n3, r() * n3, 9 + r() * 12, 3.5 + r() * 5]);
+    if (dry) for (let i = 0; i < Math.round((2 + 2 * k * k) * W2); i++) lakes.push([i ? r() * n3 : 76, i ? r() * n3 : 64 + oy + (r() - 0.5) * 30, 5 + r() * 6 * W2]);
+    if (gen3.type === "islands") for (let i = 0; i < Math.round(13 * k * k); i++) isles.push([r() * n3, r() * n3, (8 + r() * 13) * lerp(1.35, 0.7, gen3.water / 100)]);
+    if (gen3.type === "island") for (let i = 0; i < Math.round(3 * k * k); i++) {
+      const a = r() * 6.28, d = n3 * (0.45 + r() * 0.04);
+      isles.push([n3 / 2 + Math.cos(a) * d, n3 / 2 + Math.sin(a) * d, 3 + r() * 4 * k]);
+    }
+    const river = (y) => n3 * 0.62 + 13 * k * Math.sin(y * 0.042 / Math.sqrt(k) + ph) + 4 * Math.sin(y * 0.11 + ph2);
+    const streams = [];
+    if (gen3.type === "valley") for (let i = 0; i < Math.round(2 + 2 * k); i++) {
+      const side2 = i % 2 ? 1 : -1, y = n3 * (0.12 + 0.76 * (i + 0.5) / Math.round(2 + 2 * k));
+      if (side2 < 0 && Math.abs(y - n3 / 2) < 46) continue;
+      streams.push({ side: side2, y, sl: (r() - 0.5) * 0.5, p: r() * 6 });
+    }
+    const line = (d, hw, bed, h) => Math.min(h, lerp(bed, h, sstep(hw, hw + 4.5, d)));
+    const ponds = [];
+    if (!dry && !sea) for (let i = 0; i < Math.round((k * k - 0.6) * 1.6 * W2); i++) ponds.push([r() * n3, r() * n3, 4 + r() * r() * 11]);
+    return (x, y) => {
+      const ox = Math.max(0, -x, x - n3), oy2 = Math.max(0, -y, y - n3), out = Math.hypot(ox, oy2);
+      let h = 0.62 + fbm(x * 0.02, y * 0.02, s) * 1.1 + fbm(x * 0.07, y * 0.07, s + 5) * 0.16;
+      h = Math.max(h, 0.3 + h * 0.12);
+      const ridge = 1 - Math.abs(fbm(x * 0.024, y * 0.024, s + 9, 5)), peak = ridge * ridge;
+      if (dry) h += Math.abs(Math.sin(x * 0.11 + y * 0.05 + fbm(x * 0.02, y * 0.02, s + 33) * 5)) * 0.3;
+      const start2 = 1 - sstep(0, 12, Math.hypot(Math.max(0, 28 - x, x - 66), Math.max(0, 34 + oy - y, y - 94 - oy)));
+      let up = 0;
+      for (const [a, b, q, t3] of hillAt) {
+        const d = ((x - a) ** 2 + (y - b) ** 2) / (q * q);
+        if (d < 6) up += Math.exp(-d) * t3;
+      }
+      h += up * H * (0.55 + 0.6 * peak) + Math.max(0, fbm(x * 0.03, y * 0.03, s + 60)) * 1.1 * Math.max(0, H - 0.6);
+      const rim = (f2) => h += sstep(6, 46, out) * peak * 21 * f2;
+      if (gen3.type === "delta") {
+        rim(1 - sstep(n3 * 0.74, n3 * 0.97, y));
+        const hw = (4.2 + sstep(n3 * 0.6, n3, y) * 6) * W2, rc2 = river(y);
+        h = line(Math.abs(x - rc2), hw, -1.5, h);
+        for (let i = 1; i <= Math.round(k) + (W2 > 1.2 ? 1 : 0); i++) {
+          const y0 = n3 * (0.82 - i * 0.14), side2 = i % 2 ? 1 : -1, t3 = y - y0;
+          if (t3 > -6 && (side2 > 0 || y0 > n3 * 0.5 + 34)) h = line(Math.abs(x - (river(Math.max(y, y0)) + side2 * Math.max(0, t3) * (0.5 + i * 0.12) + 3 * Math.sin(y * 0.09 + i))), 2.6 * W2 * sstep(-6, 4, t3), -1.3, h);
+        }
+        h = lerp(h, SEA, sstep(-5, 5, y - (n3 * 0.885 + 5 * Math.sin(x * 0.055 + 1) + 4 * fbm(x * 0.05, 3, s))));
+      } else if (gen3.type === "lake") {
+        rim(1.15);
+        h += sstep(2, 42, out) * 4;
+        const cx = n3 * 0.64, cy = n3 * 0.47, a = Math.atan2(y - cy, x - cx), d = Math.hypot(x - cx, y - cy) / ((23 + 6 * fbm(Math.cos(a) * 1.5 + 2, Math.sin(a) * 1.5, s)) * (0.4 + 0.6 * k) * Math.sqrt(W2));
+        h = lerp(-1.8, h, sstep(0.78, 1.08, d));
+        h = line(Math.abs(y - cy - 7 * Math.sin(x * 0.05 + ph)) + (x < cx ? 99 : 0), 1.5 * W2, -0.9, h);
+      } else if (gen3.type === "valley") {
+        h += sstep(0.3, 0.5, Math.abs(x / n3 - 0.5)) * peak * 9 * H * (x < n3 / 2 ? sstep(20, 40, Math.abs(y - n3 / 2)) : 1);
+        h += sstep(2, 46, ox) * peak * 21;
+        const rc2 = river(y), hw = (5 + 1.4 * k) * W2;
+        for (const t3 of streams) {
+          const d = (x - rc2) * t3.side, yy = t3.y + d * t3.sl + 5 * Math.sin(d * 0.07 + t3.p);
+          if (d > 0) h = line(Math.abs(y - yy), 1.6 * W2 * (1 - clamp(d / (n3 * 0.7), 0, 0.5)), -0.95, h);
+        }
+        h = line(Math.abs(x - rc2), hw, -1.7, h);
+      } else if (gen3.type === "coast") {
+        rim(1 - sstep(n3 * 0.5, n3 * 0.7, x));
+        const c = n3 * lerp(0.84, 0.7, gen3.water / 100) + 7 * Math.sin(y * 0.05 + ph) + 8 * fbm(y * 0.03, 7, s), by = n3 * 0.5 + oy * 0.2, bx = c - 10 * Math.sqrt(k);
+        const bay = Math.hypot((x - bx) / 1.15, y - by) / (15 * Math.sqrt(k) * Math.sqrt(W2)), mouth2 = Math.abs(y - by - 2) / (4.5 + k), head2 = Math.exp(-(((x - c - 3) / 9) ** 2)) * (Math.abs(y - by) < 34 ? 1 : 0);
+        h += head2 * 1.2;
+        h = lerp(h, SEA, sstep(-5, 5, x - c - head2 * 7));
+        h = lerp(-2.2, h, sstep(0.8, 1.15, bay));
+        if (x > bx) h = lerp(-2.2, h, sstep(0.75, 1.5, mouth2));
+      } else if (dry) {
+        rim(0.8);
+        for (const [a, b, q] of lakes) h = lerp(-1.4, h, sstep(0.75, 1.3, Math.hypot(x - a, y - b) / q + fbm(x * 0.09, y * 0.09, s + 12) * 0.25));
+      } else if (sea) {
+        const cx = n3 / 2, cy = n3 / 2, a = Math.atan2(y - cy, x - cx);
+        let land2 = 0;
+        if (gen3.type === "island") {
+          land2 = 1 - sstep(0.86, 1.06, Math.hypot(x - cx, y - cy) / (n3 * 0.4 * lerp(1.12, 0.88, gen3.water / 100) + n3 * 0.07 * fbm(Math.cos(a) * 1.4 * Math.sqrt(k) + 4, Math.sin(a) * 1.4 * Math.sqrt(k) + 4, s)));
+          const lag = Math.hypot((x - n3 * 0.66) / 1.5, y - n3 * 0.64) / (10 * Math.sqrt(k) * W2);
+          h = lerp(-1.3, h, sstep(0.6, 1.15, lag));
+        } else land2 = 1 - sstep(0.85, 1.1, Math.hypot((x - 46) / 1.05, (y - cy) / 1.35) / (25 * lerp(1.15, 0.95, gen3.water / 100)) + fbm(x * 0.05, y * 0.05, s + 14) * 0.2);
+        for (const [p, q, e] of isles) {
+          const d = Math.hypot(x - p, y - q);
+          if (d < e * 1.6) land2 = Math.max(land2, 1 - sstep(0.8, 1.15, d / e + fbm(x * 0.07, y * 0.07, s + 14) * 0.35));
+        }
+        h = lerp(SEA, h, land2);
+        const far2 = fbm(x * 0.03, y * 0.03, s + 30);
+        if (out > 14) h = Math.max(h, SEA + sstep(14, 40, out) * sstep(0.02, 0.4, far2) * 11 * peak);
+        if (x < -8) h = Math.max(h, lerp(SEA, 0.9 + 12 * peak * sstep(-18, -55, x), sstep(-8, -16, x)));
+      }
+      for (const [a, b, q] of ponds) {
+        const d = Math.hypot(x - a, y - b);
+        if (d < q * 1.7) h = Math.min(h, lerp(-1.3, h, sstep(0.75, 1.3, d / q + fbm(x * 0.09, y * 0.09, s + 12) * 0.35)));
+      }
+      if (start2 > 0) h = lerp(h, Math.max(h > 1.5 ? 1.5 - (h - 1.5) * 0.1 : h, 0.42 + fbm(x * 0.05, y * 0.05, s + 21) * 0.12), start2);
+      if (!sea) {
+        const way = (1 - sstep(2.5, 13, Math.abs(y - n3 / 2 - 0.5))) * (1 - sstep(30, 46, x));
+        if (way > 0) h = lerp(h, clamp(h, 0.45, 0.75 + clamp(x + 64, 0, 64) * 2e-3), way);
+      }
+      return out > 44 && h > 0.4 ? lerp(h, 0.4, sstep(44, 62, out)) : h;
+    };
+  }
+  function woods(gen3, x, y, h) {
+    const s = gen3.seed | 0, f2 = gen3.forest / 50;
+    if (gen3.type === "desert") return h < 0.55 ? 0.35 * f2 : fbm(x * 0.05, y * 0.05, s + 70) > 0.3 ? 0.1 * f2 : 8e-3;
+    return (sstep(-0.05, 0.45, fbm(x * 0.06, y * 0.06, s + 70) + (f2 - 1) * 0.35) * 0.95 + 0.05 + (h > 2 ? 0.35 : 0)) * Math.min(1.15, f2 + 0.1);
+  }
+  var ores = (gen3, n3) => {
+    const m = Math.round(11 * (n3 / 128) ** 1.6 * lerp(0.3, 1.7, gen3.ore / 100) * (gen3.type === "desert" ? 1.4 : 1));
+    return ["stone", "coal", "iron", ...Array.from({ length: m }, (_, i) => ["stone", "rare", "coal", "iron", "stone", "coal", "iron"][(i + (hash2(gen3.seed, 9) * 7 | 0)) % 7])];
+  };
 
   // src/world.js
   var MAPS = {
@@ -69,38 +222,131 @@
     island: { name: "Lone island", text: "Coast on every side and a long bridge to the mainland. Land is tight.", seed: 21 },
     lake: { name: "Highland lake", text: "A round lake ringed by mountains. Good views, steep edges.", seed: 43 }
   };
+  var landName = (s) => (s.gen ? LANDS[s.gen.type] : MAPS[s.map])?.name;
+  var AMOUNT = { stone: 16e3, coal: 14e3, iron: 12e3, rare: 3600 };
+  var near = [];
+  var deposits = (map, gen3, size) => {
+    if (near[0] === map && near[1] === gen3 && near[2] === size) return near[3];
+    const key3 = gen3 ? size + JSON.stringify(gen3) : map;
+    if (!deps[key3]) deps[key3] = findOres(map, gen3, size);
+    near = [map, gen3, size, deps[key3]];
+    return deps[key3];
+  };
+  var findOres = (map, gen3, size) => {
+    const hf = size / 2, oy = hf - 64, at3 = surface(map, gen3, size), s = gen3 ? gen3.seed : MAPS[map].seed, r = rng(s * 977 + 5), L2 = [], flat = (x, y) => {
+      let a = 9, b = -9;
+      for (let v = -2; v <= 2; v += 2) for (let u = -2; u <= 2; u += 2) {
+        const h = at3(Math.round(x + u), Math.round(y + v));
+        a = Math.min(a, h);
+        b = Math.max(b, h);
+      }
+      return a > 0.12 && b - a < 1.5;
+    };
+    const want = gen3 ? ores(gen3, size) : ["stone", "coal", "iron", "stone", "rare", "coal", "iron", "stone", "coal", "rare", "iron", "stone", "coal", "iron", "rare"];
+    want.forEach((k, n3) => {
+      for (let i = 0; i < 300; i++) {
+        const x = n3 < 3 ? r.i(35, 61) : r.i(5, size - 6), y = n3 < 3 ? r.i(35, 93) + oy : r.i(5, size - 6), far2 = n3 < 3 ? 13 : 11;
+        if (Math.abs(y - hf) < 5 && x < 44 || n3 < 3 && Math.hypot(x - 46, y - hf) < 11 || n3 > 2 && x > 33 && x < 63 && y > 47 + oy && y < 82 + oy || !flat(x, y) || L2.some((d) => Math.hypot(d.x - x, d.y - y) < far2 - (i > 200 ? 3 : 0))) continue;
+        const q = r.r(0.75, 1.35);
+        L2.push({ k, x: x + 0.5, y: y + 0.5, r: +(3.4 * Math.sqrt(q)).toFixed(2), amt: Math.round(AMOUNT[k] * q / 100) * 100 });
+        break;
+      }
+    });
+    return L2;
+  };
+  var deps = {};
+  var wells = [];
+  var findPools = (map, gen3, size) => {
+    const at3 = surface(map, gen3, size), s = gen3 ? gen3.seed : MAPS[map].seed, r = rng(s * 613 + 17), L2 = [], hf = size / 2, oy = hf - 64, many = (size / 128) ** 1.6, ore = gen3 ? gen3.ore / 50 : 1, dep = deposits(map, gen3, size), dry = gen3?.type === "desert";
+    const add = (k, n3, sea, a, b, area) => {
+      for (let q = 0; q < n3; q++) for (let i = 0; i < 260; i++) {
+        const [x0, y0, x1, y1] = !q && area ? area : [7, 7, size - 8, size - 8], x = r.i(x0, x1), y = r.i(y0, y1), R3 = r.r(a, b), h = at3(x, y);
+        if (sea ? Math.max(h, at3(x + 3, y), at3(x - 3, y), at3(x, y + 3), at3(x, y - 3)) > -0.9 : h < 0.15 || h > 3.5) continue;
+        if (L2.some((d) => Math.hypot(d.x - x, d.y - y) < (d.k === k ? d.r + R3 + 2 : (d.r + R3) * 0.5)) || k === "oil" && !sea && dep.some((d) => Math.hypot(d.x - x, d.y - y) < d.r + R3 * 0.7) || k === "oil" && !sea && Math.hypot(x - 46, y - hf) < 12) continue;
+        L2.push({ k, x: x + 0.5, y: y + 0.5, r: +R3.toFixed(2), amt: Math.round(R3 * R3 * (k === "water" ? 13 : sea ? 620 : 150) / 50) * 50, ...sea ? { sea: 1 } : {} });
+        break;
+      }
+    };
+    add("water", Math.round((dry ? 3 : 5) * many), 0, 7, 12.5, [34, 34 + oy, 62, 94 + oy]);
+    add("oil", Math.max(1, Math.round(3 * many * (0.3 + 0.7 * ore) * (dry ? 1.8 : 1))), 0, 4, 6.5, [24, 24 + oy, 74, 104 + oy]);
+    add("oil", Math.round(3 * many * (0.3 + 0.7 * ore)), 1, 5.5, 8.5);
+    return L2;
+  };
   var Q = G + 1;
+  var surface = (map, gen3, n3) => gen3 ? landFn(gen3, n3) : (x, y) => shape(map, x, y, MAPS[map].seed);
   var W = {
     map: "delta",
-    H: new Float32Array(Q * Q),
-    road: new Uint8Array(N * N),
-    zone: new Uint8Array(N * N),
-    bid: new Int32Array(N * N),
-    tree: new Uint8Array(N * N),
-    own: new Uint8Array(16),
-    hwy: new Uint8Array(N * N),
-    burnt: new Uint8Array(N * N),
-    water: new Uint8Array(N * N),
-    build: new Uint8Array(N * N),
-    // worked out from the road network (net.js): partly covered by a road, under a bridge; and from buildings
-    // that stand at an angle: partly covered by one
-    edge: new Uint8Array(N * N),
-    over: new Uint8Array(N * N),
-    brim: new Uint8Array(N * N),
+    get dep() {
+      return deposits(W.map, W.gen, N);
+    },
+    get pools() {
+      const g = W.gen;
+      if (wells[0] !== W.map || wells[1] !== g || wells[2] !== N) wells = [W.map, g, N, findPools(W.map, g, N)];
+      return wells[3];
+    },
+    quay: () => void 0,
+    // height beside a stone canal bank, see net.js
+    gen: null,
+    // how the land was made (land.js); null: one of the first three maps, see shape()
+    // H: heights of the tile corners, margin included. road, zone, tree, hwy, burnt, water, build: one value a tile.
+    // bid: the building on it. own: districts. edge, over: worked out from the road network (net.js), partly covered
+    // by a road, under a bridge. brim: partly covered by a building that stands at an angle. wire: under a power line in the air.
+    rigs: 1,
+    // goes up when an oil rig comes or goes
     ver: { terrain: 1, road: 1, zone: 1, tree: 1, own: 1 }
   };
+  onSize(() => {
+    Q = G + 1;
+    W.H = new Float32Array(Q * Q);
+    for (const k of ["road", "zone", "tree", "hwy", "burnt", "water", "build", "edge", "over", "brim", "wire"]) W[k] = new Uint8Array(N * N);
+    W.bid = new Int32Array(N * N);
+    W.own = new Uint8Array(AN * AN);
+  });
   var hi = (cx, cy) => (cy + M) * Q + cx + M;
   var corner = (cx, cy) => W.H[hi(cx, cy)];
+  function shape(map, x, y, s) {
+    let h = 0.62 + fbm(x * 0.02, y * 0.02, s) * 1.1 + fbm(x * 0.07, y * 0.07, s + 5) * 0.16;
+    h = Math.max(h, 0.3 + h * 0.12);
+    const ox = Math.max(0, -x, x - N), oy = Math.max(0, -y, y - N), out = Math.hypot(ox, oy);
+    const ridge = 1 - Math.abs(fbm(x * 0.024, y * 0.024, s + 9, 5));
+    const peak = ridge * ridge;
+    if (map === "delta") {
+      const rc2 = 80 + 13 * Math.sin(y * 0.042 + 0.6) + 4 * Math.sin(y * 0.11), hw = 4.2 + sstep(80, 125, y) * 6;
+      h += sstep(6, 46, out) * peak * 21 * (1 - sstep(95, 125, y));
+      h += Math.exp(-((x - 14) ** 2 + (y - 18) ** 2) / 210) * 6.5 * (0.6 + 0.5 * peak) + Math.exp(-((x - 116) ** 2 + (y - 40) ** 2) / 170) * 5 * (0.6 + 0.5 * peak);
+      h = lerp(-1.5, h, sstep(hw, hw + 4.5, Math.abs(x - rc2)));
+      const yc = 113 + 5 * Math.sin(x * 0.055 + 1) + 4 * fbm(x * 0.05, 3, s);
+      h = lerp(h, -3, sstep(-5, 5, y - yc));
+    } else if (map === "island") {
+      const a = Math.atan2(y - 64, x - 64), r = Math.hypot(x - 64, y - 64) / (51 + 9 * fbm(Math.cos(a) * 1.4 + 4, Math.sin(a) * 1.4 + 4, s));
+      h += Math.exp(-((x - 88) ** 2 + (y - 34) ** 2) / 190) * 9 * (0.5 + 0.6 * peak);
+      const lag = Math.hypot((x - 84) / 1.5, y - 82) / 10;
+      h = lerp(-1.1, h, sstep(0.6, 1.15, lag));
+      h = lerp(h, -3, sstep(0.86, 1.06, r));
+      const far2 = fbm(x * 0.03, y * 0.03, s + 30);
+      if (out > 14) h = Math.max(h, -3 + sstep(14, 40, out) * sstep(0.02, 0.4, far2) * 11 * peak);
+      if (x < -8) h = Math.max(h, lerp(-3, 0.9 + 12 * peak * sstep(-18, -55, x), sstep(-8, -16, x)));
+    } else {
+      const a = Math.atan2(y - 60, x - 82), r = Math.hypot(x - 82, y - 60) / (23 + 6 * fbm(Math.cos(a) * 1.5 + 2, Math.sin(a) * 1.5, s));
+      h += sstep(2, 42, out) * (peak * 24 + 5);
+      h += sstep(0, 0.5, fbm(x * 0.028, y * 0.028, s + 60)) * 4 * sstep(1.6, 2.4, r) * sstep(30, 60, Math.hypot(x - 45, y - 64));
+      h = lerp(-1.8, h, sstep(0.78, 1.08, r));
+    }
+    if (x < 2 && map !== "island") h = lerp(Math.min(h, 0.75 + (x + 64) * 2e-3), h, sstep(2.5, 13, Math.abs(y - 64.5)) * sstep(2, -8, x) + (1 - sstep(2, -8, x)));
+    return out > 44 && h > 0.4 ? lerp(h, 0.4, sstep(44, 62, out)) : h;
+  }
   function refreshTiles(x0 = 0, y0 = 0, x1 = N - 1, y1 = N - 1) {
     for (let y = Math.max(0, y0); y <= Math.min(N - 1, y1); y++) for (let x = Math.max(0, x0); x <= Math.min(N - 1, x1); x++) {
       const a = corner(x, y), b = corner(x + 1, y), c = corner(x, y + 1), d = corner(x + 1, y + 1);
       const mn = Math.min(a, b, c, d), mx = Math.max(a, b, c, d), i = idx(x, y);
-      W.water[i] = mn < -0.06 && !W.road[i] && !W.edge[i] ? 1 : 0;
+      W.water[i] = mn < -0.06 && !W.road[i] && W.edge[i] !== 1 ? 1 : 0;
       W.build[i] = mn > 0.06 && mx - mn < 0.62 ? 1 : 0;
     }
   }
-  var owned = (x, y) => inMap(x, y) && W.own[(y / AREA | 0) * 4 + (x / AREA | 0)] === 1;
+  var owned = (x, y) => inMap(x, y) && W.own[(y / AREA | 0) * AN + (x / AREA | 0)] === 1;
   function ground(wx2, wz2) {
+    const b = W.quay(wx2 + HALF, wz2 + HALF);
+    if (b !== void 0) return b;
     const fx = clamp(wx2 + HALF + M, 0, G - 1e-3), fy = clamp(wz2 + HALF + M, 0, G - 1e-3), x = fx | 0, y = fy | 0, u = fx - x, v = fy - y, H = W.H, i = y * Q + x;
     return (H[i] * (1 - u) + H[i + 1] * u) * (1 - v) + (H[i + Q] * (1 - u) + H[i + Q + 1] * u) * v;
   }
@@ -117,6 +363,7 @@
   // src/net.js
   var net_exports = {};
   __export(net_exports, {
+    BED: () => BED,
     DEEP: () => DEEP,
     LEVEL: () => LEVEL,
     LIFT: () => LIFT,
@@ -126,7 +373,9 @@
     along: () => along,
     apart: () => apart,
     around: () => around,
+    bankCorner: () => bankCorner,
     canGo: () => canGo,
+    channel: () => channel,
     clearNet: () => clearNet,
     curveTable: () => curveTable,
     derive: () => derive,
@@ -149,6 +398,7 @@
     piece: () => piece,
     pointAt: () => pointAt,
     project: () => project,
+    quay: () => quay,
     raster: () => raster,
     refreshNet: () => refreshNet,
     roadAt: () => roadAt,
@@ -161,7 +411,9 @@
     splitSeg: () => splitSeg,
     turnTo: () => turnTo,
     uncover: () => uncover,
-    unpackNet: () => unpackNet
+    unpackNet: () => unpackNet,
+    walled: () => walled,
+    wayShape: () => wayShape
   });
 
   // src/roadinfo.js
@@ -184,30 +436,1017 @@
     if (!T2.b) return -T2.hw + e + 2 * (T2.hw - e) / T2.f * (i + 0.5);
     return T2.med + (T2.hw - e - T2.med) / T2.f * (i + 0.5);
   }
+  var WAYS = [
+    null,
+    { id: 1, name: "Stream", hw: 1.5, cost: 70, bed: -0.9, ship: 1, text: "A small river with sandy banks." },
+    { id: 2, name: "River", hw: 3, cost: 160, bed: -1.3, ship: 2, text: "Wide enough for ferries and fishing boats." },
+    { id: 3, name: "Great river", hw: 5.5, cost: 340, bed: -1.7, ship: 3, lvl: 3, text: "Deep and wide: cargo ships can sail up it." },
+    { id: 4, name: "Canal", hw: 1, cost: 130, bed: -1, ship: 1, wall: 1, text: "Two tiles wide between stone quays. Homes along it gain value." },
+    { id: 5, name: "Broad canal", hw: 1.75, cost: 220, bed: -1.1, ship: 2, wall: 1, text: "Stone quays, and room for ferries and fishing boats." },
+    { id: 6, name: "Ship canal", hw: 3, cost: 420, bed: -1.5, ship: 3, wall: 1, lvl: 3, text: "Brings cargo ships deep into the city." }
+  ];
+  var LINES = [
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    { id: 6, n: "Oil pipeline", m: "oil", cap: 900, u: "t", cost: 55, up: 0.6, text: "Joins wells and rigs to a refinery, tank, harbour or street. Piped wells give 10% more and need no trucks." }
+  ];
+
+  // src/catalog.js
+  var ZONES = [
+    null,
+    { k: "R1", name: "Homes", den: "low density", cost: 8, text: "Houses and terraces. Quiet streets, few services needed." },
+    { k: "R2", name: "Apartments", den: "high density", cost: 18, lvl: 4, text: "Blocks and towers. Needs good services to grow tall." },
+    { k: "C1", name: "Shops", den: "low density", cost: 8, text: "Corner shops and small malls. Put them near homes." },
+    { k: "C2", name: "Downtown", den: "high density", cost: 18, lvl: 5, text: "Department stores and hotels. Brings heavy traffic." },
+    { k: "IN", name: "Industry", den: "factories", cost: 8, text: "Jobs and goods, but noisy and dirty. Keep it downwind." },
+    { k: "OF", name: "Offices", den: "clean jobs", cost: 20, lvl: 5, text: "Clean, well-paid work for educated residents." }
+  ];
+  var S = {
+    watertower: { c: "water", n: "Water tower", w: 1, d: 1, cost: 1800, up: 45, water: 220, t: "A quick start. Works anywhere." },
+    pump: { c: "water", n: "Pumping station", w: 2, d: 2, cost: 5200, up: 130, water: 1100, shore: 1, t: "High output, but must stand on a shore." },
+    sewage: { c: "water", n: "Sewage works", w: 3, d: 3, cost: 6500, up: 170, sewage: 1300, pol: [4, 0.35], t: "Treats waste water. Smells a little." },
+    wind: { c: "power", n: "Wind turbine", w: 1, d: 1, cost: 2200, up: 40, power: 16, noise: [4, 0.3], windy: 1, t: "Clean. Makes more on high ground and by the sea." },
+    coal: { c: "power", n: "Coal plant", w: 3, d: 3, cost: 9500, up: 360, power: 130, pol: [11, 0.95], noise: [6, 0.5], t: "Cheap bulk power with heavy smoke." },
+    gas: { c: "power", n: "Gas plant", w: 2, d: 2, cost: 15e3, up: 420, power: 150, pol: [6, 0.45], noise: [5, 0.4], lvl: 4, t: "Compact, with half the smoke of coal." },
+    solar: { c: "power", n: "Solar farm", w: 3, d: 3, cost: 17e3, up: 150, power: 75, lvl: 5, t: "Silent and clean, but hungry for land." },
+    nuclear: { c: "power", n: "Nuclear plant", w: 4, d: 4, cost: 78e3, up: 1500, power: 780, lvl: 8, noise: [6, 0.3], t: "Enough for a metropolis." },
+    landfill: { c: "waste", n: "Landfill", w: 3, d: 3, cost: 3800, up: 110, trash: 260, pol: [6, 0.6], t: "Cheap, ugly, and unpopular with neighbours." },
+    incinerator: { c: "waste", n: "Incinerator", w: 2, d: 2, cost: 12e3, up: 300, trash: 620, power: 25, pol: [6, 0.42], lvl: 4, t: "Burns waste and returns some power." },
+    recycle: { c: "waste", n: "Recycling centre", w: 2, d: 2, cost: 14500, up: 260, trash: 480, lvl: 5, t: "Clean handling of waste, with no smoke." },
+    fire: { c: "safety", n: "Fire station", w: 2, d: 2, cost: 4200, up: 130, cov: ["fire", 26, 0.95], trucks: 2, t: "Sends two engines. Lowers fire risk along nearby roads." },
+    firehq: { c: "safety", n: "Fire headquarters", w: 3, d: 3, cost: 16e3, up: 380, cov: ["fire", 50, 1], trucks: 5, lvl: 5, t: "Five engines and a helipad for a large district." },
+    police: { c: "safety", n: "Police station", w: 2, d: 2, cost: 4600, up: 140, cov: ["police", 26, 0.95], lvl: 2, t: "Keeps crime down within reach by road." },
+    policehq: { c: "safety", n: "Police headquarters", w: 3, d: 3, cost: 18e3, up: 420, cov: ["police", 50, 1], lvl: 5, t: "Covers a whole side of the city." },
+    clinic: { c: "health", n: "Clinic", w: 2, d: 2, cost: 4800, up: 150, cov: ["health", 24, 0.85], cap: 2200, lvl: 2, t: "Everyday care for 2,200 residents." },
+    hospital: { c: "health", n: "Hospital", w: 3, d: 3, cost: 24e3, up: 640, cov: ["health", 48, 1], cap: 14e3, lvl: 5, t: "Full care for 14,000 residents." },
+    school: { c: "school", n: "Primary school", w: 2, d: 2, cost: 5200, up: 160, cov: ["edu1", 24, 1], cap: 1800, lvl: 2, t: "The first step: homes near a school reach higher levels." },
+    high: { c: "school", n: "High school", w: 3, d: 3, cost: 13500, up: 340, cov: ["edu2", 34, 1], cap: 5e3, lvl: 4, t: "Skilled workers let industry and shops improve." },
+    university: { c: "school", n: "University", w: 4, d: 4, cost: 42e3, up: 900, cov: ["edu3", 60, 1], cap: 18e3, lvl: 6, t: "Graduates fill offices and clean industry." },
+    library: { c: "school", n: "Library", w: 2, d: 1, cost: 4e3, up: 90, park: [7, 0.35], cov: ["edu1", 12, 0.5], cap: 500, lvl: 3, t: "A small lift to learning and land value." },
+    park1: { c: "parks", n: "Pocket park", w: 1, d: 1, cost: 500, up: 12, park: [5, 0.4], t: "Four trees, a fountain and a bench." },
+    play: { c: "parks", n: "Playground", w: 1, d: 1, cost: 650, up: 14, park: [5, 0.45], t: "Slides and swings for families." },
+    plaza: { c: "parks", n: "Paved plaza", w: 1, d: 1, cost: 800, up: 16, park: [5, 0.45], t: "Suits downtown blocks." },
+    park2: { c: "parks", n: "Lake park", w: 2, d: 2, cost: 2600, up: 45, park: [8, 0.7], lvl: 2, t: "A pond, a bandstand and old trees." },
+    sports: { c: "parks", n: "Sports ground", w: 2, d: 2, cost: 3400, up: 60, park: [9, 0.65], lvl: 3, t: "A floodlit pitch and two courts." },
+    garden: { c: "parks", n: "Botanical garden", w: 3, d: 3, cost: 11e3, up: 160, park: [13, 0.95], lvl: 5, t: "Glasshouse and flower beds. Lifts a whole district." },
+    bus: { c: "transit", n: "Bus depot", w: 2, d: 2, cost: 6e3, up: 220, cov: ["transit", 28, 0.7], lvl: 3, t: "Takes about a third of trips off nearby roads." },
+    metro: { c: "transit", n: "Metro station", w: 1, d: 1, cost: 9e3, up: 260, cov: ["transit", 16, 1], lvl: 5, t: "Best in pairs: each station serves the streets around it." },
+    airport: { c: "transit", n: "Airport", w: 7, d: 4, cost: 95e3, up: 1600, noise: [12, 0.8], tour: 900, lvl: 8, one: 1, t: "Planes, visitors and noise. Boosts shops and offices." },
+    quarry: { c: "trade", n: "Quarry", w: 3, d: 3, cost: 7500, up: 190, ore: ["stone"], make: ["stone", 0], jobs: 35, noise: [6, 0.4], pol: [5, 0.2], t: "Digs stone out of a stone deposit. The deposit runs out one day." },
+    mine: { c: "trade", n: "Mine", w: 3, d: 3, cost: 11e3, up: 260, ore: ["coal", "iron", "rare"], make: ["coal", 0], jobs: 60, noise: [6, 0.35], pol: [7, 0.35], lvl: 2, t: "Brings up whatever lies below: coal, iron or rare metals." },
+    forestry: { c: "trade", n: "Forestry camp", w: 2, d: 2, cost: 4200, up: 90, wood: 1, make: ["timber", 62], jobs: 14, t: "Cuts and replants the woods around it. More trees within 8 tiles, more timber." },
+    farm: { c: "trade", n: "Farm", w: 4, d: 3, cost: 5200, up: 110, crop: 1, make: ["crops", 78], jobs: 16, t: "Busiest from spring to the autumn harvest. Smoke in the air spoils the crop." },
+    depot: { c: "trade", n: "Trade depot", w: 3, d: 2, cost: 8e3, up: 120, jobs: 20, noise: [4, 0.25], lvl: 2, t: "Sells at full market price instead of 70%, stores more, and brings contracts from other towns." },
+    gridlink: { c: "trade", n: "Power exchange", w: 2, d: 2, cost: 7500, up: 60, lvl: 3, t: "Sells up to 300 MW of spare power to the neighbours, and buys some when you run short." },
+    waterlink: { c: "trade", n: "Water main", w: 2, d: 1, cost: 5500, up: 50, lvl: 3, t: "Pipes up to 1,500 kL of spare water to dry towns down the road." },
+    furniture: { c: "trade", n: "Furniture works", w: 3, d: 2, cost: 14e3, up: 320, use: { timber: 60 }, make: ["furniture", 44], jobs: 55, noise: [4, 0.25], lvl: 3, t: "Turns timber into furniture worth far more." },
+    foodworks: { c: "trade", n: "Food works", w: 3, d: 3, cost: 14e3, up: 300, use: { crops: 75 }, alt: { crops: "fish" }, make: ["food", 54], jobs: 60, noise: [4, 0.2], lvl: 3, t: "Turns crops or fish into packed food." },
+    steel: { c: "trade", n: "Steelworks", w: 4, d: 3, cost: 36e3, up: 780, use: { iron: 80, coal: 50 }, make: ["steel", 78], jobs: 140, pol: [10, 0.8], noise: [7, 0.5], lvl: 5, t: "Iron and coal in, steel out. Pays well and smokes a lot." },
+    oilwell: { c: "trade", n: "Oil well", w: 1, d: 1, cost: 6500, up: 110, pool: "oil", make: ["oil", 46], jobs: 8, noise: [3, 0.25], pol: [3, 0.14], lvl: 2, t: "A nodding pump over an oil field. The field runs dry one day." },
+    oilrig: { c: "trade", n: "Oil rig", w: 3, d: 3, rig: 1, cost: 72e3, up: 1250, pool: "oil", make: ["oil", 360], jobs: 60, lvl: 6, t: "Drills under the sea. Its oil comes ashore by pipeline, or by tanker if you have a cargo harbour." },
+    refinery: { c: "trade", n: "Refinery", w: 4, d: 3, cost: 34e3, up: 640, use: { oil: 150 }, make: ["fuel", 115], jobs: 90, pol: [9, 0.7], noise: [6, 0.4], lvl: 4, t: "Turns oil into fuel. Smokes day and night." },
+    plastics: { c: "trade", n: "Plastics plant", w: 3, d: 3, cost: 24e3, up: 380, use: { oil: 65 }, make: ["plastics", 42], jobs: 75, pol: [6, 0.4], noise: [4, 0.25], lvl: 5, t: "Turns oil into plastics, worth four times as much." },
+    oiltank: { c: "trade", n: "Oil tanks", w: 2, d: 2, cost: 5200, up: 40, store: 5e3, lvl: 3, t: "Room for 5,000 t of oil, fuel and plastics, to sell when prices are high." },
+    oilcave: { c: "trade", n: "Underground oil store", w: 2, d: 2, cost: 15e3, up: 70, store: 25e3, lvl: 5, t: "Salt caverns with room for 25,000 t of oil, fuel and plastics. Hardly seen from above." },
+    hotel: { c: "trade", n: "Grand hotel", w: 2, d: 2, cost: 18e3, up: 240, tour: 140, beds: 1, jobs: 45, lvl: 5, t: "Visitors stay longer and spend 12% more. Up to four hotels help." },
+    datacentre: { c: "trade", n: "Data centre", w: 3, d: 3, cost: 48e3, up: 700, earn: 2700, draw: 60, wash: 320, jobs: 30, lvl: 6, t: "Rents out computing to the world. Uses 60 MW and wants an educated city." },
+    convention: { c: "trade", n: "Convention centre", w: 4, d: 3, cost: 52e3, up: 620, tour: 450, park: [8, 0.3], jobs: 40, lvl: 6, one: 1, t: "Fairs and congresses every few months. A pleasant, safe city draws bigger ones." },
+    electronics: { c: "trade", n: "Electronics plant", w: 3, d: 3, cost: 6e4, up: 900, use: { rare: 22, steel: 10 }, late: 1, make: ["electronics", 27], jobs: 150, lvl: 7, t: "Rare metals and steel become the most valuable goods of all." },
+    // dock: the biggest ship it takes (see SHIP in nav.js); sea: needs a way to the open sea. Its back faces the water.
+    ferry: { c: "port", n: "Ferry stop", w: 2, d: 1, cost: 7e3, up: 170, dock: 2, cov: ["transit", 18, 0.8], lvl: 2, t: "Boats sail between stops that share the same water, so people can cross without a road. Build at least two." },
+    fishery: { c: "port", n: "Fishing harbour", w: 3, d: 2, cost: 9e3, up: 150, dock: 1, make: ["fish", 85], jobs: 32, noise: [4, 0.2], pol: [3, 0.12], t: "Sells its catch, or sends it to a food works. Too many boats and the fish run out." },
+    marina: { c: "port", n: "Marina", w: 3, d: 2, cost: 15e3, up: 190, dock: 1, park: [10, 0.7], tour: 170, jobs: 12, lvl: 4, t: "Moorings for sailing boats. Visitors and neighbours love it." },
+    harbour: { c: "port", n: "Cargo harbour", w: 5, d: 3, cost: 38e3, up: 560, dock: 3, sea: 1, jobs: 95, noise: [7, 0.45], pol: [5, 0.25], lvl: 3, t: "Ships pay 15% more than trucks and take far bigger loads. They bring in what your works lack at a lower price, and take trucks off the highway." },
+    cruise: { c: "port", n: "Cruise terminal", w: 5, d: 2, cost: 72e3, up: 950, dock: 3, sea: 1, tour: 1100, jobs: 60, noise: [5, 0.2], lvl: 6, t: "White ships full of visitors. They spend more in a clean, safe and pretty city." },
+    cityhall: { c: "marks", n: "City hall", w: 3, d: 3, cost: 12e3, up: 120, park: [14, 0.6], lvl: 3, one: 1, happy: 3, t: "Civic pride. Unlocks city policies." },
+    wheel: { c: "marks", n: "Ferris wheel", w: 2, d: 2, cost: 16e3, up: 140, park: [12, 0.8], tour: 180, lvl: 4, one: 1, t: "A slow turn above the rooftops. Lovely at night." },
+    museum: { c: "marks", n: "Modern museum", w: 3, d: 3, cost: 26e3, up: 260, park: [14, 0.85], tour: 320, lvl: 6, one: 1, t: "Odd angles, famous visitors." },
+    stadium: { c: "marks", n: "Stadium", w: 4, d: 4, cost: 48e3, up: 480, park: [16, 0.8], noise: [6, 0.4], tour: 600, lvl: 7, one: 1, t: "Match days fill the shops." },
+    spire: { c: "marks", n: "Lookout spire", w: 2, d: 2, cost: 6e4, up: 350, park: [18, 1], tour: 700, lvl: 8, one: 1, t: "A sky deck over the whole region." },
+    arcology: { c: "marks", n: "Garden arcology", w: 4, d: 4, cost: 24e4, up: 900, park: [20, 1], lvl: 10, one: 1, home: 5e3, happy: 5, t: "Five thousand people in one green tower. The final project." }
+  };
+  var CATS = [
+    { k: "roads", n: "Roads" },
+    { k: "zones", n: "Zones" },
+    { k: "power", n: "Power" },
+    { k: "water", n: "Water" },
+    { k: "waste", n: "Waste" },
+    { k: "safety", n: "Safety" },
+    { k: "health", n: "Health" },
+    { k: "school", n: "Schools" },
+    { k: "parks", n: "Parks" },
+    { k: "transit", n: "Transit" },
+    { k: "trade", n: "Earn" },
+    { k: "marks", n: "Landmarks" },
+    { k: "port", n: "Ports" },
+    { k: "land", n: "Land" }
+  ];
+  var LEVELS = [
+    // population, title, cash reward
+    [0, "Settlement", 0],
+    [120, "Hamlet", 6e3],
+    [400, "Village", 9e3],
+    [1e3, "Small town", 14e3],
+    [2400, "Town", 22e3],
+    [5e3, "Large town", 32e3],
+    [9e3, "City", 48e3],
+    [16e3, "Big city", 7e4],
+    [28e3, "Metropolis", 11e4],
+    [45e3, "Megacity", 18e4]
+  ];
+  var POLICIES = {
+    smoke: { n: "Smoke alarms", t: "Halves fire risk.", per: 0.05 },
+    recycle: { n: "Kerbside recycling", t: "A quarter less garbage.", per: 0.07 },
+    transit: { n: "Free transit", t: "A third more trips by bus and metro.", per: 0.12 },
+    watch: { n: "Neighbourhood watch", t: "Less crime where police are thin.", per: 0.05 },
+    green: { n: "Clean air rules", t: "Industry pollutes 35% less and pays 10% less tax.", per: 0.04 },
+    shops: { n: "Late opening", t: "Shops earn 12% more; nights are noisier.", per: 0.03 }
+  };
+  var GOODS = {
+    stone: { n: "Stone", u: "t", p: 6, dig: 115, m: 900 },
+    coal: { n: "Coal", u: "t", p: 9, dig: 100, m: 900 },
+    iron: { n: "Iron ore", u: "t", p: 12, dig: 85, m: 800 },
+    rare: { n: "Rare metals", u: "t", p: 55, dig: 23, m: 160 },
+    timber: { n: "Timber", u: "t", p: 8, m: 600 },
+    crops: { n: "Crops", u: "t", p: 7, m: 900 },
+    fish: { n: "Fish", u: "t", p: 10, m: 520 },
+    furniture: { n: "Furniture", u: "t", p: 30, m: 320 },
+    food: { n: "Packed food", u: "t", p: 24, m: 420 },
+    steel: { n: "Steel", u: "t", p: 44, m: 480 },
+    electronics: { n: "Electronics", u: "t", p: 150, m: 180 },
+    goods: { n: "Everyday goods", u: "t", p: 14, m: 9e3 },
+    oil: { n: "Oil", u: "t", p: 13, m: 900 },
+    fuel: { n: "Fuel", u: "t", p: 34, m: 420 },
+    plastics: { n: "Plastics", u: "t", p: 52, m: 240 },
+    power: { n: "Electricity", u: "MW", p: 5.6, m: 1300 },
+    water: { n: "Water", u: "kL", p: 0.25, m: 8e3 }
+  };
+  var TOWNS = ["Port Harrow", "Eastmere", "Kestrel Bay", "Stonebridge", "Aldham"];
+
+  // src/city.js
+  var city_exports = {};
+  __export(city_exports, {
+    BONDS: () => BONDS,
+    C: () => C2,
+    C2: () => C2,
+    CAPR: () => CAPR,
+    F32: () => F32,
+    FIELDS: () => FIELDS,
+    LOANS: () => LOANS,
+    access: () => access,
+    afford: () => afford,
+    areaPrice: () => areaPrice,
+    areasAllowed: () => areasAllowed,
+    at: () => at,
+    avg: () => avg,
+    bond: () => bond,
+    box: () => box,
+    boxDist: () => boxDist,
+    boxesMeet: () => boxesMeet,
+    call: () => call,
+    canPlace: () => canPlace,
+    capOf: () => capOf,
+    cells: () => cells,
+    clash: () => clash,
+    curved: () => curved,
+    date: () => date,
+    def: () => def,
+    deposit: () => deposit,
+    dirty: () => dirty,
+    earn: () => earn,
+    ev: () => ev,
+    f: () => f,
+    facing: () => facing,
+    fireTick: () => fireTick,
+    fits: () => fits,
+    freeOk: () => freeOk,
+    frees: () => frees,
+    frontage: () => frontage,
+    grant: () => grant,
+    hook: () => hook,
+    ignite: () => ignite,
+    live: () => live,
+    loan: () => loan,
+    modelId: () => modelId,
+    monthly: () => monthly,
+    newDeal: () => newDeal,
+    newEco: () => newEco,
+    pay: () => pay,
+    place: () => place,
+    poolAt: () => poolAt,
+    put2: () => put2,
+    record: () => record,
+    removeB: () => removeB,
+    reset: () => reset,
+    roadOk: () => roadOk,
+    runsInto: () => runsInto,
+    setB: () => setB,
+    setRoad: () => setRoad,
+    tier: () => tier,
+    unlocked: () => unlocked,
+    unrecord: () => unrecord,
+    warned: () => warned
+  });
+
+  // src/nav.js
+  var nav_exports = {};
+  __export(nav_exports, {
+    SHIP: () => SHIP,
+    berth: () => berth,
+    berthOf: () => berthOf,
+    cell: () => cell,
+    course: () => course,
+    dockAt: () => dockAt,
+    ferryLines: () => ferryLines,
+    field: () => field,
+    fitsAt: () => fitsAt,
+    mid: () => mid,
+    navKey: () => navKey,
+    rounded: () => rounded,
+    seaway: () => seaway,
+    shut: () => shut,
+    sideOf: () => sideOf,
+    smoothCourse: () => smoothCourse,
+    waters: () => waters
+  });
+  var SHIP = [null, { need: 1, under: 0, beam: 0.1, len: 0.3 }, { need: 2, under: 0.6, beam: 0.24, len: 0.85 }, { need: 3, under: 1.25, beam: 0.42, len: 2.3 }];
+  var cell = (u, v) => clamp(Math.floor(v + M), 0, G - 1) * G + clamp(Math.floor(u + M), 0, G - 1);
+  var mid = (i) => ({ x: i % G - M + 0.5, y: (i / G | 0) - M + 0.5 });
+  var FAR = 1e9;
+  var MOVES = [[1, 0, 10], [-1, 0, 10], [0, 1, 10], [0, -1, 10], [1, 1, 14], [1, -1, 14], [-1, 1, 14], [-1, -1, 14]];
+  var key = "";
+  var wide;
+  var low;
+  var seas = {};
+  var total = 0;
+  var navKey = () => W.ver.terrain + "," + net.ver + "," + G + "," + W.rigs;
+  function survey() {
+    const k = navKey();
+    if (k === key) return;
+    key = k;
+    seas = {};
+    total = 0;
+    const H = W.H, Q4 = G + 1;
+    wide = new Float32Array(G * G);
+    low = new Float32Array(G * G).fill(99);
+    for (let y = 0; y < G; y++) for (let x = 0; x < G; x++) {
+      const a = y * Q4 + x;
+      if (H[a] < -0.45 && H[a + 1] < -0.45 && H[a + Q4] < -0.45 && H[a + Q4 + 1] < -0.45) {
+        wide[y * G + x] = 9;
+        total++;
+      }
+    }
+    for (const b of C2.b.values()) if (b.s && S[b.s].rig) for (let y = b.y; y < b.y + b.d; y++) for (let x = b.x; x < b.x + b.w; x++) wide[(y + M) * G + x + M] = 0;
+    const at3 = (x, y) => x < 0 || y < 0 || x >= G || y >= G ? 9 : wide[y * G + x];
+    for (let y = 0; y < G; y++) for (let x = 0; x < G; x++) {
+      const i = y * G + x;
+      if (wide[i]) wide[i] = Math.min(wide[i], at3(x - 1, y) + 1, at3(x, y - 1) + 1, at3(x - 1, y - 1) + 1.4, at3(x + 1, y - 1) + 1.4);
+    }
+    for (let y = G - 1; y >= 0; y--) for (let x = G - 1; x >= 0; x--) {
+      const i = y * G + x;
+      if (wide[i]) wide[i] = Math.min(wide[i], at3(x + 1, y) + 1, at3(x, y + 1) + 1, at3(x + 1, y + 1) + 1.4, at3(x - 1, y + 1) + 1.4);
+    }
+    const p = {};
+    for (const s of list) if (s.k === 1) {
+      const r = ROADS[s.t].tw + 0.5;
+      for (let d = 0; d <= s.g.L; d += 0.5) {
+        along(s.g, d, p);
+        const h = high(s, d) - 0.17;
+        for (let y = Math.floor(p.y - r); y <= p.y + r; y++) for (let x = Math.floor(p.x - r); x <= p.x + r; x++) {
+          const i = cell(x, y);
+          if (Math.hypot(x + 0.5 - p.x, y + 0.5 - p.y) < r + 0.3 && h < low[i]) low[i] = h;
+        }
+      }
+    }
+  }
+  var fitsAt = (i, c, any) => wide[i] >= SHIP[c].need - 0.35 && (any || low[i] >= SHIP[c].under);
+  var shut = (i, c) => (survey(), wide[i] < SHIP[c].need - 1.3 || low[i] < SHIP[c].under);
+  function field(src, c, { any = false, most = FAR } = {}) {
+    survey();
+    const D = new Float32Array(G * G).fill(FAR), B = Array.from({ length: 48 }, () => []);
+    let n3 = 0;
+    for (const i of src) if (fitsAt(i, c, any)) {
+      D[i] = 0;
+      B[0].push(i);
+      n3++;
+    }
+    for (let d = 0, idle = 0; n3 > 0 && d < most && idle < 48; d++) {
+      const q = B[d % 48];
+      if (!q.length) {
+        idle++;
+        continue;
+      }
+      idle = 0;
+      B[d % 48] = [];
+      for (const i of q) {
+        n3--;
+        if (D[i] !== d) continue;
+        const x = i % G, y = i / G | 0;
+        for (const [a, b, w] of MOVES) {
+          const u = x + a, v = y + b;
+          if (u < 0 || v < 0 || u >= G || v >= G) continue;
+          const j = v * G + u;
+          if (!fitsAt(j, c, any)) continue;
+          const room = wide[j] - SHIP[c].need, e = d + w + (room < 1 ? 12 : room < 2.5 ? 4 : 0);
+          if (e < D[j]) {
+            D[j] = e;
+            B[e % 48].push(j);
+            n3++;
+          }
+        }
+      }
+    }
+    return D;
+  }
+  function seaway(c, any) {
+    survey();
+    const k = c + (any ? "x" : "");
+    if (!seas[k]) {
+      const src = [];
+      for (let i = 0; i < G; i++) for (const a of [i, (G - 1) * G + i, i * G, i * G + G - 1]) if (wide[a] > SHIP[c].need) src.push(a);
+      seas[k] = field(src, c, { any });
+    }
+    return seas[k];
+  }
+  var waters = () => (survey(), total);
+  function course(D, i) {
+    const out = [];
+    if (D[i] >= FAR) return out;
+    for (let g = 0; g < 4e3; g++) {
+      out.push(mid(i));
+      if (D[i] === 0) break;
+      const x = i % G, y = i / G | 0;
+      let b = i;
+      for (const [a, e] of MOVES) {
+        const u = x + a, v = y + e;
+        if (u >= 0 && v >= 0 && u < G && v < G && D[v * G + u] < D[b]) b = v * G + u;
+      }
+      if (b === i) break;
+      i = b;
+    }
+    return out;
+  }
+  function smoothCourse(P3, c) {
+    if (P3.length < 3) return P3;
+    const clear2 = (a, b) => {
+      const n3 = Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) * 2);
+      for (let i = 1; i < n3; i++) if (!fitsAt(cell(a.x + (b.x - a.x) * i / n3, a.y + (b.y - a.y) * i / n3), c)) return false;
+      return true;
+    };
+    let L2 = [P3[0]];
+    for (let i = 0; i < P3.length - 1; ) {
+      let j = i + 1;
+      for (const s of [32, 16, 8, 4, 2, 1]) while (j + s < P3.length && j + s - i < 60 && clear2(P3[i], P3[j + s])) j += s;
+      L2.push(P3[j]);
+      i = j;
+    }
+    return rounded(L2);
+  }
+  function rounded(L2, times2 = 3) {
+    for (let k = 0; k < times2; k++) {
+      const R3 = [L2[0]];
+      for (let i = 0; i < L2.length - 1; i++) {
+        const a = L2[i], b = L2[i + 1], q = i ? 0.25 : 0, r = i < L2.length - 2 ? 0.75 : 1;
+        if (q) R3.push({ x: a.x + (b.x - a.x) * q, y: a.y + (b.y - a.y) * q });
+        R3.push({ x: a.x + (b.x - a.x) * r, y: a.y + (b.y - a.y) * r });
+      }
+      L2 = R3;
+    }
+    return L2;
+  }
+  var OUT = [[0, 1], [1, 0], [0, -1], [-1, 0]];
+  var inWater = (x, y) => net.cn.length && (channel(x, y, 0, walled)?.f ?? 1) < 0 || land(x, y) < -0.5;
+  function berth(x, y, w, d, k, c, me = 0) {
+    survey();
+    const [nx, ny] = OUT[k], half = k % 2 ? d / 2 : w / 2, cx = x + w / 2 + nx * w / 2, cy = y + d / 2 + ny * d / 2, reach2 = (e) => {
+      for (let t4 = 0.1; t4 < 3.7; t4 += 0.1) {
+        const u = cx - ny * e + nx * t4, v = cy + nx * e + ny * t4, i = inMap(Math.floor(u), Math.floor(v)) ? idx(Math.floor(u), Math.floor(v)) : -1;
+        if (i < 0 || W.road[i] || W.over[i] || W.bid[i] && W.bid[i] !== me) return 99;
+        if (inWater(u, v)) return t4;
+      }
+      return 99;
+    };
+    const T2 = [-0.85, -0.4, 0, 0.4, 0.85].map((e) => reach2(e * half)), t3 = Math.max(...T2);
+    if (t3 > 4) return null;
+    const s = SHIP[c], q = t3 + s.beam + 0.07, o = { k, nx, ny, t: t3, x: cx + nx * q, y: cy + ny * q, hx: -ny, hy: nx, half };
+    for (let e = q; e < 9; e += 0.4) {
+      const i = cell(cx + nx * e, cy + ny * e);
+      if (fitsAt(i, c, true)) {
+        o.i = i;
+        o.gx = cx + nx * e;
+        o.gy = cy + ny * e;
+        return o;
+      }
+    }
+    return o;
+  }
+  var small = /* @__PURE__ */ new Map();
+  function pond(i, n3) {
+    if (small.key !== key) {
+      small = /* @__PURE__ */ new Map();
+      small.key = key;
+    }
+    if (small.has(i)) return small.get(i);
+    const seen = /* @__PURE__ */ new Set([i]);
+    for (const a of seen) {
+      if (seen.size >= n3) break;
+      for (const b of [a - 1, a + 1, a - G, a + G]) if (b >= 0 && b < G * G && wide[b] > 0) seen.add(b);
+    }
+    const v = seen.size < n3;
+    for (const a of v ? seen : [i]) small.set(a, v);
+    return v;
+  }
+  function dockAt(s, x, y, w, d, k, me) {
+    const c = S[s], o = berth(x, y, w, d, k, c.dock, me);
+    if (!o) return "Its back must stand on open waterfront";
+    if (o.i === void 0) return c.dock > 2 ? "The water here is too narrow or shallow for big ships" : "The water here is too narrow or shallow";
+    if (c.sea && seaway(c.dock)[o.i] >= FAR) return seaway(c.dock, true)[o.i] < FAR ? "A bridge is too low for ships to pass. Raise it to a High flyover." : "There is no way to the open sea from here";
+    if (s === "fishery" && pond(o.i, 220)) return "There is not enough open water for fish here";
+    return o;
+  }
+  var sideOf = (rot) => (Math.round(rot) + 2) % 4;
+  var kept = /* @__PURE__ */ new Map();
+  function berthOf(b) {
+    survey();
+    let o = kept.get(b.id);
+    if (!o || o.key !== key || o.x0 !== b.x || o.s !== b.s) {
+      const r = dockAt(b.s, b.x, b.y, b.w, b.d, sideOf(b.rot), b.id);
+      o = { key, s: b.s, x0: b.x, ok: typeof r !== "string", why: typeof r === "string" ? r : "", at: typeof r === "string" ? null : r };
+      kept.set(b.id, o);
+      if (kept.size > 200) kept.clear();
+    }
+    return o;
+  }
+  var lines = [];
+  var linesK = "";
+  function ferryLines(B) {
+    const L2 = B.filter((b) => b.s === "ferry" && berthOf(b).ok), k = navKey() + L2.map((b) => b.id).join();
+    if (k === linesK) return lines;
+    linesK = k;
+    lines = [];
+    const seen = /* @__PURE__ */ new Set();
+    for (const a of L2) {
+      const D = field([berthOf(a).at.i], 2, { most: 2200 }), to = L2.filter((b) => b !== a).map((b) => [b, D[berthOf(b).at.i]]).filter((q) => q[1] < FAR && q[1] > 40).sort((p, q) => p[1] - q[1]).slice(0, 2);
+      for (const [b, d] of to) {
+        const id = Math.min(a.id, b.id) + "-" + Math.max(a.id, b.id);
+        if (!seen.has(id)) {
+          seen.add(id);
+          lines.push({ id, a, b, d: d / 10 });
+        }
+      }
+    }
+    return lines;
+  }
+
+  // src/city.js
+  var hook = { cmd: null, id: null };
+  var tell = (...a) => hook.cmd?.(a);
+  var F32 = () => new Float32Array(N * N);
+  var C2 = {};
+  var ev = {};
+  var call = (k, ...a) => ev[k] && ev[k](...a);
+  var FIELDS = ["fire", "police", "health", "edu1", "edu2", "edu3", "transit", "park", "pol", "noise", "crime", "value", "traffic", "load"];
+  var f = {};
+  onSize(() => {
+    for (const k of FIELDS) f[k] = F32();
+  });
+  function reset(o = {}) {
+    Object.assign(C2, { name: "New Brightwater", day: 0, money: 7e4, sandbox: false, hard: 1, b: /* @__PURE__ */ new Map(), nid: 1, pop: 0, jobs: 0, workers: 0, employed: 0, happy: 60, lvl: 1, edu: 0, tax: { R: 9, C: 9, I: 9, O: 9 }, fund: { safety: 100, health: 100, school: 100, parks: 100, transit: 100, roads: 100 }, pol: {}, loans: [], dem: { R: 60, C: 20, I: 30, O: 0 }, util: { pw: [0, 0], wa: [0, 0], se: [0, 0], tr: [0, 0] }, hist: [], inc: {}, month: {}, tour: 0, flow: 100, disasters: false, goal: 0, areas: 2, stats: { built: 0, fires: 0, best: 0 }, seed: 1, eco: newEco(), deal: newDeal(), grid: {} }, o);
+    for (const k of FIELDS) f[k].fill(0);
+    frees.clear();
+    dirty.net = dirty.cov = dirty.lots = true;
+    warned = {};
+    call("reseed");
+  }
+  var newEco = () => ({ paid: { R: 9, C: 9, I: 9, O: 9 }, felt: { R: 9, C: 9, I: 9, O: 9 }, fund: { safety: 100, health: 100, school: 100, parks: 100, transit: 100, roads: 100 }, pol: {}, in: 1, cyc: 1, wage: 1, rent: 1, burden: 1, com: 20, sick: 0.03, prod: 1, spend: 1, cust: 1, goods: 1, local: 0, tour: 0, fish: 1, port: 0, shipped: 0, oil: {}, charm: 1, sights: 0, beds: 0, toll: 0, park: 0, cars: 0, credit: 70, imp: 0, px: {}, ph: {}, mood: {}, sold: {}, stock: {}, made: {}, dug: {}, done: {}, flow: {}, lines: {}, offers: [], deals: [], rep: {}, oid: 1, fair: 90, hist: [] });
+  var newDeal = () => ({ hold: {}, toll: 0, park: 0, sellP: 1, sellW: 1 });
+  var warned = {};
+  var dirty = { net: true, cov: true, lots: true };
+  var at = (x, y) => inMap(x = Math.floor(x), y = Math.floor(y)) ? C2.b.get(W.bid[idx(x, y)]) : void 0;
+  var def = (b) => b.s ? S[b.s] : ZONES[b.z];
+  var date = (d = C2.day + 90) => ({ y: 1 + Math.floor(d / 360), m: Math.floor(d / 30) % 12, d: d % 30 + 1 });
+  var afford = (n3) => C2.sandbox || C2.money >= n3;
+  function pay(n3, why = "Building") {
+    if (!C2.sandbox) C2.money -= n3;
+    C2.month[why] = (C2.month[why] || 0) - n3;
+    tell("pay", n3, why);
+  }
+  function grant(n3) {
+    if (C2.sandbox || !n3) return;
+    C2.money += n3;
+    tell("grant", n3);
+  }
+  var earn = (n3, why) => {
+    if (!C2.sandbox || n3 > 0) C2.money += n3;
+    C2.month[why] = (C2.month[why] || 0) + n3;
+  };
+  var CAPR = { R1: 5, R2: 30, C1: 6, C2: 24, IN: 11, OF: 28 };
+  function capOf(b) {
+    if (b.s) return S[b.s].home || 0;
+    const k = ZONES[b.z].k, a = b.w * b.d;
+    return Math.round(CAPR[k] * (k === "R1" ? 1 + (a - 1) * 0.5 : a ** 1.04) * (1 + (b.lv - 1) * (k === "R1" ? 0.16 : 0.34)));
+  }
+  var tier = (lv) => lv < 3 ? 0 : lv < 5 ? 1 : 2;
+  var modelId = (b) => b.s ? "S_" + b.s + (S[b.s].ore ? ":" + b.v : "") : `${ZONES[b.z].k}_${b.w > b.d && 0 ? 0 : b.fw}x${b.fd}_t${tier(b.lv)}_v${b.v}`;
+  var fits = (x, y, w, d) => {
+    for (let j = y; j < y + d; j++) for (let i = x; i < x + w; i++) {
+      if (!owned(i, j)) return "You do not own this land yet";
+      const k = idx(i, j);
+      if (W.water[k]) return "That is water";
+      if (!W.build[k]) return "Too steep to build";
+      if (W.edge[k] === 2) return "A canal is in the way";
+      if (W.road[k] || W.edge[k]) return "A road is in the way";
+      if (W.over[k]) return "A bridge is in the way";
+      if (W.wire[k]) return "A power line is in the way";
+      if (W.bid[k] || W.brim[k]) return "Something is already here";
+    }
+    return "";
+  };
+  function frontage(x, y, w, d) {
+    let best = -1, bs = 0;
+    for (let k = 0; k < 4; k++) {
+      let n3 = 0;
+      const L2 = k % 2 ? d : w;
+      for (let i = 0; i < L2; i++) {
+        const a = k === 0 ? [x + i, y + d] : k === 1 ? [x + w, y + i] : k === 2 ? [x + i, y - 1] : [x - 1, y + i];
+        if (inMap(...a)) {
+          const r = W.road[idx(...a)];
+          if (r && r < 3) n3 += 1 + r * 0.1;
+        }
+      }
+      if (n3 / L2 > bs) {
+        bs = n3 / L2;
+        best = k;
+      }
+    }
+    return best;
+  }
+  function canPlace(s, x, y, rot, o) {
+    const c = S[s], [w, d] = !o && rot % 2 ? [c.d, c.w] : [c.w, c.d];
+    const e = c.rig ? rigFits(x, y, w, d) : o ? freeOk(x + w / 2, y + d / 2, w, d, rot) : fits(x, y, w, d);
+    if (e) return e;
+    if (c.one && [...C2.b.values()].some((b) => b.s === s)) return "You can only build one";
+    if (c.ore) {
+      const spot2 = deposit(x + w / 2, y + d / 2, c.ore);
+      if (typeof spot2 === "string") return spot2;
+    }
+    if (c.pool) {
+      const p = poolAt(x + w / 2, y + d / 2, c.pool);
+      if (p.why) return p.why;
+    }
+    if (c.shore && !nearWater(Math.floor(x), Math.floor(y), Math.ceil(w), Math.ceil(d), o ? 2 : 1)) return "Must touch a shore";
+    if (c.dock) {
+      if (o) return "Harbours must stand square to the water";
+      const a = dockAt(s, x, y, w, d, sideOf(rot));
+      if (typeof a === "string") return a;
+    }
+    if (!o && !c.off && !c.rig && frontage(x, y, w, d) < 0) return "Must touch a street or avenue";
+    if (!afford(c.cost)) return "Not enough money";
+    return "";
+  }
+  function deposit(x, y, kinds) {
+    let other = "";
+    for (let i = 0; i < W.dep.length; i++) {
+      const d = W.dep[i];
+      if (Math.hypot(d.x - x, d.y - y) > d.r) continue;
+      const name = GOODS[d.k].n.toLowerCase();
+      if (!kinds.includes(d.k)) other = d.k === "stone" ? "This is stone. Build a quarry here" : `This is ${name}. Build a mine here`;
+      else if ((C2.eco.dug[i] || 0) >= d.amt) other = `The ${name} here is used up`;
+      else return { ...d, i, left: d.amt - (C2.eco.dug[i] || 0) };
+    }
+    return other || "Must stand on a mineral deposit";
+  }
+  function poolAt(x, y, k) {
+    let used = false;
+    for (let i = 0; i < W.pools.length; i++) {
+      const p = W.pools[i];
+      if (p.k !== k || Math.hypot(p.x - x, p.y - y) > p.r) continue;
+      if ((C2.eco.oil[i] || 0) >= p.amt) used = true;
+      else return { i, p, left: p.amt - (C2.eco.oil[i] || 0) };
+    }
+    return { why: used ? "The oil here is used up" : "No oil here. Look for the dark areas." };
+  }
+  function rigFits(x, y, w, d) {
+    for (let j = y; j < y + d; j++) for (let i = x; i < x + w; i++) {
+      if (!owned(i, j)) return "You do not own this water yet";
+      const k = idx(i, j);
+      if (!W.water[k] || Math.max(corner(i, j), corner(i + 1, j), corner(i, j + 1), corner(i + 1, j + 1)) > -0.5) return "Must stand in open water";
+      if (W.over[k]) return "A bridge is in the way";
+      if (W.bid[k]) return "Something is already here";
+    }
+    return "";
+  }
+  var frees = /* @__PURE__ */ new Set();
+  var box = (b) => {
+    const t3 = b.rot * Math.PI / 2;
+    return { x: b.x + b.w / 2, y: b.y + b.d / 2, c: Math.cos(t3), s: Math.sin(t3), w: b.fw / 2, d: b.fd / 2 };
+  };
+  var boxDist = (q, u, v) => {
+    const dx = u - q.x, dy = v - q.y, a = Math.abs(dx * q.c - dy * q.s) - q.w, b = Math.abs(dx * q.s + dy * q.c) - q.d;
+    return a > 0 && b > 0 ? Math.hypot(a, b) : Math.max(a, b);
+  };
+  function coverTiles(q) {
+    const own2 = [], brush = [], r = Math.hypot(q.w, q.d) + 0.71;
+    for (let y = Math.floor(q.y - r); y <= q.y + r; y++) for (let x = Math.floor(q.x - r); x <= q.x + r; x++) {
+      const dx = x + 0.5 - q.x, dy = y + 0.5 - q.y, a = Math.abs(dx * q.c - dy * q.s), b = Math.abs(dx * q.s + dy * q.c), e = 0.5 * (Math.abs(q.c) + Math.abs(q.s));
+      if (a < q.w && b < q.d) own2.push(inMap(x, y) ? idx(x, y) : -1);
+      else if (a < q.w + e - 0.06 && b < q.d + e - 0.06 && Math.abs(dx) < q.w * Math.abs(q.c) + q.d * Math.abs(q.s) + 0.44 && Math.abs(dy) < q.w * Math.abs(q.s) + q.d * Math.abs(q.c) + 0.44) brush.push(inMap(x, y) ? idx(x, y) : -1);
+    }
+    if (!own2.length) {
+      const x = Math.floor(q.x), y = Math.floor(q.y), i = inMap(x, y) ? idx(x, y) : -1;
+      own2.push(i);
+      return { own: own2, brush: brush.filter((k) => k !== i) };
+    }
+    return { own: own2, brush };
+  }
+  var cells = (b) => {
+    if (b.cells) return b.cells;
+    if (b.o) {
+      const t3 = coverTiles(box(b));
+      b.brush = t3.brush.filter((i) => i >= 0);
+      return b.cells = t3.own.filter((i) => i >= 0);
+    }
+    const a = [];
+    for (let j = b.y; j < b.y + b.d; j++) for (let i = b.x; i < b.x + b.w; i++) a.push(idx(i, j));
+    return b.cells = a;
+  };
+  var baseOf = (b) => {
+    if (b.s && S[b.s].rig) return 0;
+    if (!b.o) return lotHeight(b.x, b.y, b.w, b.d);
+    const q = box(b);
+    let m = -9;
+    for (const u of [-1, 0, 1]) for (const v of [-1, 0, 1]) m = Math.max(m, land(q.x + u * q.w * q.c + v * q.d * q.s, q.y - u * q.w * q.s + v * q.d * q.c));
+    return m + 0.035;
+  };
+  var boxesMeet = (p, q) => {
+    const dx = q.x - p.x, dy = q.y - p.y;
+    if (dx * dx + dy * dy > (Math.hypot(p.w, p.d) + Math.hypot(q.w, q.d)) ** 2) return false;
+    for (const [a, b] of [[p.c, -p.s], [p.s, p.c], [q.c, -q.s], [q.s, q.c]]) {
+      const r = (o) => o.w * Math.abs(o.c * a - o.s * b) + o.d * Math.abs(o.s * a + o.c * b);
+      if (Math.abs(dx * a + dy * b) > r(p) + r(q) - 0.03) return false;
+    }
+    return true;
+  };
+  var runsInto = (g, tw, q) => {
+    const r = Math.hypot(q.w, q.d) + tw, p = project(g, q.x, q.y);
+    if (p.d > r) return false;
+    const n3 = Math.ceil(g.L / 0.25), o = {};
+    for (let i = 0; i <= n3; i++) {
+      along(g, g.L * i / n3, o);
+      if (boxDist(q, o.x, o.y) < tw - 0.07) return true;
+    }
+    return false;
+  };
+  var clash = (b, only) => {
+    const q = box(b);
+    if (only) return only.some((s) => s.k < 2 && runsInto(s.g, ROADS[s.t].tw, q));
+    for (const s of around(q.x, q.y, Math.hypot(q.w, q.d) + 1)) if (s.k < 2 && runsInto(s.g, ROADS[s.t].tw, q)) return true;
+    return false;
+  };
+  function freeOk(cx, cy, w, d, rot, z) {
+    const q = box({ x: cx - w / 2, y: cy - d / 2, w, d, fw: w, fd: d, rot }), t3 = coverTiles(q);
+    for (const i of t3.own) {
+      if (i < 0 || !owned(i % N, i / N | 0)) return "You do not own this land yet";
+      if (W.water[i]) return "That is water";
+      if (!W.build[i]) return "Too steep to build";
+      if (W.road[i] && W.road[i] < 4) return "A road is in the way";
+      if (W.over[i]) return "A bridge is in the way";
+      if (W.wire[i]) return "A power line is in the way";
+      if (W.bid[i]) return "Something is already here";
+      if (z && W.zone[i] !== z) return "zone";
+    }
+    for (const i of t3.brush) {
+      if (i < 0) return "You do not own this land yet";
+      if (W.water[i]) return "That is water";
+      const o = W.bid[i] && C2.b.get(W.bid[i]);
+      if (o && !o.o) return "Something is already here";
+    }
+    for (const s of around(q.x, q.y, Math.hypot(q.w, q.d) + 1)) if (s.k < 2 && runsInto(s.g, ROADS[s.t].tw, q)) return "A road is in the way";
+    for (const o of frees) if (boxesMeet(q, o.box ||= box(o))) return "Something is already here";
+    return "";
+  }
+  function facing(hit, w, d, s = hit.s) {
+    const T2 = ROADS[hit.seg.t], o = along(hit.seg.g, s), nx = -o.ty * hit.side, ny = o.tx * hit.side, rot = Math.atan2(-nx, -ny) / (Math.PI / 2);
+    for (const e of [0.02, 0.09, 0.18, 0.3]) {
+      const r = T2.tw + e + d / 2, q = { x: o.x + nx * r, y: o.y + ny * r, rot }, b = box({ x: q.x - w / 2, y: q.y - d / 2, w, d, fw: w, fd: d, rot });
+      if (!runsInto(hit.seg.g, T2.tw, b)) return q;
+    }
+    return null;
+  }
+  var curved = (s) => s.k === 0 && !s.grid && ROADS[s.t].zone;
+  var record = (b) => [b.id, b.s || b.z, b.x, b.y, b.w, b.d, b.fw, b.fd, b.rot, b.lv, b.v, b.pop, b.job, b.hap, b.ab ? 1 : 0, b.bt, b.pw, b.wa, b.prob, b.o || 0];
+  var unrecord = (r) => ({ id: r[0], ...typeof r[1] === "string" ? { s: r[1] } : { z: r[1] }, x: r[2], y: r[3], w: r[4], d: r[5], fw: r[6], fd: r[7], rot: r[8], lv: r[9], v: r[10], pop: r[11], job: r[12], hap: r[13], ab: r[14], bt: r[15], pw: r[16], wa: r[17], prob: r[18], o: r[19] || 0, trash: 0, bad: 0, fire: 0 });
+  function setB(b, show2) {
+    b.seed ??= hash2(b.x, b.y, b.id);
+    b.h ??= baseOf(b);
+    cells(b);
+    for (const k of b.cells) {
+      W.bid[k] = b.id;
+      if (show2) W.tree[k] = W.burnt[k] = 0;
+    }
+    if (b.o) {
+      frees.add(b);
+      for (const k of b.brush) {
+        W.brim[k]++;
+        if (show2) W.tree[k] = 0;
+      }
+    }
+    C2.b.set(b.id, b);
+    if (b.s && S[b.s].rig) W.rigs++;
+    if (!show2) return b;
+    W.ver.tree++;
+    dirty.net = dirty.lots = true;
+    if (b.s) dirty.cov = true;
+    call("added", b);
+    return b;
+  }
+  function put2(b, rec) {
+    if (rec) return setB(unrecord(rec), true);
+    b.id = hook.id ? hook.id() : C2.nid++;
+    Object.assign(b, { trash: 0, hap: 60, bad: 0, fire: 0, prob: "" });
+    tell("put", record(b));
+    return setB(b, true);
+  }
+  var KINDS = ["stone", "coal", "iron", "rare"];
+  function place(s, x, y, rot, free2, o = 0) {
+    const c = S[s], [w, d] = !o && rot % 2 ? [c.d, c.w] : [c.w, c.d];
+    if (!free2) pay(c.cost, "Construction");
+    C2.stats.built++;
+    tell("built");
+    const ore = c.ore && deposit(x + w / 2, y + d / 2, c.ore);
+    return put2({ s, x, y, w, d, fw: c.w, fd: c.d, rot, o, lv: 1, v: ore?.k ? KINDS.indexOf(ore.k) : 0, pop: 0, job: 0, bt: free2 ? 1 : 0, pw: 1, wa: 1 });
+  }
+  function removeB(b, burn) {
+    for (const k of cells(b)) {
+      W.bid[k] = 0;
+      if (burn) W.burnt[k] = 1;
+    }
+    if (frees.delete(b)) for (const k of b.brush) W.brim[k]--;
+    C2.b.delete(b.id);
+    if (b.s && S[b.s].rig) W.rigs++;
+    tell("del", b.id, burn ? 1 : 0);
+    dirty.net = dirty.lots = true;
+    if (b.s) dirty.cov = true;
+    call("removed", b, burn);
+  }
+  function roadOk(x, y, t3) {
+    const i = idx(x, y);
+    if (!owned(x, y)) return "You do not own this land yet";
+    if (W.bid[i]) return "A building is in the way";
+    if (W.hwy[i]) return "The regional highway stays";
+    if (W.road[i] === t3) return "same";
+    const a = corner(x, y), b = corner(x + 1, y), c = corner(x, y + 1), d = corner(x + 1, y + 1);
+    if (!W.water[i] && Math.max(a, b, c, d) - Math.min(a, b, c, d) > 1.1) return "Too steep for a road";
+    return "";
+  }
+  function setRoad(x, y, t3) {
+    const i = idx(x, y);
+    W.road[i] = t3;
+    if (t3) {
+      W.zone[i] = 0;
+      W.tree[i] = 0;
+    }
+    dirty.net = dirty.cov = dirty.lots = true;
+    W.ver.road++;
+    W.ver.zone++;
+    W.ver.tree++;
+  }
+  function access(b) {
+    const q = box(b), F2 = (u, v) => [q.x + u * q.c + v * q.s, q.y - u * q.s + v * q.c], ok = (s) => s.k === 0 && ROADS[s.t].zone;
+    const L2 = [F2(0, q.d), F2(q.w, 0), F2(0, -q.d), F2(-q.w, 0)];
+    for (let i = 0; i < b.fw; i++) L2.push(F2(i + 0.5 - q.w, q.d), F2(i + 0.5 - q.w, -q.d));
+    for (let i = 0; i < b.fd; i++) L2.push(F2(q.w, i + 0.5 - q.d), F2(-q.w, i + 0.5 - q.d));
+    for (const [x, y] of L2) {
+      const n3 = nearest(x, y, 1.5, (s) => ok(s) && project(s.g, x, y).d < ROADS[s.t].tw + 0.36);
+      if (n3) return { s: n3.seg, p: n3.s, side: n3.side, x, y };
+    }
+    return null;
+  }
+  var live = (b) => b.bt >= 1 && !b.ab && !b.fire;
+  var avg = (b, k) => {
+    const a = f[k];
+    let s = 0;
+    for (const i of b.cells || cells(b)) s += a[i];
+    return s / b.cells.length;
+  };
+  function monthly(ahead) {
+    const e = C2.eco, set = ahead ? C2.tax : e.paid, tax = {}, fund = ahead ? C2.fund : e.fund, pol = (k) => ahead ? C2.pol[k] ? 1 : 0 : e.pol[k] || 0;
+    const o = { R: 0, C: 0, I: 0, O: 0, visitors: 0, sales: 0, grid: 0, duty: 0, data: 0, fees: 0, buy: 0, power: 0, water: 0, waste: 0, safety: 0, health: 0, school: 0, parks: 0, transit: 0, trade: 0, port: 0, marks: 0, roads: 0, policy: 0, staff: 0, loans: 0 };
+    for (const k in set) tax[k] = set[k] * (1 - Math.max(0, set[k] - 9) * 0.028);
+    const g = (v, k = 1) => 1 + (v - 1) * k * e.in, inR = g(e.wage, 0.6), inC = g(e.cust, 0.45) * g(e.prod, 0.4) * g(e.cyc, 0.5), inI = g(e.prod, 0.8) * g(e.cyc, 0.8) * (1 + e.local * 0.05), inO = g(e.prod, 0.8) * g(e.cyc, 0.6);
+    for (const b of C2.b.values()) {
+      if (b.bt < 1 || b.ab) continue;
+      if (b.s) {
+        const c = S[b.s];
+        o[c.c] -= c.up * (fund[c.c] ?? 100) / 100;
+        if (c.home) o.R += b.pop * tax.R * 0.17 * inR;
+      } else if (b.z <= 2) o.R += b.pop * tax.R * (0.132 + b.lv * 0.016) * inR;
+      else if (b.z <= 4) o.C += b.job * tax.C * (0.2 + b.lv * 0.028) * (0.55 + b.hap / 160) * (1 + pol("shops") * 0.12) * inC;
+      else if (b.z === 5) o.I += b.job * tax.I * (0.19 + b.lv * 0.02) * (1 - pol("green") * 0.1) * inI;
+      else o.O += b.job * tax.O * (0.23 + b.lv * 0.032) * inO;
+    }
+    for (const s of list) if (!s.hwy) o.roads -= ROADS[s.t].up * s.g.L * [1, 2.5, 3.5][s.k] * fund.roads / 100;
+    for (const c of net.cn) if (walled(c)) o.port -= wayShape(c).L * WAYS[c.t].cost * 6e-3;
+    for (const l of net.li) o[{ power: "power", water: "water", sewer: "water", oil: "trade" }[LINES[l.t].m]] -= Math.hypot(l.x1 - l.x0, l.y1 - l.y0) * LINES[l.t].up;
+    for (const k in POLICIES) o.policy -= C2.pop * POLICIES[k].per * pol(k);
+    for (const l of C2.loans) o.loans -= l.pay;
+    o.staff = -C2.pop * (0.1 + C2.pop / lerp(6e4, 46e3, e.in)) * g(e.wage, 0.7);
+    o.visitors = C2.tour * 0.9 * clamp(C2.happy / 70, 0.4, 1.2) * (1 + Math.min(4, e.beds) * 0.12);
+    o.sales = (e.flow.sale || 0) + (e.flow.deal || 0);
+    o.buy = -(e.flow.buy || 0);
+    o.grid = e.flow.grid || 0;
+    o.duty = e.flow.duty || 0;
+    o.data = e.flow.data || 0;
+    o.fees = (e.flow.toll || 0) + (e.flow.parking || 0);
+    const diff = C2.hard === 1 ? 1 : C2.hard > 1 ? 0.86 : 1.2;
+    for (const k of ["R", "C", "I", "O"]) o[k] *= diff;
+    o.net = 0;
+    for (const k in o) if (k !== "net") o.net += o[k];
+    return o;
+  }
+  var areaPrice = () => {
+    const n3 = C2.areas - 2;
+    return Math.round(AN > 4 ? 6e3 * 1.28 ** Math.min(n3, 10) * 1.035 ** Math.max(0, n3 - 10) : 6e3 * 1.55 ** n3);
+  };
+  var areasAllowed = () => C2.sandbox ? AN * AN : 2 + Math.floor((C2.lvl - 1) * (AN > 4 ? (AN * AN - 2) / 9 : 1.5));
+  var unlocked = (l) => C2.sandbox || !l || C2.lvl >= l;
+  var LOANS = [{ sum: 25e3, pay: 820, left: 36 }, { sum: 75e3, pay: 2450, left: 36 }, { sum: 2e5, pay: 5600, left: 48 }];
+  function loan(i) {
+    const l = LOANS[i];
+    C2.loans.push({ ...l });
+    C2.money += l.sum;
+    tell("loan", i);
+  }
+  var BONDS = [5e4, 15e4, 4e5];
+  function bond(sum, rate) {
+    C2.loans.push({ sum, pay: Math.round(sum * rate / 1200), left: 60, end: sum, rate });
+    C2.money += sum;
+    tell("bond", sum, rate);
+  }
+  function ignite(b) {
+    if (b.fire || b.bt < 1) return;
+    b.fire = 0.01;
+    b.heat = 0;
+    C2.stats.fires++;
+    tell("fire", b.id, 1);
+    call("fire", b);
+    call("changed", b);
+  }
+  function fireTick(dt) {
+    for (const b of C2.b.values()) if (b.fire) {
+      b.fire += dt * (b.hose ? -0.16 : 0.022);
+      if (b.fire <= 0) {
+        b.fire = 0;
+        b.hose = 0;
+        tell("fire", b.id, 0);
+        call("changed", b);
+        call("fireOut", b);
+      } else if (b.fire >= 1) {
+        const nb = [];
+        for (let k = 0; k < 4; k++) {
+          const o = at(b.x + (k === 0 ? -1 : k === 1 ? b.w : 0), b.y + (k === 2 ? -1 : k === 3 ? b.d : 0));
+          if (o && !o.fire && o !== b) nb.push(o);
+        }
+        removeB(b, true);
+        call("lost", b);
+        for (const o of nb) if (Math.random() < 0.3 * (1 - avg(o, "fire") * 0.8)) ignite(o);
+      }
+    }
+  }
+
+  // src/grid.js
+  var len = (l) => Math.hypot(l.x1 - l.x0, l.y1 - l.y0);
+  function plugs(s, m) {
+    const c = S[s];
+    if (!c) return false;
+    if (m === "power") return !!(c.power || c.hub || s === "gridlink");
+    if (m === "water") return !!(c.water || c.tank || s === "waterlink");
+    if (m === "sewer") return !!c.sewage;
+    return !!(c.pool === "oil" || c.store || c.use?.oil || c.burn || s === "harbour" || s === "depot");
+  }
+  var carries = (m) => (s) => s.k === 0 && (m === "oil" || ROADS[s.t].util);
+  function joint(x, y, m) {
+    const b = at(x, y);
+    if (b?.s && plugs(b.s, m)) return { b };
+    if (m === "power") return {};
+    const n3 = nearest(x, y, 1.1, carries(m));
+    return n3 && n3.d < ROADS[n3.seg.t].tw + 0.15 ? { s: n3.seg } : {};
+  }
+  function wireTiles() {
+    W.wire.fill(0);
+    for (const l of net.li) if (LINES[l.t].air) {
+      const L2 = len(l), n3 = Math.ceil(L2 * 2);
+      for (let i = 0; i <= n3; i++) {
+        const x = l.x0 + (l.x1 - l.x0) * i / n3, y = l.y0 + (l.y1 - l.y0) * i / n3;
+        for (const [a, b] of [[-0.3, -0.3], [0.3, -0.3], [-0.3, 0.3], [0.3, 0.3]]) if (inMap(Math.floor(x + a), Math.floor(y + b))) W.wire[idx(Math.floor(x + a), Math.floor(y + b))] = 1;
+      }
+    }
+  }
+  function lineAt(u, v, most = 0.8) {
+    let b = null;
+    for (const l of net.li) {
+      const L2 = len(l), t3 = clamp(((u - l.x0) * (l.x1 - l.x0) + (v - l.y0) * (l.y1 - l.y0)) / (L2 * L2), 0, 1), x = l.x0 + (l.x1 - l.x0) * t3, y = l.y0 + (l.y1 - l.y0) * t3, d = Math.hypot(x - u, y - v);
+      if (d < most) {
+        most = d;
+        b = { l, t: t3, x, y, d };
+      }
+    }
+    return b;
+  }
 
   // src/net.js
-  var net = { n: /* @__PURE__ */ new Map(), s: /* @__PURE__ */ new Map(), rb: [], nid: 1, ver: 1 };
+  var net = { n: /* @__PURE__ */ new Map(), s: /* @__PURE__ */ new Map(), rb: [], cn: [], li: [], nid: 1, ver: 1 };
   var LEVEL = 0.5;
   var DEEP = 0.62;
   var OVERWATER = 0.45;
   var LIFT = 0.035;
   var PI = Math.PI;
   var CELL = 4;
-  var CW = G / CELL;
-  var hash = Array.from({ length: CW * CW }, () => []);
+  var CW;
+  var hash;
+  onSize(() => {
+    CW = G / CELL;
+    hash = Array.from({ length: CW * CW }, () => []);
+  });
   var list = [];
   function land(u, v) {
     const fx = clamp(u + M, 0, G - 1e-3), fy = clamp(v + M, 0, G - 1e-3), x = fx | 0, y = fy | 0, a = fx - x, b = fy - y, H = W.H, q = G + 1, i = y * q + x;
     return (H[i] * (1 - a) + H[i + 1] * a) * (1 - b) + (H[i + q] * (1 - a) + H[i + q + 1] * a) * b;
   }
   function softLand(u, v, r = 1.3) {
-    let s = land(u, v) * 2, n3 = 2;
+    const at3 = net.cn.length ? (a, b) => quay(a, b) ?? land(a, b) : land;
+    let s = at3(u, v) * 2, n3 = 2;
     for (let k = 0; k < 8; k++) {
-      s += land(u + Math.cos(k * PI / 4) * r, v + Math.sin(k * PI / 4) * r);
+      s += at3(u + Math.cos(k * PI / 4) * r, v + Math.sin(k * PI / 4) * r);
       n3++;
     }
     return s / n3;
   }
+  var BED = 0.75;
+  function wayShape(c) {
+    if (!c.g) {
+      c.g = curveTable({ x: c.x0, y: c.y0 }, { x: c.cx, y: c.cy }, { x: c.x1, y: c.y1 });
+      c.box = [Math.min(...c.g.X), Math.min(...c.g.Y), Math.max(...c.g.X), Math.max(...c.g.Y)];
+    }
+    return c.g;
+  }
+  function channel(u, v, most = 3, ok) {
+    let f2 = 1e9, way = null;
+    for (const c of net.cn) {
+      if (ok && !ok(c)) continue;
+      const g = wayShape(c), r = WAYS[c.t].hw + most, b = c.box;
+      if (u < b[0] - r || v < b[1] - r || u > b[2] + r || v > b[3] + r) continue;
+      const d = project(g, u, v).d - WAYS[c.t].hw;
+      if (d < f2) {
+        f2 = d;
+        way = c;
+      }
+    }
+    return f2 > most ? null : { f: f2, way };
+  }
+  var walled = (c) => WAYS[c.t].wall;
+  var bankV = "";
+  var bankM = /* @__PURE__ */ new Map();
+  function bankCorner(x, y) {
+    const v = net.ver + "," + W.ver.terrain;
+    if (v !== bankV) {
+      bankV = v;
+      bankM.clear();
+    }
+    const i = hi(x, y), at3 = channel(x, y, BED, walled);
+    if (!at3 || at3.f >= BED) return W.H[i];
+    if (bankM.has(i)) return bankM.get(i);
+    let s = 0, w = 0, wet2 = 0;
+    for (let b = -3; b <= 3; b++) for (let a = -3; a <= 3; a++) {
+      const h2 = W.H[hi(clamp(x + a, -M, N + M), clamp(y + b, -M, N + M))];
+      if ((channel(x + a, y + b, BED, walled)?.f ?? 9) < BED) continue;
+      const q = 1 / (a * a + b * b) ** 2;
+      if (h2 < 0.05) {
+        wet2 += q;
+        continue;
+      }
+      s += h2 * q;
+      w += q;
+    }
+    let h = w > wet2 ? s / w : W.H[i];
+    for (const r of around(x, y, 1.6)) if (r.k === 0) {
+      const p = project(r.g, x, y);
+      if (p.d < ROADS[r.t].tw + 1.1) h = Math.min(h, high(r, p.s) - LIFT);
+    }
+    bankM.set(i, h);
+    return h;
+  }
+  function quay(u, v) {
+    const c = channel(u, v, 2.2, walled);
+    if (!c || c.f < 0) return void 0;
+    const x = Math.floor(u), y = Math.floor(v), a = u - x, b = v - y;
+    return (bankCorner(x, y) * (1 - a) + bankCorner(x + 1, y) * a) * (1 - b) + (bankCorner(x, y + 1) * (1 - a) + bankCorner(x + 1, y + 1) * a) * b;
+  }
+  W.quay = (u, v) => net.cn.length ? quay(u, v) : void 0;
   var bez = (p, a, c, b, t3) => {
     const s = 1 - t3;
     p[0] = s * s * a.x + 2 * s * t3 * c.x + t3 * t3 * b.x;
@@ -316,6 +1555,8 @@
     net.n.clear();
     net.s.clear();
     net.rb = [];
+    net.cn = [];
+    net.li = [];
     net.nid = 1;
   }
   function addNode(x, y, h, more) {
@@ -328,7 +1569,7 @@
     net.s.set(s.id, s);
     return s;
   }
-  var mid = (p, q, t3) => ({ x: lerp(p.x, q.x, t3), y: lerp(p.y, q.y, t3) });
+  var mid2 = (p, q, t3) => ({ x: lerp(p.x, q.x, t3), y: lerp(p.y, q.y, t3) });
   function param(a, c, b, g, d) {
     const p = along(g, d);
     if (g.straight) return clamp(d / g.L, 0, 1);
@@ -355,11 +1596,11 @@
     return clamp((lo + up) / 2, 0, 1);
   }
   function piece(a, c, b, t0, t1) {
-    const at2 = (t3, u) => mid(mid(a, c, t3), mid(c, b, t3), u);
-    return [at2(t0, t0), at2(t0, t1), at2(t1, t1)];
+    const at3 = (t3, u) => mid2(mid2(a, c, t3), mid2(c, b, t3), u);
+    return [at3(t0, t0), at3(t0, t1), at3(t1, t1)];
   }
   function splitSeg(s, d, h) {
-    const a = net.n.get(s.a), b = net.n.get(s.b), c = { x: s.cx, y: s.cy }, t3 = param(a, c, b, shapeOf(s), d), p = mid(a, c, t3), q = mid(c, b, t3), m = mid(p, q, t3), y = h ?? (s.ha === void 0 ? lerp(a.h, b.h, t3) : high(s, d));
+    const a = net.n.get(s.a), b = net.n.get(s.b), c = { x: s.cx, y: s.cy }, t3 = param(a, c, b, shapeOf(s), d), p = mid2(a, c, t3), q = mid2(c, b, t3), m = mid2(p, q, t3), y = h ?? (s.ha === void 0 ? lerp(a.h, b.h, t3) : high(s, d));
     const n3 = addNode(m.x, m.y, y), more = { hwy: s.hwy, ring: s.ring, nm: s.nm, ld: s.ld.slice() };
     net.s.delete(s.id);
     const s1 = addSeg(a, n3, p.x, p.y, s.t, s.k, more), s2 = addSeg(n3, b, q.x, q.y, s.t, s.k, { ...more, ld: s.ld.slice() });
@@ -373,9 +1614,9 @@
     return n3;
   }
   function shapeOf(s) {
-    const a = net.n.get(s.a), b = net.n.get(s.b), key2 = `${a.x},${a.y},${s.cx},${s.cy},${b.x},${b.y}`;
-    if (s.key !== key2) {
-      s.key = key2;
+    const a = net.n.get(s.a), b = net.n.get(s.b), key3 = `${a.x},${a.y},${s.cx},${s.cy},${b.x},${b.y}`;
+    if (s.key !== key3) {
+      s.key = key3;
       s.g = curveTable(a, { x: s.cx, y: s.cy }, b);
     }
     return s.g;
@@ -560,16 +1801,16 @@
   function control(n3) {
     if (n3.kind !== "cross") return 0;
     if (n3.ring) return 4;
-    const A2 = n3.arms, top2 = Math.max(...A2.map((p) => p.T.cls)), low = Math.min(...A2.map((p) => p.T.cls));
+    const A2 = n3.arms, top2 = Math.max(...A2.map((p) => p.T.cls)), low2 = Math.min(...A2.map((p) => p.T.cls));
     const ins = A2.filter((p) => p.T.b || p.end === 1).length, outs = A2.filter((p) => p.T.b || p.end === 0).length;
     if (ins < 2) return 0;
     if (outs < 2) return 2;
     if (n3.lt === 1) return 1;
     if (n3.slips && n3.lt !== 2 && A2.length === 3) return 2;
-    if (n3.lt === 2) return top2 > low ? 2 : 3;
+    if (n3.lt === 2) return top2 > low2 ? 2 : 3;
     if (top2 === 3) return 2;
     if (top2 === 2) return 1;
-    return top2 > low ? 2 : 3;
+    return top2 > low2 ? 2 : 3;
   }
   var onGrid = (s) => {
     if (!s.g.straight) return 0;
@@ -607,6 +1848,14 @@
       }
     }
     for (const o of net.rb) for (let y = Math.floor(o.y - o.r); y <= o.y + o.r; y++) for (let x = Math.floor(o.x - o.r); x <= o.x + o.r; x++) if (inMap(x, y) && Math.hypot(x + 0.5 - o.x, y + 0.5 - o.y) < o.r && !W.road[idx(x, y)]) W.edge[idx(x, y)] = 1;
+    wireTiles();
+    for (const c of net.cn) if (walled(c)) {
+      const g = wayShape(c), r = WAYS[c.t].hw + 1.2, [x0, y0, x1, y1] = c.box;
+      for (let y = Math.max(0, Math.floor(y0 - r)); y <= Math.min(N - 1, y1 + r); y++) for (let x = Math.max(0, Math.floor(x0 - r)); x <= Math.min(N - 1, x1 + r); x++) {
+        const i = idx(x, y);
+        if (!W.road[i] && !W.edge[i] && project(g, x + 0.5, y + 0.5).d < WAYS[c.t].hw + 1) W.edge[i] = 2;
+      }
+    }
   }
   function refreshNet() {
     derive();
@@ -644,8 +1893,8 @@
     const all = new Set(segs);
     for (const s of segs) for (let i = 0; i <= s.g.m; i++) for (const o of around(s.g.X[i], s.g.Y[i], 3)) all.add(o);
     const mine = new Set(segs);
-    const near2 = /* @__PURE__ */ new Set();
-    for (const s of segs) if (s.k < 2) each(s, ROADS[s.t].tw + 3, (x, y) => near2.add(hi(x, y)));
+    const near3 = /* @__PURE__ */ new Set();
+    for (const s of segs) if (s.k < 2) each(s, ROADS[s.t].tw + 3, (x, y) => near3.add(hi(x, y)));
     const mouths = /* @__PURE__ */ new Map();
     for (const s of all) if (s.k === 0) for (const id of [s.a, s.b]) {
       const n4 = net.n.get(id);
@@ -657,14 +1906,14 @@
     for (const s of all) {
       const T2 = ROADS[s.t], full = T2.tw + 0.78;
       if (s.k === 0) each(s, full + (mine.has(s) ? 2.4 : 0.1), (x, y, p) => {
-        if (!near2.has(hi(x, y))) return;
+        if (!near3.has(hi(x, y))) return;
         for (const a of mouths.get(s) || []) if ((x - a.x) * a.dx + (y - a.y) * a.dy > 0.02) return;
         const w = p.d <= full ? 1 : 1 - sstep(full, full + 2.4, p.d);
         add(x, y, high(s, p.s) - LIFT, w, (p.s < 1e-3 || p.s > s.g.L - 1e-3 ? 0.1 : 1) * (w < 1 ? w : 1 / (0.12 + p.d)));
       });
       else if (s.k === 1) each(s, T2.tw + 0.8, (x, y, p) => {
         const i = hi(x, y), t3 = high(s, p.s) - 0.16;
-        if (near2.has(i) && W.H[i] > t3) {
+        if (near3.has(i) && W.H[i] > t3) {
           const o = want.get(i);
           if (o) o.top = Math.min(o.top, t3);
           else want.set(i, { x, y, h: t3, w: 1, m: 1, top: t3 });
@@ -676,6 +1925,8 @@
     }
     let n3 = 0;
     for (const [i, o] of want) {
+      const ch = net.cn.length && channel(o.x, o.y, BED);
+      if (ch && ch.f < (walled(ch.way) ? BED : 0.3) && W.H[i] < 0.1) continue;
       let h = lerp(W.H[i], o.h / o.w, Math.min(1, o.m));
       if (o.m < 1 && W.H[i] < -0.06 && h > -0.06) h = W.H[i];
       if (h > o.top) h = o.top;
@@ -695,7 +1946,7 @@
     const p = {}, q = G + 1;
     let n3 = 0;
     for (let pass = 0; pass < 14; pass++) {
-      const low = /* @__PURE__ */ new Map();
+      const low2 = /* @__PURE__ */ new Map();
       for (const s of segs) if (s.k < 2) {
         const T2 = ROADS[s.t], L2 = s.g.L, m = Math.max(1, Math.ceil(L2 / 0.25)), room = s.k ? 0.13 : ROOM;
         for (let i = 0; i <= m; i++) {
@@ -712,14 +1963,14 @@
             if (e < 2e-3) continue;
             for (const [j, w] of V2) if (w > 0.02) {
               const d = e * w / w2 + 2e-3;
-              if (d > (low.get(j) || 0)) low.set(j, d);
+              if (d > (low2.get(j) || 0)) low2.set(j, d);
             }
           }
         }
       }
-      if (!low.size) break;
-      for (const [j, d] of low) touch3(j, Math.floor((W.H[j] - d) * 100) / 100);
-      n3 += low.size;
+      if (!low2.size) break;
+      for (const [j, d] of low2) touch3(j, Math.floor((W.H[j] - d) * 100) / 100);
+      n3 += low2.size;
     }
     return n3;
   }
@@ -842,17 +2093,17 @@
     const next2 = () => {
       for (const n3 of net.n.values()) if (n3.slips && !n3.ring) {
         for (const p of n3.arms) if (p.slip) {
-          const q = n3.arms[(n3.arms.indexOf(p) + 1) % n3.arms.length], key2 = n3.id + (p.dx * 7 + q.dx).toFixed(2);
-          if (tried.has(key2)) continue;
-          tried.add(key2);
+          const q = n3.arms[(n3.arms.indexOf(p) + 1) % n3.arms.length], key3 = n3.id + (p.dx * 7 + q.dx).toFixed(2);
+          if (tried.has(key3)) continue;
+          tried.add(key3);
           return [n3, p, q];
         }
       }
     };
     for (let guard = 0; guard < 80; guard++) {
-      const at2 = next2();
-      if (!at2) break;
-      const [n3, p, q] = at2, [x, y] = !q.s.hwy && (p.s.hwy || !p.main && q.main === false && q.s.id > p.s.id || p.main && !q.main) ? [q, p] : [p, q], before2 = packNet(), was = tight(), done = [];
+      const at3 = next2();
+      if (!at3) break;
+      const [n3, p, q] = at3, [x, y] = !q.s.hwy && (p.s.hwy || !p.main && q.main === false && q.s.id > p.s.id || p.main && !q.main) ? [q, p] : [p, q], before2 = packNet(), was = tight(), done = [];
       if (x.s.hwy || x.s.ring) continue;
       let arm = x, good2 = false;
       for (let k = 0; k < 6; k++) {
@@ -921,50 +2172,50 @@
   }
   function fromTiles(road, hwy) {
     clearNet();
-    const R2 = (x, y) => inMap(x, y) ? road[idx(x, y)] : 0, D = [[0, 1], [1, 0], [0, -1], [-1, 0]];
+    const R3 = (x, y) => inMap(x, y) ? road[idx(x, y)] : 0, D = [[0, 1], [1, 0], [0, -1], [-1, 0]];
     const H = (x, y) => {
       const a = (corner(x, y) + corner(x + 1, y) + corner(x, y + 1) + corner(x + 1, y + 1)) / 4, lo = Math.min(corner(x, y), corner(x + 1, y), corner(x, y + 1), corner(x + 1, y + 1));
       return lo < -0.06 ? Math.max(a + LIFT, OVERWATER) : a + LIFT;
     };
-    const wet = (x, y) => !!W.water[idx(x, y)];
-    const key2 = /* @__PURE__ */ new Map(), node = (x, y) => {
+    const wet2 = (x, y) => !!W.water[idx(x, y)];
+    const key3 = /* @__PURE__ */ new Map(), node = (x, y) => {
       const i = idx(x, y);
-      let n3 = key2.get(i);
-      if (!n3) key2.set(i, n3 = addNode(x + 0.5, y + 0.5, H(x, y)));
+      let n3 = key3.get(i);
+      if (!n3) key3.set(i, n3 = addNode(x + 0.5, y + 0.5, H(x, y)));
       return n3;
     };
-    const arms = (x, y) => D.filter(([a, b]) => R2(x + a, y + b)).length;
+    const arms = (x, y) => D.filter(([a, b]) => R3(x + a, y + b)).length;
     const stop = (x, y) => {
-      const t3 = R2(x, y), m = D.map(([a, b]) => R2(x + a, y + b)), n3 = m.filter(Boolean).length;
+      const t3 = R3(x, y), m = D.map(([a, b]) => R3(x + a, y + b)), n3 = m.filter(Boolean).length;
       if (n3 !== 2) return true;
       if (!(m[0] && m[2] || m[1] && m[3])) return true;
       const nb = D.filter((d, k) => m[k]);
-      return nb.some(([a, b]) => R2(x + a, y + b) !== t3 && R2(x + a, y + b) < t3 && arms(x + a, y + b) < 3 || hwy[idx(x + a, y + b)] !== hwy[idx(x, y)] || !wet(x, y) && wet(x + a, y + b));
+      return nb.some(([a, b]) => R3(x + a, y + b) !== t3 && R3(x + a, y + b) < t3 && arms(x + a, y + b) < 3 || hwy[idx(x + a, y + b)] !== hwy[idx(x, y)] || !wet2(x, y) && wet2(x + a, y + b));
     };
     const done = /* @__PURE__ */ new Set();
     for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-      if (!R2(x, y) || !stop(x, y)) continue;
+      if (!R3(x, y) || !stop(x, y)) continue;
       for (const [a, b] of D) {
-        let X = x, Y = y, from = node(x, y), run2 = 0, water = wet(x, y), t3 = 0, hw = 0;
-        if (!R2(x + a, y + b)) continue;
+        let X = x, Y = y, from = node(x, y), run2 = 0, water = wet2(x, y), t3 = 0, hw = 0;
+        if (!R3(x + a, y + b)) continue;
         if (done.has(idx(x, y) * 8 + D.indexOf(D.find((d) => d[0] === a && d[1] === b)))) continue;
         const path = [[x, y]];
-        while (R2(X + a, Y + b)) {
+        while (R3(X + a, Y + b)) {
           X += a;
           Y += b;
           path.push([X, Y]);
           if (stop(X, Y)) break;
         }
         done.add(idx(X, Y) * 8 + D.findIndex((d) => d[0] === -a && d[1] === -b));
-        const types = path.slice(1, -1).map(([p, q]) => R2(p, q));
-        t3 = types.length ? types[0] : arms(x, y) > 2 && arms(X, Y) < 3 ? R2(X, Y) : arms(X, Y) > 2 && arms(x, y) < 3 ? R2(x, y) : Math.min(R2(x, y), R2(X, Y));
+        const types = path.slice(1, -1).map(([p, q]) => R3(p, q));
+        t3 = types.length ? types[0] : arms(x, y) > 2 && arms(X, Y) < 3 ? R3(X, Y) : arms(X, Y) > 2 && arms(x, y) < 3 ? R3(x, y) : Math.min(R3(x, y), R3(X, Y));
         hw = path.every(([p, q]) => hwy[idx(p, q)]) ? 1 : 0;
         let px2 = x, py3 = y;
         for (let i = 1; i < path.length; i++) {
           const [cx, cy] = path[i];
           run2++;
-          water ||= wet(cx, cy);
-          const end = i === path.length - 1, nextWet = !end && !wet(cx, cy) && (wet(...path[i + 1]) || wet(...path[i - 1]));
+          water ||= wet2(cx, cy);
+          const end = i === path.length - 1, nextWet = !end && !wet2(cx, cy) && (wet2(...path[i + 1]) || wet2(...path[i - 1]));
           if (!end && run2 < 5 && !nextWet) continue;
           const to = node(cx, cy);
           addSeg(from, to, (px2 + cx + 1) / 2, (py3 + cy + 1) / 2, t3, water ? 1 : 0, hw ? { hwy: 1 } : 0);
@@ -972,19 +2223,20 @@
           px2 = cx;
           py3 = cy;
           run2 = 0;
-          water = wet(cx, cy);
+          water = wet2(cx, cy);
         }
       }
     }
-    return outside(key2.get(idx(0, 64)));
+    return outside(key3.get(idx(0, HALF)));
   }
   function outside(n3) {
     if (!n3) return;
+    const Y = HALF + 0.5;
     let prev2 = n3;
     for (let x = -7.5; x >= -56; x -= 8) {
-      const u = Math.max(-56, x), w = land(u, 64.5), wetMid = Math.min(land((prev2.x + u) / 2, 64.5), land((prev2.x + u) / 2 + 2, 64.5), land((prev2.x + u) / 2 - 2, 64.5), w, land(prev2.x, 64.5)) < -0.02;
-      const q = addNode(u, 64.5, Math.max(softLand(u, 64.5) + LIFT, w < 0.1 ? OVERWATER : 0.1));
-      addSeg(q, prev2, (prev2.x + u) / 2, 64.5, 3, wetMid ? 1 : 0, { hwy: 1 });
+      const u = Math.max(-56, x), w = land(u, Y), wetMid = Math.min(land((prev2.x + u) / 2, Y), land((prev2.x + u) / 2 + 2, Y), land((prev2.x + u) / 2 - 2, Y), w, land(prev2.x, Y)) < -0.02;
+      const q = addNode(u, Y, Math.max(softLand(u, Y) + LIFT, w < 0.1 ? OVERWATER : 0.1));
+      addSeg(q, prev2, (prev2.x + u) / 2, Y, 3, wetMid ? 1 : 0, { hwy: 1 });
       prev2 = q;
     }
     prev2.out = 1;
@@ -994,13 +2246,15 @@
     return null;
   };
   var r3 = (v) => Math.round(v * 1e3) / 1e3;
-  var packNet = () => ({ v: 2, i: net.nid, n: [...net.n.values()].map((n3) => [n3.id, r3(n3.x), r3(n3.y), r3(n3.h), n3.lt || 0, n3.out || 0]), s: [...net.s.values()].map((s) => [s.id, s.a, s.b, r3(s.cx), r3(s.cy), s.t, s.k, (s.hwy ? 1 : 0) + (s.ring ? 2 : 0), ...s.nm ? [s.nm] : []]), r: net.rb.map((o) => [r3(o.x), r3(o.y), r3(o.r), r3(o.h)]) });
+  var packNet = () => ({ v: 2, i: net.nid, n: [...net.n.values()].map((n3) => [n3.id, r3(n3.x), r3(n3.y), r3(n3.h), n3.lt || 0, n3.out || 0]), s: [...net.s.values()].map((s) => [s.id, s.a, s.b, r3(s.cx), r3(s.cy), s.t, s.k, (s.hwy ? 1 : 0) + (s.ring ? 2 : 0), ...s.nm ? [s.nm] : []]), r: net.rb.map((o) => [r3(o.x), r3(o.y), r3(o.r), r3(o.h)]), ...net.cn.length ? { c: net.cn.map((c) => [c.id, c.t, r3(c.x0), r3(c.y0), r3(c.cx), r3(c.cy), r3(c.x1), r3(c.y1)]) } : {}, ...net.li.length ? { l: net.li.map((l) => [l.id, l.t, r3(l.x0), r3(l.y0), r3(l.x1), r3(l.y1)]) } : {} });
   function unpackNet(o) {
     const old = new Map([...net.s].map(([k, s]) => [k, s.ld]));
     clearNet();
     for (const [id, x, y, h, lt, out] of o.n) net.n.set(id, { id, x, y, h, ...lt ? { lt } : 0, ...out ? { out } : 0 });
     for (const [id, a, b, cx, cy, t3, k, f2, nm] of o.s) if (net.n.has(a) && net.n.has(b) && ROADS[t3]) net.s.set(id, { id, a, b, cx, cy, t: t3, k, ld: old.get(id) || [0, 0], ...f2 & 1 ? { hwy: 1 } : 0, ...f2 & 2 ? { ring: 1 } : 0, ...nm ? { nm } : 0 });
     net.rb = (o.r || []).map(([x, y, r, h]) => ({ x, y, r, h }));
+    net.cn = (o.c || []).map(([id, t3, x0, y0, cx, cy, x1, y1]) => ({ id, t: t3, x0, y0, cx, cy, x1, y1 }));
+    net.li = (o.l || []).filter((l) => LINES[l[1]]).map(([id, t3, x0, y0, x1, y1]) => ({ id, t: t3, x0, y0, x1, y1 }));
     let m = (o.i || 1) - 1;
     for (const k of net.n.keys()) if (k > m) m = k;
     for (const k of net.s.keys()) if (k > m) m = k;
@@ -1128,6 +2382,109 @@
     let n3 = 0;
     for (const s of net.s.values()) if (!s.hwy && (!ok || ok(s))) n3 += s.g?.L || 0;
     return n3;
+  }
+
+  // src/quays.js
+  var STONE = [0.6, 0.57, 0.5];
+  var COPE = [0.74, 0.71, 0.63];
+  var WET = [0.3, 0.31, 0.26];
+  var PATH = [0.66, 0.62, 0.53];
+  var UP = [0, 1, 0];
+  var WIDE = 0.62;
+  function outline(c) {
+    const g = wayShape(c), hw = WAYS[c.t].hw, p = {}, runs = [], n3 = Math.max(1, Math.ceil(g.L / (g.straight ? 1 : 0.45)));
+    const side2 = (k) => {
+      const r = [];
+      for (let i = 0; i <= n3; i++) {
+        along(g, g.L * i / n3, p);
+        r.push({ x: p.x - p.ty * k * hw, y: p.y + p.tx * k * hw, nx: -p.ty * k, ny: p.tx * k });
+      }
+      return r;
+    };
+    const cap2 = (end) => {
+      along(g, end ? g.L : 0, p);
+      const a0 = Math.atan2(p.ty, p.tx) + (end ? 0 : Math.PI), m = Math.ceil(hw * 5) + 3, r = [];
+      for (let i = 0; i <= m; i++) {
+        const a = a0 - Math.PI / 2 + Math.PI * i / m;
+        r.push({ x: p.x + Math.cos(a) * hw, y: p.y + Math.sin(a) * hw, nx: Math.cos(a), ny: Math.sin(a) });
+      }
+      return r;
+    };
+    runs.push(side2(1), side2(-1), cap2(0), cap2(1));
+    return runs;
+  }
+  var stands = (q, c) => {
+    const o = channel(q.x, q.y, 0.1, (z) => z !== c);
+    if (o && o.f < -0.03) return false;
+    const x = q.x + q.nx * 1.3, y = q.y + q.ny * 1.3;
+    return (quay(x, y) ?? land(x, y)) > -0.05;
+  };
+  var topAt = (x, y) => Math.max(0.3, quay(x, y) ?? land(x, y)) + 0.035;
+  function quaysOf(c) {
+    if (!walled(c)) return [];
+    const out = [];
+    for (const r of outline(c)) {
+      let len2 = 0;
+      for (let i = 1; i < r.length; i++) {
+        const a = r[i - 1], b = r[i], m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, nx: (a.nx + b.nx) / 2, ny: (a.ny + b.ny) / 2 };
+        len2 += Math.hypot(b.x - a.x, b.y - a.y);
+        if (stands(m, c)) out.push({ a, b, m, len: len2 });
+      }
+    }
+    return out;
+  }
+  function drawQuay({ a, b, m, len: len2 }, o) {
+    const P3 = (q, f2, h) => [q.x + q.nx * f2, h, q.y + q.ny * f2], ha = topAt(a.x + a.nx * WIDE, a.y + a.ny * WIDE), hb = topAt(b.x + b.nx * WIDE, b.y + b.ny * WIDE), IN = [-m.nx, 0, -m.ny], OUT2 = [m.nx, 0, m.ny], k = 0.93 + 0.12 * hash2(Math.round(m.x * 3), Math.round(m.y * 3), 3), under3 = roadAt(m.x + m.nx * 0.3, m.y + m.ny * 0.3);
+    for (const far2 of [false, true]) {
+      o.quad(far2, P3(a, 0, -1.1), P3(b, 0, -1.1), P3(b, 0, 0.07), P3(a, 0, 0.07), IN, WET, k);
+      o.quad(far2, P3(a, 0, 0.07), P3(b, 0, 0.07), P3(b, 0, hb), P3(a, 0, ha), IN, STONE, k);
+      if (under3 && under3.seg.k === 0) continue;
+      o.quad(far2, P3(a, 0, ha), P3(b, 0, hb), P3(b, 0.1, hb), P3(a, 0.1, ha), UP, COPE, k);
+      o.quad(far2, P3(a, 0.1, ha), P3(b, 0.1, hb), P3(b, WIDE, hb), P3(a, WIDE, ha), UP, PATH, k);
+      o.quad(far2, P3(a, WIDE, ha), P3(b, WIDE, hb), P3(b, WIDE, hb - 0.4), P3(a, WIDE, ha - 0.4), OUT2, STONE, 0.8);
+    }
+    if (Math.floor(len2 / 1.6) !== Math.floor((len2 - Math.hypot(b.x - a.x, b.y - a.y)) / 1.6) && !under3) {
+      const h = (ha + hb) / 2;
+      o.box(false, m.x + m.nx * 0.09, h, m.y + m.ny * 0.09, 0.022, 0.022, 0.07, m.ny, m.nx, [0.12, 0.13, 0.14]);
+      if (hash2(Math.round(len2), Math.round(m.x), 8) < 0.3) for (const s of [-1, 1]) o.box(false, m.x - m.nx * 0.012 + m.ny * s * 0.04, -0.15, m.y - m.ny * 0.012 - m.nx * s * 0.04, 8e-3, 8e-3, h + 0.15, 1, 0, [0.5, 0.16, 0.1]);
+    }
+  }
+  function cutBanks({ tiles: T2, P: P3, N: N2 }) {
+    const F2 = (u, v) => channel(u, v, 2.5, walled)?.f ?? 2.5;
+    for (const c of net.cn) if (walled(c)) {
+      const r = WAYS[c.t].hw + 1.6, [x0, y0, x1, y1] = (wayShape(c), c.box);
+      for (let y = Math.floor(y0 - r); y <= y1 + r; y++) for (let x = Math.floor(x0 - r); x <= x1 + r; x++) {
+        const id = x + "," + y, f2 = [F2(x, y), F2(x + 1, y), F2(x, y + 1), F2(x + 1, y + 1)];
+        if (T2.has(id) || Math.min(...f2) >= BED || Math.max(...f2) <= 0 && F2(x + 0.5, y + 0.5) < 0) continue;
+        T2.add(id);
+        const B = [bankCorner(x, y), bankCorner(x + 1, y), bankCorner(x, y + 1), bankCorner(x + 1, y + 1)], D = [corner(x, y), corner(x + 1, y), corner(x, y + 1), corner(x + 1, y + 1)].map((h, i) => f2[i] < BED ? h : -1);
+        const mix = (H, u, v) => (H[0] * (1 - u) + H[1] * u) * (1 - v) + (H[2] * (1 - u) + H[3] * u) * v, K = 3;
+        const l = Math.hypot(B[0] - B[1] + B[2] - B[3], 4, B[0] + B[1] - B[2] - B[3]) || 1, n3 = [(B[0] - B[1] + B[2] - B[3]) / l, 2 * 2 / l, (B[0] + B[1] - B[2] - B[3]) / l];
+        const put3 = (poly, H, m) => {
+          for (let i = 2; i < poly.length; i++) for (const q of [poly[0], poly[i - 1], poly[i]]) {
+            P3.push(x + q[0] - HALF, mix(H, q[0], q[1]), y + q[1] - HALF);
+            N2.push(...m);
+          }
+        };
+        for (let j = 0; j < K; j++) for (let i = 0; i < K; i++) {
+          const q = [[i / K, j / K], [i / K, (j + 1) / K], [(i + 1) / K, (j + 1) / K], [(i + 1) / K, j / K]].map(([u, v]) => [u, v, F2(x + u, y + v)]);
+          for (const t3 of [[q[0], q[1], q[2]], [q[0], q[2], q[3]]]) {
+            const dry = [], wet2 = [];
+            for (let e = 0; e < 3; e++) {
+              const a = t3[e], b = t3[(e + 1) % 3];
+              (a[2] >= 0 ? dry : wet2).push(a);
+              if (a[2] >= 0 !== b[2] >= 0) {
+                const k = clamp(a[2] / (a[2] - b[2]), 0, 1), z = [lerp(a[0], b[0], k), lerp(a[1], b[1], k), 0];
+                dry.push(z);
+                wet2.push(z);
+              }
+            }
+            if (dry.length > 2) put3(dry, B, n3);
+            if (wet2.length > 2) put3(wet2, D, UP);
+          }
+        }
+      }
+    }
   }
 
   // src/models.js
@@ -1704,6 +3061,15 @@
     g.cyl(x, 0, z, 9e-3, 0.62, "#d9dcdc", { n: 5 });
     g.box(x + 0.075, 0.5, z, 0.14, 0.09, 6e-3, col);
   };
+  var digger = (g) => {
+    for (const s of [-1, 1]) g.box(s * 0.06, 0, 0, 0.04, 0.05, 0.2, "#2b2e30");
+    g.box(0, 0.055, -0.01, 0.15, 0.09, 0.15, "#e0a92e");
+    g.box(-0.035, 0.145, 0.02, 0.07, 0.07, 0.08, "#2a3235");
+    g.quad([0.02, 0.12, 0.06], [0.06, 0.12, 0.06], [0.06, 0.3, 0.2], [0.02, 0.3, 0.2], "#e0a92e");
+    g.quad([0.06, 0.12, 0.06], [0.02, 0.12, 0.06], [0.02, 0.3, 0.2], [0.06, 0.3, 0.2], "#b98820");
+    g.box(0.04, 0.06, 0.33, 0.03, 0.22, 0.03, "#e0a92e");
+    g.box(0.04, 0.02, 0.33, 0.09, 0.06, 0.07, "#4c5153");
+  };
   var M_ = {
     wind(g) {
       lot(g, 1, 1);
@@ -1804,6 +3170,443 @@
       g.box(0.65, 0, 0.55, 0.9, 0.36, 0.7, "#e7e2d6", { fx: F.WIN, cw: 0.25 });
       g.box(0.65, 0.36, 0.55, 0.95, 0.03, 0.75, "#54807a");
       for (const x of [1.2, 1]) g.dome(x, 0.02, 1.2, 0.16, "#e6e8e4", { k: 5 });
+    },
+    quarry(g) {
+      const R3 = rng(31);
+      lot(g, 3, 3, "#b3a98f", 0);
+      for (const [z, h, d, c] of [[-1.22, 0.62, 0.5, "#a79c86"], [-0.82, 0.42, 0.4, "#b5aa93"], [-0.46, 0.22, 0.36, "#c0b59d"]]) g.box(0.08 * (z + 1), 0, z, 2.7 + z * 0.2, h, d, c, { top: "#c9bfa8" });
+      for (const s of [-1, 1]) g.box(s * 1.28, 0, -0.75, 0.36, 0.5, 1.3, "#aba08a", { top: "#bdb29a", s: 0.8 });
+      for (let i = 0; i < 16; i++) g.blob(R3.r(-1.2, 1.2), 0.02, R3.r(-0.2, 0.5), R3.r(0.04, 0.1), R3.pick(["#b8ad97", "#a0967f", "#cbc2ad"]), { sy: 0.7, d: 0 });
+      for (const [x, z, r] of [[-0.85, 0.85, 0.34], [-0.2, 1.05, 0.26]]) g.lathe(x, 0, z, [[r, 0], [r * 0.5, 0.2], [0.01, 0.31]], "#cfc6b2", { n: 10 });
+      g.box(0.75, 0, 0.75, 0.5, 0.5, 0.42, "#d9b23e", { fx: F.METAL, fh: 0.5, cw: 0.2, top: "#7b7f80" });
+      g.quad([0.55, 0.5, 0.75], [0.55, 0.5, 0.85], [-0.75, 0.4, 0.9], [-0.75, 0.4, 0.8], "#6c6f6d");
+      g.quad([0.55, 0.5, 0.85], [0.55, 0.5, 0.75], [-0.75, 0.4, 0.8], [-0.75, 0.4, 0.9], "#8c8f8d");
+      g.box(-0.4, 0, 0.82, 0.03, 0.42, 0.03, "#8f9698");
+      g.box(1.2, 0, 1.2, 0.3, 0.22, 0.24, "#eee9dd", { fx: F.WIN });
+      g.at(0.3, 0.22, -0.5, 0.5, () => digger(g));
+      g.at(0.25, 5e-3, 0.2, 1.3, () => vehicle.truck(g));
+    },
+    mine(g, v = 1) {
+      const heap = ["#cfc6b2", "#26231f", "#93492f", "#8f86b8"][v] || "#26231f", wall = ["", "#c9c2b2", "#c7b3a3", "#d3d4dc"][v] || "#c9c2b2";
+      lot(g, 3, 3, "#8f8675", 0);
+      for (const [x, z] of [[-0.2, -0.2], [0.2, -0.2], [-0.2, 0.2], [0.2, 0.2]]) g.at(-0.65, 0, -0.55, 0, () => g.quad([x * 1.5 - 0.02, 0, z * 1.5], [x * 1.5 + 0.02, 0, z * 1.5], [x * 0.5 + 0.02, 1.7, z * 0.5], [x * 0.5 - 0.02, 1.7, z * 0.5], "#b5432f") && g.quad([x * 1.5 + 0.02, 0, z * 1.5], [x * 1.5 - 0.02, 0, z * 1.5], [x * 0.5 - 0.02, 1.7, z * 0.5], [x * 0.5 + 0.02, 1.7, z * 0.5], "#8f3323"));
+      for (const y of [0.45, 0.9, 1.3]) g.box(-0.65, y, -0.55, 0.6 - y * 0.24, 0.025, 0.6 - y * 0.24, "#b5432f", { keep: 0 });
+      g.box(-0.65, 1.7, -0.55, 0.3, 0.04, 0.3, "#a63b29", { keep: 1 });
+      for (const x of [-0.73, -0.57]) {
+        g.disc(x, 1.88, -0.55, 0.17, 0.03, 1);
+        g.disc(x, 1.88, -0.55, 0.17, 0.03, -1);
+      }
+      g.box(-0.65, 0, -0.55, 0.42, 0.36, 0.42, wall, { fx: F.METAL, fh: 0.36, cw: 0.2 });
+      g.box(0.45, 0, -0.95, 1.3, 0.42, 0.65, wall, { fx: F.METAL, fh: 0.42, cw: 0.25 });
+      g.gable(0.45, 0.42, -0.95, 1.3, 0.2, 0.65, "#6f7577", { wall, wt: 0 });
+      g.quad([-0.4, 1.2, -0.6], [-0.4, 1.2, -0.5], [0.95, 0.72, 0.1], [0.95, 0.72, 0], "#8c8f8d");
+      g.quad([-0.4, 1.2, -0.5], [-0.4, 1.2, -0.6], [0.95, 0.72, 0], [0.95, 0.72, 0.1], "#6c6f6d");
+      g.box(0.95, 0, 0.06, 0.34, 0.72, 0.34, "#7f8687", { fx: F.METAL, fh: 0.72, cw: 0.17 });
+      for (const [x, z, r] of [[0.9, 0.75, 0.42], [0.1, 0.95, 0.32], [-0.5, 0.75, 0.25]]) g.lathe(x, 0, z, [[r, 0], [r * 0.52, r * 0.6], [0.01, r * 0.92]], heap, { n: 11, fx: F.GRASS });
+      g.box(-1.1, 0, 1.05, 0.5, 0.22, 0.3, "#eee9dd", { fx: F.WIN });
+      g.at(0.35, 5e-3, 0.4, 1.5, () => vehicle.truck(g));
+      beacon(g, -0.65, 2.06, -0.55);
+    },
+    forestry(g) {
+      lot(g, 2, 2, "#8c7f5c", F.GRASS);
+      g.box(-0.45, 0, -0.5, 0.75, 0.3, 0.5, "#8a6238", { fx: F.WIN, cw: 0.25, fh: 0.3 });
+      g.gable(-0.45, 0.3, -0.5, 0.75, 0.2, 0.5, "#4c5a3c", { wall: "#8a6238", wt: 0 });
+      const log = (x, y, z, l = 0.75) => {
+        g.box(x, y, z, l, 0.085, 0.085, "#7a5a38", { side: "#d7b27c" });
+      };
+      for (const [x, z] of [[0.45, 0.2], [-0.45, 0.55]]) for (let r = 0; r < 3; r++) for (let i = 0; i < 4 - r; i++) log(x, r * 0.08, z - 0.14 + i * 0.095 + r * 0.048);
+      for (const [x, z, s] of [[0.75, -0.75, 1.3], [0.45, -0.8, 1.1], [0.82, -0.4, 1.2], [0.15, -0.82, 1], [-0.85, 0.05, 1.1]]) g.tree(x, z, s);
+      g.at(0.35, 5e-3, 0.72, 1.57, () => vehicle.truck(g));
+    },
+    farm(g) {
+      const R3 = rng(8);
+      lot(g, 4, 3, "#8aa457");
+      for (const [x, z, w, d, c] of [[-0.95, -0.75, 1.9, 1.25, "#c9a94a"], [1.05, -0.75, 1.6, 1.25, "#7d9a3c"], [-1.2, 0.75, 1.35, 1.2, "#8fae4a"]]) {
+        g.box(x, 0, z, w, 0.014, d, "#7a5f40");
+        const n3 = Math.round(d / 0.11);
+        for (let i = 0; i < n3; i++) g.box(x, 0.01, z - d / 2 + (i + 0.5) * d / n3, w - 0.08, 0.05 + i % 3 * 8e-3, 0.06, c, { fx: F.GRASS, keep: 1 });
+      }
+      g.box(0.55, 0, 0.62, 0.7, 0.36, 0.5, "#a53a2b", { fx: F.METAL, cw: 0.14, fh: 0.36 });
+      g.gable(0.55, 0.36, 0.62, 0.7, 0.26, 0.5, "#5d5a58", { wall: "#a53a2b", wt: 0 });
+      g.box(0.55, 0, 0.88, 0.24, 0.24, 0.012, "#efe9dc");
+      for (const x of [1.1, 1.36]) {
+        g.cyl(x, 0, 0.55, 0.115, 0.62, "#d5dadb", { n: 14 });
+        g.dome(x, 0.62, 0.55, 0.115, "#b9c1c4", { k: 4 });
+      }
+      g.box(1.5, 0, 1.1, 0.42, 0.22, 0.32, "#f1ece0", { fx: F.WIN });
+      g.gable(1.5, 0.22, 1.1, 0.42, 0.14, 0.32, "#8c4a37", { wall: "#f1ece0", wt: 0 });
+      g.tree(1.8, 0.75, 1.2);
+      g.tree(1.8, 1.35, 1);
+      g.tree(-0.35, 1.3, 1.1);
+      for (let i = 0; i < 7; i++) g.cyl(R3.r(-0.25, 0.25), 0, R3.r(0.35, 1.1), 0.05, 0.075, "#d9bd62", { n: 8 });
+      g.at(0.98, 5e-3, 1.15, 0.4, () => {
+        g.box(0, 0.04, 0, 0.08, 0.06, 0.15, "#3d7a3a");
+        g.box(0, 0.1, -0.03, 0.07, 0.05, 0.06, "#2a3235");
+        for (const s of [-1, 1]) g.disc(s * 0.055, 0.045, -0.04, 0.045, 0.025, s);
+      });
+    },
+    // harbours: the front faces the road, the back (-z) the water; quays and cranes are in ships.js
+    harbour(g) {
+      const R3 = rng(77), C3 = ["#b5523a", "#2f6d8c", "#c9922e", "#4f7f5a", "#8a3f6a", "#d9d6cc", "#3a4f63"];
+      lot(g, 5, 3, "#85847e", 0);
+      for (let r = 0; r < 4; r++) for (let x = 0; x < 6; x++) {
+        const n3 = R3.i(1, 4), X = -2.2 + x * 0.47 + (x > 2 ? 0.22 : 0), Z = -1.22 + r * 0.36;
+        for (let y = 0; y < n3; y++) g.box(X, y * 0.135, Z, 0.42, 0.13, 0.15, R3.pick(C3), { fx: F.METAL, fh: 0.13, cw: 0.05, keep: 1 });
+      }
+      for (const x of [-2.46, -0.66]) for (const z of [-0.9, -0.5]) g.box(x, 0, z, 0.05, 0.9, 0.05, "#d9822b", { keep: 1 });
+      for (const z of [-0.9, -0.5]) g.box(-1.56, 0.88, z, 1.9, 0.07, 0.06, "#d9822b", { keep: 1 });
+      g.box(-1.3, 0.8, -0.7, 0.26, 0.12, 0.5, "#e8e4da");
+      g.box(1.55, 0, -0.6, 1.7, 0.5, 1.5, "#dfe2e0", { fx: F.METAL, fh: 0.5, cw: 0.2, top: "#78848a" });
+      g.box(1.55, 0.5, -0.6, 1.74, 0.05, 1.54, "#1c5a78");
+      for (let i = 0; i < 4; i++) g.box(0.95 + i * 0.4, 0.04, 0.16, 0.26, 0.27, 0.02, "#4c575c", { fx: F.METAL });
+      g.box(1.9, 0, 0.95, 0.9, 0.62, 0.5, "#eeeae0", { fx: F.RIBBON, fh: 0.2, cw: 0.16 });
+      g.box(1.9, 0.62, 0.95, 0.94, 0.03, 0.54, "#1c5a78");
+      ac(g, 1.75, 0.65, 0.95);
+      for (const x of [-1.9, -1.2, -0.5]) g.at(x, 5e-3, 0.62, 0, () => vehicle.truck(g));
+      g.box(0.35, 0, 1.2, 0.16, 0.2, 0.16, "#f2efe6", { fx: F.SHOP });
+      g.box(-0.1, 0.1, 1.2, 0.7, 0.02, 0.02, "#d8402a");
+      for (const [x, z] of [[-2.4, 1.3], [0.55, -1.3], [2.4, 1.3]]) {
+        g.cyl(x, 0, z, 0.02, 1.15, "#9aa0a2", { n: 6, keep: 1 });
+        g.box(x, 1.15, z, 0.2, 0.03, 0.08, "#fff3cf", { fx: F.LAMP });
+      }
+      sign(g, 1.55, 0.36, 0.17, 0.9, 0.1, "#7fd0ff");
+    },
+    cruise(g) {
+      lot(g, 5, 2, "#a5a399", 0);
+      g.box(0, 0, -0.35, 4.3, 0.46, 1.05, "#f4f4f0", { fx: F.GLASS, fh: 0.46, cw: 0.22 });
+      for (let i = 0; i < 6; i++) {
+        const x = -1.95 + i * 0.78, a = [x - 0.4, 0.5, 0.36], b = [x + 0.4, 0.5, 0.36], c = [x + 0.4, 0.5, -1], d = [x - 0.4, 0.5, -1], e = [x + 0.1, 0.98, -0.35];
+        for (const [p, q] of [[a, b], [b, c], [c, d], [d, a]]) g.tri(p, q, e, "#fbfbf7");
+      }
+      g.box(0, 0.46, -0.35, 4.5, 0.04, 1.25, "#dfe4e4");
+      for (const x of [-1.8, -0.9, 0, 0.9, 1.8]) g.tree(x, 0.86, 0.9);
+      for (const x of [-1.35, 1.35]) g.at(x, 5e-3, 0.55, Math.PI / 2, () => vehicle.bus(g));
+      for (const x of [-0.45, 0.1, 0.6]) g.at(x, 5e-3, 0.55, Math.PI / 2, () => vehicle.taxi(g));
+      sign(g, 0, 0.3, 0.19, 1.5, 0.14, "#ffd27a");
+    },
+    fishery(g) {
+      const R3 = rng(5);
+      lot(g, 3, 2, "#9b978c", 0);
+      g.box(-0.55, 0, -0.35, 1.5, 0.34, 0.8, "#e9eef0", { fx: F.METAL, fh: 0.34, cw: 0.12 });
+      g.gable(-0.55, 0.34, -0.35, 1.5, 0.22, 0.8, "#3d6f8f", { wall: "#e9eef0", wt: 0 });
+      for (const x of [-1.05, -0.65, -0.25]) g.box(x, 0.03, 0.06, 0.26, 0.23, 0.02, "#41535c", { fx: F.METAL });
+      for (const [x, c, r] of [[0.55, "#a63c2c", "#4a4f54"], [0.98, "#d8a531", "#5a4438"], [1.28, "#3f7f6a", "#4a4f54"]]) {
+        g.box(x, 0, -0.55, 0.3, 0.3, 0.42, c, { front: F.WIN, cw: 0.15, fh: 0.3 });
+        g.gable(x, 0.3, -0.55, 0.3, 0.15, 0.42, r, { wall: c, wt: 0 });
+      }
+      for (let i = 0; i < 9; i++) g.box(0.5 + i % 3 * 0.13, Math.floor(i / 3) * 0.07, 0.1 + R3.r(-0.02, 0.02), 0.11, 0.065, 0.16, R3.pick(["#3f8fb5", "#d8732a", "#e8e4d8"]));
+      for (const x of [0.95, 1.2]) for (const z of [-0.05, 0.25]) g.blob(x, 0.03, z, 0.1, R3.pick(["#3f6f66", "#c46a2c", "#4a6f93"]), { sy: 0.45, d: 0 });
+      g.at(-0.9, 5e-3, 0.62, Math.PI / 2, () => vehicle.van(g));
+      g.at(0.2, 5e-3, 0.62, Math.PI / 2, () => vehicle.truck(g));
+      sign(g, -0.55, 0.3, 0.06, 0.6, 0.09, "#9fe3ff");
+    },
+    marina(g) {
+      lot(g, 3, 2, "#86a05f");
+      g.box(0, 2e-3, -0.72, 2.9, 0.012, 0.5, "#c9a877", { top: "#b8946a" });
+      g.box(-0.5, 0, -0.1, 1.15, 0.3, 0.6, "#fbfaf5", { fx: F.SHOP, fh: 0.3, cw: 0.16 });
+      g.box(-0.5, 0.3, -0.1, 1.35, 0.03, 0.82, "#f0ede2");
+      g.box(-0.75, 0.33, -0.1, 0.6, 0.24, 0.45, "#fbfaf5", { fx: F.GLASS, fh: 0.24, cw: 0.15 });
+      g.box(-0.75, 0.57, -0.1, 0.72, 0.03, 0.56, "#1f5fa8");
+      g.cyl(0.35, 0, -0.35, 0.02, 1.15, "#f5f6f4", { n: 6, keep: 1 });
+      g.box(0.46, 1, -0.35, 0.2, 0.12, 8e-3, "#d8402a");
+      for (const x of [0.7, 1, 1.3]) g.at(x, 0.05, 0.05, 0.3, () => vehicle.boat(g));
+      for (const x of [-1.1, -0.65, -0.2, 0.25]) {
+        g.cyl(x, 0, -0.72, 8e-3, 0.19, "#8a6a48", { n: 5 });
+        g.cyl(x, 0.19, -0.72, 0.1, 0.03, x * 10 % 2 ? "#f2efe6" : "#2f8fc0", { n: 8 });
+      }
+      for (const [x, z] of [[-1.3, 0.7], [-0.6, 0.8], [0.4, 0.75], [1.3, 0.75], [1.35, -0.5]]) g.tree(x, z, 0.95);
+      for (const x of [-0.1, 0.75]) g.at(x, 5e-3, 0.62, Math.PI / 2, () => vehicle.sedan(g));
+    },
+    ferry(g) {
+      lot(g, 2, 1, "#b3afa3", 0);
+      g.box(-0.3, 0, -0.08, 0.95, 0.27, 0.42, "#f4f4f0", { fx: F.SHOP, fh: 0.27, cw: 0.15 });
+      g.box(-0.3, 0.27, -0.08, 1.12, 0.03, 0.62, "#1f6f8f");
+      g.box(0.55, 0, -0.1, 0.12, 0.62, 0.12, "#f4f4f0");
+      g.box(0.55, 0.62, -0.1, 0.16, 0.14, 0.16, "#1f6f8f");
+      g.dome(0.55, 0.76, -0.1, 0.07, "#ffe9a8", { k: 4 });
+      for (const x of [0.2, 0.85]) g.tree(x, 0.28, 0.75);
+      g.box(-0.3, 0.02, 0.26, 0.5, 0.05, 0.08, "#8a6a48");
+      sign(g, -0.3, 0.17, 0.14, 0.5, 0.08, "#8fe0ff");
+    },
+    depot(g) {
+      const R3 = rng(12);
+      lot(g, 3, 2, "#8f8d86", 0);
+      g.box(-0.2, 0, -0.45, 2.2, 0.42, 0.85, "#e3e6e6", { fx: F.METAL, fh: 0.42, cw: 0.2, top: "#8a9194" });
+      g.box(-0.2, 0.42, -0.45, 2.24, 0.05, 0.89, "#1f5fa8");
+      for (let i = 0; i < 6; i++) g.box(-1.1 + i * 0.36, 0.05, -0.02, 0.24, 0.24, 0.02, "#4c575c", { fx: F.METAL });
+      for (const x of [-1.1, -0.38, 0.34]) g.at(x, 5e-3, 0.3, 0, () => vehicle.truck(g));
+      const C3 = ["#b5523a", "#2f6d8c", "#c9922e", "#4f7f5a", "#8a3f6a"];
+      for (let x = 0; x < 3; x++) for (let y = 0; y < (x === 1 ? 3 : 2); y++) g.box(1.18, y * 0.135, -0.65 + x * 0.17, 0.42, 0.13, 0.14, R3.pick(C3), { fx: F.METAL, fh: 0.13, cw: 0.05, keep: 1 });
+      for (let i = 0; i < 4; i++) g.box(0.95 + i % 2 * 0.28, i > 1 ? 0.13 : 0, 0.75, 0.13, 0.13, 0.34, R3.pick(C3), { fx: F.METAL, fh: 0.13, cw: 0.05 });
+      sign(g, -0.2, 0.43, 0.03, 0.8, 0.09, "#6fb1ff");
+    },
+    // oil
+    oilwell(g) {
+      lot(g, 1, 1, "#97907d", 0);
+      g.box(0.04, 0, 0, 0.72, 0.045, 0.2, "#6f7478");
+      for (const z of [-0.07, 0.07]) {
+        g.quad([-0.08, 0.04, z], [-0.05, 0.04, z], [0.02, 0.5, z * 0.4], [-0.01, 0.5, z * 0.4], "#c9462f");
+        g.quad([-0.05, 0.04, z], [-0.08, 0.04, z], [-0.01, 0.5, z * 0.4], [0.02, 0.5, z * 0.4], "#a63a27");
+        g.quad([0.12, 0.04, z], [0.15, 0.04, z], [0.03, 0.5, z * 0.4], [0, 0.5, z * 0.4], "#c9462f");
+        g.quad([0.15, 0.04, z], [0.12, 0.04, z], [0, 0.5, z * 0.4], [0.03, 0.5, z * 0.4], "#a63a27");
+      }
+      g.box(0.3, 0.04, 0, 0.16, 0.14, 0.16, "#4f7f5a");
+      g.cyl(-0.34, 0, 0, 0.03, 0.2, "#3a3f42", { n: 8 });
+      g.rot.push({ kind: "nod", p: [0.01, 0.5, 0], nod: 0.26, sp: 1.5 });
+      g.cyl(0.3, 0, 0.33, 0.1, 0.22, "#d9d5c9", { n: 12 });
+      g.box(-0.2, 0, 0.36, 0.2, 0.14, 0.12, "#e6e0d0", { fx: F.METAL });
+    },
+    // stands in the sea: y = 0 is the waterline
+    oilrig(g) {
+      const Y = "#d9a92b", D = "#6f7a80", K = { keep: 1 };
+      for (const x of [-1, 1]) for (const z of [-1, 1]) {
+        g.cyl(x, -1.6, z, 0.11, 2.5, Y, { n: 10, keep: 1 });
+        g.cyl(x, -0.06, z, 0.15, 0.12, "#8a3a28", { n: 10, keep: 1 });
+      }
+      for (const z of [-1, 1]) g.box(0, 0.42, z, 2, 0.05, 0.05, Y, K);
+      for (const x of [-1, 1]) g.box(x, 0.42, 0, 0.05, 0.05, 2, Y, K);
+      g.box(0, 0.88, 0, 2.5, 0.09, 2.5, D, { top: "#8c9296", keep: 1 });
+      g.box(0, 0.97, 0, 2.52, 0.05, 2.52, Y, { top: "#8c9296", keep: 1 });
+      for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) for (const f2 of [1, -1]) g.quad([0.1 + a * 0.28 - 0.015 * f2, 1.02, -0.15 + b * 0.28], [0.1 + a * 0.28 + 0.015 * f2, 1.02, -0.15 + b * 0.28], [0.1 + a * 0.06 + 0.015 * f2, 2.5, -0.15 + b * 0.06], [0.1 + a * 0.06 - 0.015 * f2, 2.5, -0.15 + b * 0.06], "#c9462f");
+      for (const t3 of [0.2, 0.42, 0.62, 0.8]) g.box(0.1, 1.02 + 1.48 * t3, -0.15, 0.58 - t3 * 0.46, 0.02, 0.58 - t3 * 0.46, "#c9462f");
+      g.box(0.1, 2.5, -0.15, 0.2, 0.05, 0.2, "#f2efe6", K);
+      beacon(g, 0.1, 2.56, -0.15);
+      g.box(-0.8, 1.02, 0.72, 0.75, 0.55, 0.8, "#f1efe7", { fx: F.WIN, fh: 0.18, cw: 0.14 });
+      g.cyl(-0.8, 1.57, 0.78, 0.46, 0.04, "#4d6b5a", { n: 18 });
+      for (const x of [-0.12, 0.12]) g.box(-0.8 + x, 1.612, 0.78, 0.05, 4e-3, 0.34, "#f4f4f0", K);
+      g.box(-0.8, 1.612, 0.78, 0.2, 4e-3, 0.05, "#f4f4f0", K);
+      for (const x of [0.65, 1]) g.cyl(x, 1.02, 0.85, 0.15, 0.42, "#e4e1d6", { n: 12 });
+      g.box(-0.75, 1.02, -0.75, 0.7, 0.26, 0.6, "#4f7f8c", { fx: F.METAL, fh: 0.26, cw: 0.1 });
+      g.box(0.95, 1.02, -0.2, 0.36, 0.2, 0.7, "#b5523a", { fx: F.METAL, fh: 0.2, cw: 0.08 });
+      g.quad([1.1, 1, -1.1], [1.14, 1, -1.1], [1.74, 1.95, -1.6], [1.7, 1.95, -1.6], Y);
+      g.quad([1.14, 1, -1.1], [1.1, 1, -1.1], [1.7, 1.95, -1.6], [1.74, 1.95, -1.6], Y);
+      g.blob(1.73, 1.93, -1.61, 0.07, "#ffb13b", { sy: 1.8, d: 0, fx: F.LAMP });
+      g.smoke.push([1.73, 2.1, -1.61, 0.5]);
+    },
+    refinery(g) {
+      const R3 = rng(41), ST = "#cfd4d2", P3 = "#9aa2a4";
+      lot(g, 4, 3, "#8d8a80", 0);
+      for (const [x, z, r, h] of [[-1.5, -0.95, 0.13, 2], [-1.05, -1.05, 0.17, 1.55], [-0.55, -0.95, 0.11, 1.75], [-0.15, -1.1, 0.14, 1.2]]) {
+        g.cyl(x, 0, z, r, h, ST, { n: 14 });
+        g.dome(x, h, z, r, ST, { k: 4 });
+        for (let t3 = 0.3; t3 < 1; t3 += 0.22) g.cyl(x, h * t3, z, r + 0.045, 0.015, "#d9a92b", { n: 12 });
+      }
+      beacon(g, -1.5, 2.14, -0.95);
+      for (const z of [-0.5, -0.36]) g.box(-0.7, 0.4, z, 2.2, 0.035, 0.035, P3, { keep: 1 });
+      for (const x of [-1.7, -1.1, -0.5, 0.1]) g.box(x, 0, -0.43, 0.03, 0.42, 0.22, "#7b8487");
+      for (let i = 0; i < 5; i++) g.box(-1.6 + i * 0.42, 0.2, -0.7, 0.03, 0.03, 0.5, R3.pick([P3, "#c46a2c", "#3f8fb5"]));
+      g.cyl(0.45, 0, -1.2, 0.07, 1.9, "#d8d3c7", { n: 10, s: 0.8 });
+      g.cyl(0.45, 1.7, -1.2, 0.062, 0.1, "#c2452f", { n: 10 });
+      g.smoke.push([0.45, 1.95, -1.2, 1.3]);
+      g.cyl(0.8, 0, -1.25, 0.035, 2.1, "#8a9091", { n: 6, keep: 1 });
+      g.blob(0.8, 2.12, -1.25, 0.06, "#ffb13b", { sy: 1.9, d: 0, fx: F.LAMP });
+      for (const [x, z, r] of [[1.35, -0.8, 0.5], [1.4, 0.35, 0.46], [0.4, 0.2, 0.34]]) {
+        g.cyl(x, 0, z, r, 0.34, "#e9e6dc", { n: 26 });
+        g.lathe(x, 0.34, z, [[r, 0], [0.02, 0.06]], "#d6d2c6", { n: 26 });
+        g.cyl(x, 0.2, z, r + 4e-3, 0.04, "#c46a2c", { n: 26 });
+      }
+      for (const x of [-1.5, -1.2]) g.dome(x, 0.16, 0.25, 0.17, "#eef0ee", { k: 6 }).cyl(x, 0, 0.25, 0.06, 0.12, P3, { n: 6 });
+      g.box(-0.9, 0, 1.05, 1.5, 0.34, 0.5, "#e7e2d6", { fx: F.RIBBON, fh: 0.34, cw: 0.2 });
+      g.box(-0.9, 0.34, 1.05, 1.56, 0.03, 0.56, "#54646a");
+      for (const x of [0.45, 1]) g.at(x, 5e-3, 1.1, 1.57, () => vehicle.truck(g));
+      sign(g, -0.9, 0.22, 1.31, 0.6, 0.09, "#ffb13b");
+    },
+    plastics(g) {
+      lot(g, 3, 3, "#94918a", 0);
+      g.box(-0.3, 0, -0.55, 2.1, 0.55, 1.4, "#dfe4e6", { fx: F.METAL, fh: 0.55, cw: 0.18, top: "#8a9499" });
+      for (let i = 0; i < 4; i++) g.box(-1.05 + i * 0.5, 0.55, -0.55, 0.16, 0.12, 1.1, "#9fb4bd", { fx: F.GLASS, fh: 0.12 });
+      const C3 = ["#d8402a", "#2f6d8c", "#f2c230", "#4f9f6a"];
+      for (let i = 0; i < 4; i++) {
+        g.cyl(1.15, 0, -1.15 + i * 0.36, 0.14, 0.95, "#f0f1ee", { n: 14 });
+        g.lathe(1.15, 0.95, -1.15 + i * 0.36, [[0.14, 0], [0.03, 0.1]], C3[i], { n: 14 });
+        g.cyl(1.15, 0.7, -1.15 + i * 0.36, 0.143, 0.08, C3[i], { n: 14 });
+      }
+      g.cyl(-1.2, 0, 0.35, 0.06, 1.1, "#c9ccc9", { n: 8 });
+      g.smoke.push([-1.2, 1.15, 0.35, 0.5]);
+      for (let i = 0; i < 12; i++) g.box(-1.15 + i % 4 * 0.17, Math.floor(i / 4) % 2 * 0.09, 0.72 + Math.floor(i / 8) * 0.2, 0.14, 0.08, 0.14, C3[i % 4]);
+      g.box(0.5, 0, 0.65, 0.9, 0.3, 0.4, "#eceae2", { fx: F.WIN, fh: 0.3, cw: 0.18 });
+      g.at(-0.1, 5e-3, 0.75, 0, () => vehicle.truck(g));
+      sign(g, -0.3, 0.4, 0.16, 0.8, 0.1, "#7fd0ff");
+    },
+    oiltank(g) {
+      lot(g, 2, 2, "#8f8b80", 0);
+      for (const [x, z, r, h] of [[-0.42, -0.42, 0.46, 0.5], [0.52, -0.5, 0.36, 0.44], [0.45, 0.4, 0.36, 0.44]]) {
+        g.cyl(x, 0, z, r, h, "#efece2", { n: 26 });
+        g.lathe(x, h, z, [[r, 0], [0.02, 0.07]], "#d9d5c9", { n: 26 });
+        g.cyl(x, h * 0.6, z, r + 4e-3, 0.05, "#3a3f42", { n: 26 });
+      }
+      for (const [x, w, z, d] of [[0, 1.9, -0.95, 0.03], [0, 1.9, 0.95, 0.03], [-0.95, 0.03, 0, 1.9], [0.95, 0.03, 0, 1.9]]) g.box(x, 0, z, w, 0.07, d, "#b9b4a5");
+      g.box(-0.6, 0, 0.55, 0.36, 0.22, 0.3, "#e7e2d6", { fx: F.WIN, fh: 0.22 });
+      g.box(-0.1, 0.08, 0.1, 0.9, 0.035, 0.035, "#9aa2a4", { keep: 1 });
+    },
+    oilcave(g) {
+      lot(g, 2, 2, "#8a9a5e");
+      g.box(-0.3, 0, -0.3, 0.8, 0.02, 0.8, "#a9a598");
+      for (const [x, z] of [[-0.5, -0.5], [-0.1, -0.5], [-0.5, -0.1], [-0.1, -0.1]]) {
+        g.cyl(x, 0.02, z, 0.07, 0.2, "#c46a2c", { n: 10 });
+        g.cyl(x, 0.22, z, 0.045, 0.06, "#d0432f", { n: 8 });
+        g.box(x + 0.1, 0.1, z, 0.2, 0.035, 0.035, "#9aa2a4");
+      }
+      g.box(0.58, 0, -0.3, 0.46, 0.3, 0.8, "#dcd8cc", { fx: F.METAL, fh: 0.3, cw: 0.1, top: "#6f7478" });
+      g.cyl(0.58, 0.3, -0.5, 0.05, 0.22, "#9aa2a4", { n: 8 });
+      g.box(0.5, 0, 0.6, 0.4, 0.22, 0.28, "#e7e2d6", { fx: F.WIN, fh: 0.22 });
+      for (const [x, z] of [[-0.75, 0.7], [-0.3, 0.8], [0.05, 0.6], [0.85, 0.85], [-0.85, 0.2]]) g.tree(x, z, 0.95);
+    },
+    gridlink(g) {
+      lot(g, 2, 2, "#9d9a90", 0);
+      const py3 = (x, z, H) => {
+        for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+          g.quad([x + a * 0.13 - 8e-3, 0, z + b * 0.13], [x + a * 0.13 + 8e-3, 0, z + b * 0.13], [x + a * 0.025 + 8e-3, H, z + b * 0.025], [x + a * 0.025 - 8e-3, H, z + b * 0.025], "#8f9a9e");
+          g.quad([x + a * 0.13 + 8e-3, 0, z + b * 0.13], [x + a * 0.13 - 8e-3, 0, z + b * 0.13], [x + a * 0.025 - 8e-3, H, z + b * 0.025], [x + a * 0.025 + 8e-3, H, z + b * 0.025], "#7c878b");
+        }
+        for (const t3 of [0.25, 0.5, 0.72]) g.box(x, H * t3, z, 0.27 - t3 * 0.2, 0.012, 0.27 - t3 * 0.2, "#8f9a9e");
+        for (const [t3, w] of [[0.7, 0.62], [0.82, 0.5], [0.94, 0.36]]) {
+          g.box(x, H * t3, z, w, 0.02, 0.025, "#8f9a9e", { keep: 1 });
+          for (const s of [-1, 1]) g.cyl(x + s * w / 2, H * t3 - 0.07, z, 0.012, 0.07, "#5d7f74", { n: 5 });
+        }
+        beacon(g, x, H + 0.01, z);
+      };
+      py3(-0.45, -0.6, 1.75);
+      py3(0.55, -0.6, 1.75);
+      for (const x of [-0.5, 0, 0.5]) {
+        g.box(x, 0, 0.15, 0.3, 0.24, 0.3, "#7d8c93", { fx: F.METAL, fh: 0.24, cw: 0.05, top: "#6a777d" });
+        for (const s of [-0.08, 0, 0.08]) g.cyl(x + s, 0.24, 0.15, 0.016, 0.14, "#b0683f", { n: 6 });
+      }
+      g.box(0.55, 0, 0.72, 0.5, 0.22, 0.28, "#eee9dd", { fx: F.WIN });
+      for (let i = 0; i < 8; i++) g.box(-0.94 + i * 0.268, 0, 0.94, 0.01, 0.16, 0.01, "#9a9d9a");
+      g.box(0, 0.15, 0.94, 1.9, 8e-3, 8e-3, "#9a9d9a");
+    },
+    waterlink(g) {
+      lot(g, 2, 1, "#a8ac9c", 0);
+      g.box(-0.5, 0, -0.1, 0.65, 0.3, 0.5, "#e9ecea", { fx: F.WIN, fh: 0.3, cw: 0.2 });
+      g.hip(-0.5, 0.3, -0.1, 0.65, 0.13, 0.5, "#3f7d97");
+      for (const z of [-0.22, 0.04]) {
+        g.box(0.35, 0.1, z, 1.1, 0.13, 0.13, "#3f8fb5", { keep: 1 });
+        g.cyl(0.25, 0.23, z, 0.07, 0.03, "#d0432f", { n: 10 });
+        for (const x of [0, 0.5, 0.8]) g.box(x, 0, z, 0.05, 0.12, 0.16, "#b9b6ad");
+      }
+      g.cyl(0.6, 0, 0.32, 0.13, 0.1, "#317a9c", { n: 14 });
+      g.tree(-0.85, 0.35, 0.9);
+    },
+    furniture(g) {
+      lot(g, 3, 2, "#9a917c", 0);
+      g.box(-0.3, 0, -0.35, 2, 0.4, 0.95, "#d8c39a", { fx: F.METAL, fh: 0.4, cw: 0.2, top: "#7d7466" });
+      for (const x of [-0.8, 0.2]) g.gable(x, 0.4, -0.35, 1, 0.2, 0.95, "#7d4c34", { wall: "#d8c39a", wt: 0 });
+      g.cyl(1.05, 0, -0.6, 0.09, 0.95, "#c9ccc9", { n: 12 });
+      g.lathe(1.05, 0.95, -0.6, [[0.17, 0], [0.17, 0.14], [0.02, 0.24]], "#b9c1c4", { n: 12 });
+      g.smoke.push([1.05, 1.2, -0.6, 0.35]);
+      for (let r = 0; r < 3; r++) for (let i = 0; i < 5 - r; i++) g.box(0.95, r * 0.08, 0.28 + i * 0.09 + r * 0.045, 0.75, 0.08, 0.08, "#7a5a38", { side: "#d7b27c" });
+      for (let i = 0; i < 4; i++) g.box(-1.05 + i * 0.36, 0, 0.55, 0.26, 0.05 + i % 2 * 0.06, 0.18, "#c99a5f");
+      for (const x of [-0.9, -0.4, 0.1]) g.box(x, 0.01, 0.135, 0.28, 0.26, 0.012, "#5b6a5a", { fx: F.METAL });
+      sign(g, -0.3, 0.33, 0.14, 0.7, 0.07, "#ffb765");
+    },
+    foodworks(g) {
+      lot(g, 3, 3, "#a3a08f", 0);
+      g.box(-0.2, 0, -0.35, 2, 0.5, 1.3, "#f1efe8", { fx: F.RIBBON, fh: 0.25, cw: 0.3, top: "#c4c8c6" });
+      g.box(-0.2, 0.5, -0.35, 2.04, 0.05, 1.34, "#3f9a56");
+      for (const [x, z] of [[1.1, -1], [1.1, -0.65], [1.1, -0.3]]) {
+        g.cyl(x, 0, z, 0.155, 1.15, "#dfe4e5", { n: 16 });
+        g.lathe(x, 1.15, z, [[0.155, 0], [0.02, 0.12]], "#b9c1c4", { n: 16 });
+      }
+      g.box(1.1, 1.27, -0.65, 0.07, 0.05, 0.85, "#8f9698");
+      for (const x of [-0.8, -0.2, 0.4]) ac(g, x, 0.55, -0.5, 1.6);
+      for (const x of [-0.85, -0.35, 0.15]) g.box(x, 0.02, 0.31, 0.28, 0.26, 0.015, "#4c575c", { fx: F.METAL });
+      g.at(-0.35, 5e-3, 0.62, 0, () => vehicle.truck(g));
+      g.at(0.15, 5e-3, 0.62, 0, () => vehicle.truck(g));
+      parking(g, -0.3, 1.2, 1.8, 0.34, rng(4));
+      g.tree(1.2, 1.15, 1.2);
+      g.tree(1.2, 0.6, 1);
+      g.smoke.push([0.7, 0.6, -0.8, 0.5, 1]);
+      sign(g, -0.2, 0.42, 0.32, 0.7, 0.1, "#7be08d");
+    },
+    steel(g) {
+      lot(g, 4, 3, "#77716a", 0);
+      g.box(-0.75, 0, -0.65, 2.2, 0.75, 1.1, "#8e989d", { fx: F.METAL, fh: 0.75, cw: 0.25, top: "#5e666a" });
+      g.box(-0.75, 0.75, -0.65, 1.7, 0.22, 0.45, "#6e787d", { fx: F.RIBBON, fh: 0.22, top: "#5e666a" });
+      g.lathe(1, 0, -0.75, [[0.4, 0], [0.42, 0.35], [0.28, 0.8], [0.24, 1.35], [0.13, 1.55]], "#8a5b46", { n: 20 });
+      g.cyl(1, 0.02, -0.75, 0.425, 0.07, "#ff8b2e", { n: 20, fx: F.LAMP });
+      for (const y of [0.4, 0.85, 1.3]) g.cyl(1, y, -0.75, y < 0.5 ? 0.46 : 0.34, 0.03, "#b9b6ad", { n: 18 });
+      g.box(1, 1.55, -0.75, 0.2, 0.22, 0.2, "#6c6f6d");
+      g.quad([1.75, 0.05, 0.35], [1.87, 0.05, 0.35], [1.1, 1.6, -0.7], [0.98, 1.6, -0.7], "#8c8f8d");
+      g.quad([1.87, 0.05, 0.35], [1.75, 0.05, 0.35], [0.98, 1.6, -0.7], [1.1, 1.6, -0.7], "#5c5f5d");
+      for (const x of [-1.55, -0.95]) {
+        g.cyl(x, 0, -1.3, 0.1, 2.1, "#b7aa9a", { n: 12, s: 0.7 });
+        g.cyl(x, 1.8, -1.3, 0.08, 0.1, "#c2452f", { n: 12 });
+        g.smoke.push([x, 2.14, -1.3, 1.5]);
+      }
+      g.smoke.push([1, 1.8, -0.75, 0.9]);
+      for (const x of [1.55, 1.55]) g.cyl(x, 0, -1.15, 0.15, 0.95, "#a9b0b2", { n: 14 });
+      for (const [x, z, r, c] of [[1.2, 0.95, 0.4, "#93492f"], [0.4, 1.05, 0.32, "#26231f"]]) g.lathe(x, 0, z, [[r, 0], [r * 0.52, r * 0.6], [0.01, r * 0.9]], c, { n: 11, fx: F.GRASS });
+      for (let i = 0; i < 4; i++) for (let k = 0; k < 2 + i % 2; k++) g.box(-1.5 + i * 0.42, k * 0.06, 0.65, 0.34, 0.055, 0.36, "#a3aeb3", { fx: F.METAL });
+      for (const x of [-1.5, -0.9, -0.3]) g.box(x, 0.01, -0.095, 0.4, 0.42, 0.015, "#3d4549", { fx: F.METAL });
+      g.box(-1.35, 0, 1.2, 0.7, 0.26, 0.3, "#e7e2d6", { fx: F.WIN });
+      g.at(-0.4, 5e-3, 1.15, 1.57, () => vehicle.truck(g));
+    },
+    hotel(g) {
+      lot(g, 2, 2, "#a9a59a", 0);
+      g.box(0, 0, -0.15, 1.6, 0.34, 1.2, "#e9dcc3", { fx: F.SHOP, fh: 0.34, cw: 0.25, top: "#cfc4ae" });
+      g.box(0, 0.34, -0.2, 1.45, 1.9, 0.62, "#ecdfc8", { fx: F.WIN, cw: 0.16, fh: 0.19, top: "#8f8778" });
+      for (const s of [-1, 1]) g.box(s * 0.66, 0.34, -0.15, 0.2, 2.05, 0.74, "#dcc9a6", { fx: F.WIN, cw: 0.14, fh: 0.19, top: "#8f8778" });
+      g.box(0, 2.24, -0.2, 1.5, 0.05, 0.68, "#b98e4e");
+      g.hip(0, 2.29, -0.2, 0.9, 0.22, 0.5, "#47525b");
+      sign(g, 0, 2.06, 0.12, 0.7, 0.12, "#ffcf6b");
+      g.box(0, 0.24, 0.52, 0.6, 0.04, 0.24, "#b98e4e");
+      for (const s of [-1, 1]) g.cyl(s * 0.26, 0, 0.6, 0.014, 0.24, "#d9b36a", { n: 6 });
+      g.cyl(0, 0, 0.82, 0.13, 0.05, "#cfcabd", { n: 18, top: "#3fb6c9", tfx: F.POOL });
+      for (const s of [-1, 1]) {
+        g.tree(s * 0.75, 0.72, 1);
+        flag(g, s * 0.4, 0.78, s > 0 ? "#b3402d" : "#2b66c9");
+      }
+    },
+    datacentre(g) {
+      lot(g, 3, 3, "#93a06e");
+      for (const x of [-0.68, 0.62]) {
+        g.box(x, 0, -0.35, 1.12, 0.55, 1.75, "#39434a", { fx: F.SLIT, fh: 0.14, cw: 0.3, top: "#6b7377" });
+        g.box(x, 0.22, 0.53, 1, 0.035, 0.012, "#39d0ff", { fx: F.LAMP, keep: 1 });
+        for (let i = 0; i < 4; i++) for (const s of [-0.26, 0.26]) {
+          g.box(x + s, 0.55, -1 + i * 0.42, 0.4, 0.1, 0.32, "#c3c7c8", { top: "#8b9093" });
+          g.cyl(x + s, 0.65, -1 + i * 0.42, 0.12, 0.012, "#3b4246", { n: 12 });
+        }
+      }
+      g.box(-0.03, 0, -0.35, 0.2, 0.3, 1.2, "#a6c5d0", { fx: F.GLASS, cw: 0.1 });
+      g.box(-0.7, 0, 1, 0.8, 0.28, 0.4, "#e9ecec", { fx: F.RIBBON, fh: 0.28 });
+      for (const x of [0.4, 0.8, 1.2]) g.cyl(x, 0, 1, 0.15, 0.42, "#dfe4e5", { n: 14 });
+      g.smoke.push([0.8, 0.45, 1, 0.5, 1]);
+      g.tree(-1.3, 1.25, 1);
+      g.tree(0.05, 1.3, 1);
+    },
+    convention(g) {
+      lot(g, 4, 3, "#b7b2a5", 0);
+      g.ext(rnd(3.3, 1.7, 0.5, 6), 0, 0.5, "#a6c5d0", { fx: F.GLASS, cw: 0.16, fh: 0.25, top: "#b9c2c4" });
+      const n3 = 5;
+      for (let i = 0; i < n3; i++) {
+        const a = -1.75 + i * 3.5 / n3, b = a + 3.5 / n3, z0 = -0.98, z1 = 1, h = 0.52, t3 = 1.02 - Math.abs(i - 2) * 0.1;
+        g.quad([a, h, z1], [b, h, z1], [b, t3, z0 * 0.2], [a, t3 * 0.94, z0 * 0.2], "#cdd5d6");
+        g.quad([b, h, z0], [a, h, z0], [a, t3 * 0.94, z0 * 0.2], [b, t3, z0 * 0.2], "#bcc6c8");
+        g.tri([b, h, z1], [b, h, z0], [b, t3, z0 * 0.2], "#aab5b8");
+        g.tri([a, h, z0], [a, h, z1], [a, t3 * 0.94, z0 * 0.2], "#aab5b8");
+      }
+      g.box(0, 0, 0.98, 0.9, 0.3, 0.3, "#cfe2e8", { fx: F.SHOP, fh: 0.3, cw: 0.15 });
+      sign(g, 0, 0.31, 1.13, 0.8, 0.1, "#7fd6ff");
+      g.box(-1.7, 0, 1.2, 0.12, 0.75, 0.12, "#1f5fa8");
+      sign(g, -1.7, 0.45, 1.27, 0.1, 0.25, "#ffb52e");
+      for (let i = 0; i < 5; i++) flag(g, -1 + i * 0.5, 1.35, ["#c9301c", "#1f5fc4", "#ffc72c", "#1b8f5a", "#7a4a9a"][i]);
+      for (const [x, z] of [[1.75, 1.25], [1.45, 1.3], [1.8, -1.25], [-1.8, -1.25], [1.8, 0], [-1.8, 0.2]]) g.tree(x, z, 1.1);
+    },
+    electronics(g) {
+      lot(g, 3, 3, "#9aa283");
+      g.ext(rnd(2.5, 1.5, 0.18, 4), 0, 0.55, "#f4f6f6", { fx: F.RIBBON, fh: 0.275, cw: 0.3, top: "#dfe3e2" });
+      g.box(-0.5, 0.55, -0.1, 1.2, 0.3, 0.9, "#e3e8ea", { fx: F.RIBBON, fh: 0.3, cw: 0.3, top: "#c9ced0" });
+      g.box(0.75, 0, 0.76, 0.6, 0.42, 0.22, "#86c5d6", { fx: F.GLASS, cw: 0.1 });
+      for (let i = 0; i < 3; i++) g.cyl(0.55 + i * 0.28, 0.55, -0.35, 0.09, 0.22, "#c3c7c8", { n: 12 });
+      for (const x of [-0.9, -0.5, -0.1]) ac(g, x, 0.85, -0.15, 1.5);
+      g.flat(0.65, 0.565, 0.2, 0.9, 0.55, "#123", F.SOLAR, 8, 4);
+      sign(g, -0.5, 0.36, 0.77, 0.7, 0.09, "#4fd0ff");
+      for (const x of [-1.15, -0.85]) g.cyl(x, 0, -1.15, 0.12, 0.5, "#dfe4e5", { n: 14 });
+      parking(g, -0.2, 1.2, 2, 0.34, rng(6));
+      g.tree(1.25, 1.2, 1.1);
+      g.tree(1.25, -1.2, 1.1);
+      g.smoke.push([0.85, 0.8, -0.35, 0.3, 1]);
     },
     landfill(g) {
       const R3 = rng(5);
@@ -2393,6 +4196,77 @@
       g.box(0, 0.33, 0.25, 0.2, 0.07, 0.14, "#26313a", { top: "#f5f6f4" });
       g.cyl(0, 0.33, -0.15, 0.05, 0.14, "#d8402a", { n: 10 });
     },
+    // ships point along +z; the water is at 0
+    cargo(g) {
+      const R3 = rng(9), C3 = ["#b5523a", "#2f6d8c", "#c9922e", "#4f7f5a", "#8a3f6a", "#d9d6cc", "#3a4f63", "#c46a2c"], hull = [[-0.4, 1.35], [-0.2, 2.05], [0, 2.3], [0.2, 2.05], [0.4, 1.35], [0.4, -2.1], [0.33, -2.28], [-0.33, -2.28], [-0.4, -2.1]].reverse();
+      g.ext(hull, -0.1, 0.14, "#8f2f22", { keep: 1 });
+      g.ext(hull, 0.04, 0.26, "#ffffff", { t: 1, top: "#7d4a3a" });
+      g.ext([[-0.2, 1.8], [0, 2.26], [0.2, 1.8]].reverse(), 0.3, 0.08, "#ffffff", { t: 1, top: "#7d4a3a" });
+      for (let z = 0; z < 6; z++) {
+        const n3 = [2, 3, 4, 3, 4, 2][z], Z = 1.45 - z * 0.47;
+        for (let x = 0; x < 5; x++) for (let y = 0; y < Math.max(1, n3 - (R3() < 0.35 ? 1 : 0)); y++) g.box(-0.3 + x * 0.15, 0.3 + y * 0.125, Z, 0.142, 0.12, 0.42, R3.pick(C3), { fx: F.METAL, fh: 0.12, cw: 0.06, keep: x === 0 || x === 4 || y > 1 });
+      }
+      g.box(0, 0.3, -1.62, 0.72, 0.5, 0.34, "#f2f1ea", { fx: F.WIN, fh: 0.125, cw: 0.12, keep: 1 });
+      g.box(0, 0.8, -1.6, 0.8, 0.1, 0.22, "#26313a", { top: "#f2f1ea", keep: 1 });
+      g.box(0, 0.3, -1.95, 0.22, 0.62, 0.2, "#1c5a78", { top: "#15181a" });
+      g.cyl(0, 0.9, -1.6, 0.012, 0.26, "#e8e6df", { n: 5 });
+      for (const x of [-0.34, 0.34]) g.box(x, 0.45, -2.02, 0.07, 0.07, 0.2, "#e0641f");
+    },
+    cruise(g) {
+      const hull = [[-0.4, 1.2], [-0.24, 1.9], [0, 2.3], [0.24, 1.9], [0.4, 1.2], [0.4, -2.1], [0.3, -2.25], [-0.3, -2.25], [-0.4, -2.1]].reverse(), up = (k, f2) => hull.map(([x, z]) => [x * 0.97, z > 1 ? z * k : z * f2]);
+      g.ext(hull, -0.1, 0.16, "#1b3f66", { keep: 1 });
+      g.ext(hull, 0.06, 0.24, "#f7f7f3", { fx: F.WIN, cw: 0.1, fh: 0.12 });
+      for (const [y, k, f2] of [[0.3, 0.88, 0.97], [0.44, 0.8, 0.95], [0.58, 0.74, 0.92]]) g.ext(up(k, f2), y, 0.13, "#fbfbf8", { fx: F.SHOP, cw: 0.09, fh: 0.13, top: "#c9a877" });
+      g.ext(up(0.62, 0.7), 0.71, 0.1, "#fbfbf8", { fx: F.GLASS, cw: 0.1, fh: 0.1, top: "#d8d4c8" });
+      g.box(0, 0.812, 0.15, 0.3, 4e-3, 0.5, "#3fb6c9", { tfx: F.POOL, keep: 1 });
+      g.box(0, 0.8, -1.15, 0.26, 0.3, 0.36, "#1f6f8f", { s: 0.8, top: "#15181a", keep: 1 });
+      g.box(0, 0.8, 1.02, 0.5, 0.08, 0.16, "#26313a", { top: "#fbfbf8" });
+      for (let i = 0; i < 6; i++) for (const s of [-1, 1]) g.box(s * 0.4, 0.33, -1.4 + i * 0.42, 0.05, 0.07, 0.24, "#e0641f", { keep: 1 });
+    },
+    trawler(g) {
+      g.ext([[-0.12, 0.2], [0, 0.44], [0.12, 0.2], [0.12, -0.36], [-0.12, -0.36]].reverse(), -0.04, 0.14, "#2d6d94", { top: "#b59a74" });
+      g.ext([[-0.09, 0.22], [0, 0.42], [0.09, 0.22]].reverse(), 0.1, 0.045, "#e9eef0");
+      g.box(0, 0.1, 0.08, 0.15, 0.14, 0.15, "#f5f6f4", { fx: F.SHOP, cw: 0.08, fh: 0.14, top: "#d8402a" });
+      g.cyl(0, 0.24, 0.05, 6e-3, 0.22, "#8a8f90", { n: 4 });
+      for (const x of [-0.09, 0.09]) g.box(x, 0.1, -0.3, 0.012, 0.2, 0.012, "#d8a531");
+      g.box(0, 0.29, -0.3, 0.2, 0.014, 0.014, "#d8a531");
+      g.blob(0, 0.11, -0.18, 0.06, "#3f6f66", { sy: 0.5, d: 0 });
+    },
+    yacht(g) {
+      g.ext([[-0.055, 0.05], [-0.03, 0.2], [0, 0.3], [0.03, 0.2], [0.055, 0.05], [0.045, -0.22], [-0.045, -0.22]].reverse(), -0.03, 0.075, "#fbfbf8", { top: "#c9a877" });
+      g.box(0, 0.045, 0, 0.06, 0.03, 0.14, "#e8e6df", { s: 0.85 });
+      g.cyl(0, 0.04, 0.05, 5e-3, 0.52, "#d8d6cf", { n: 4, keep: 1 });
+      const t3 = (a, b, c, col) => {
+        g.tri(a, b, c, col);
+        g.tri(a, c, b, col);
+      };
+      t3([0, 0.1, 0.04], [0.035, 0.1, -0.2], [0, 0.55, 0.04], "#ffffff");
+      t3([0, 0.08, 0.28], [0.02, 0.09, 0.07], [0, 0.46, 0.06], "#f2efe6");
+    },
+    crate(g) {
+      g.box(0, 0, 0, 0.142, 0.12, 0.42, "#ffffff", { t: 1, tt: 1, fx: F.METAL, fh: 0.12, cw: 0.06, keep: 1 });
+    },
+    // a ship-to-shore crane; +z is over the water
+    qcrane(g) {
+      const O = "#d9822b", K = { keep: 1 };
+      for (const x of [-0.2, 0.2]) {
+        for (const z of [-0.18, 0.2]) g.box(x, 0, z, 0.04, 0.95, 0.04, O, K);
+        g.box(x, 0.3, 0.01, 0.035, 0.035, 0.38, O, K);
+        g.box(x, 0.93, 0.01, 0.045, 0.05, 0.46, O, K);
+        g.box(x, 0, 0.01, 0.07, 0.05, 0.5, "#3a3f42");
+      }
+      for (const z of [-0.18, 0.2]) g.box(0, 0.94, z, 0.44, 0.045, 0.045, O, K);
+      g.box(-0.05, 0.99, 0.35, 0.03, 0.05, 1.75, O, K);
+      g.box(0.05, 0.99, 0.35, 0.03, 0.05, 1.75, O, K);
+      g.box(0, 1.02, -0.36, 0.2, 0.13, 0.26, "#eeeae0");
+      for (const x of [-0.06, 0.06]) {
+        g.quad([x - 0.012, 0.98, 0.2], [x + 0.012, 0.98, 0.2], [x * 0.3 + 0.012, 1.42, 0.1], [x * 0.3 - 0.012, 1.42, 0.1], O);
+        g.quad([x + 0.012, 0.98, 0.16], [x - 0.012, 0.98, 0.16], [x * 0.3 - 0.012, 1.42, 0.08], [x * 0.3 + 0.012, 1.42, 0.08], O);
+      }
+      for (const [z, y] of [[1.15, 1.04], [-0.45, 1.06]]) for (const s of [1, -1]) g.quad([-8e-3 * s, 1.41, 0.09], [8e-3 * s, 1.41, 0.09], [8e-3 * s, y, z], [-8e-3 * s, y, z], O);
+      g.box(0, 0.9, 0.72, 0.09, 0.07, 0.1, "#26313a");
+      g.box(0, 1.42, 0.09, 0.03, 0.03, 0.03, "#ff3020", { fx: F.BEACON });
+    },
     ped(g) {
       const L2 = F.LEG;
       if (g.lod) {
@@ -2505,6 +4379,12 @@
         g.at(x, y, 15e-4, 0, () => g.side([[1e-3, -14e-4, 2e-3], [0, 16e-4, 2e-3], [0.02, -55e-4, 29e-4], [0.02, -0.0105, 29e-4]], "#2f5d7a", { x: s * 1e-3 }));
       }
     },
+    nod(g) {
+      g.box(0.01, -0.02, 0, 0.66, 0.05, 0.04, "#c9462f", { keep: 1 });
+      g.box(-0.34, -0.1, 0, 0.06, 0.17, 0.06, "#a63a27", { keep: 1 });
+      g.box(-0.355, -0.34, 0, 0.012, 0.25, 0.012, "#3a3f42");
+      g.box(0.31, -0.16, 0, 0.09, 0.2, 0.1, "#3a3f42", { keep: 1 });
+    },
     blade(g) {
       for (let i = 0; i < 3; i++) {
         const a = i * 2.0944, c = Math.cos(a), s = Math.sin(a), P3 = (r, w, z) => [c * r - s * w, s * r + c * w, z];
@@ -2582,8 +4462,8 @@
   }
   var made = /* @__PURE__ */ new Map();
   function model(id, lod = 0) {
-    const key2 = lod ? id + "@" + lod : id;
-    let m = made.get(key2);
+    const key3 = lod ? id + "@" + lod : id;
+    let m = made.get(key3);
     if (m) return m;
     LOD = lod;
     try {
@@ -2591,14 +4471,15 @@
     } finally {
       LOD = 0;
     }
-    made.set(key2, m);
+    made.set(key3, m);
     return m;
   }
   function make(id) {
     let g;
     if (id[0] === "S") {
       g = new Geo();
-      M_[id.slice(2)](g);
+      const [k, v] = id.slice(2).split(":");
+      M_[k](g, v ? +v : void 0);
     } else if (id[0] === "V") {
       g = new Geo(1);
       vehicle[id.slice(2)](g);
@@ -2624,9 +4505,9 @@
     const p = [], n3 = [], c = [], s = [], add = (geo, col, x, y, z, sx, sy, sz, sway, jit = 0, round2 = 0) => {
       const q = geo.index ? geo.toNonIndexed() : geo, a = q.attributes.position, b = q.attributes.normal, k = lin(col), R3 = rng(9), J = /* @__PURE__ */ new Map();
       for (let i = 0; i < a.count; i++) {
-        const key2 = a.getX(i).toFixed(2) + a.getY(i).toFixed(2) + a.getZ(i).toFixed(2);
-        if (!J.has(key2)) J.set(key2, 1 + (R3() - 0.5) * jit);
-        const m = J.get(key2);
+        const key22 = a.getX(i).toFixed(2) + a.getY(i).toFixed(2) + a.getZ(i).toFixed(2);
+        if (!J.has(key22)) J.set(key22, 1 + (R3() - 0.5) * jit);
+        const m = J.get(key22);
         p.push(x + a.getX(i) * sx * m, y + a.getY(i) * sy * m, z + a.getZ(i) * sz * m);
         const up = round2 > 1 ? 0.75 : 0, rl = round2 ? Math.hypot(a.getX(i), a.getY(i) + up, a.getZ(i)) || 1 : 1, nx = round2 ? a.getX(i) / rl : b.getX(i), ny = round2 ? (a.getY(i) + up) / rl : b.getY(i), nz = round2 ? a.getZ(i) / rl : b.getZ(i);
         n3.push(nx, ny, nz);
@@ -2678,25 +4559,37 @@
 
   // src/blocks.js
   var BS = 16;
-  var BN = G / BS;
+  var BN = 0;
   var SHADOW = 1;
-  var LO = -HALF - M;
+  var LO = 0;
   var RANGES = {
-    low: { b0: 17, b1: 44, t0: 9, t1: 62, l0: 8, l1: 38, c0: 5, c1: 20, p0: 2.5, p1: 8, pMax: 34, sd: 0, st: 0, sc: 26, sp: 9, err: 32e-4, every: 3 },
-    medium: { b0: 28, b1: 68, t0: 14, t1: 75, l0: 14, l1: 58, c0: 9, c1: 32, p0: 4, p1: 14, pMax: 46, sd: 12, st: 10, sc: 40, sp: 16, err: 2e-3, every: 1 },
-    high: { b0: 46, b1: 105, t0: 24, t1: 95, l0: 24, l1: 90, c0: 15, c1: 55, p0: 8, p1: 24, pMax: 60, sd: 34, st: 30, sc: 70, sp: 26, err: 12e-4, every: 1 },
-    ultra: { b0: 75, b1: 160, t0: 42, t1: 140, l0: 45, l1: 150, c0: 26, c1: 90, p0: 14, p1: 40, pMax: 70, sd: 60, st: 55, sc: 110, sp: 40, err: 7e-4, every: 1 }
+    low: { b0: 17, b1: 44, t0: 9, t1: 62, l0: 8, l1: 38, c0: 5, c1: 20, p0: 2.5, p1: 8, pMax: 34, sd: 0, st: 0, sc: 26, sp: 9, err: 32e-4, trees: 11e3, every: 3 },
+    medium: { b0: 28, b1: 68, t0: 14, t1: 75, l0: 14, l1: 58, c0: 9, c1: 32, p0: 4, p1: 14, pMax: 46, sd: 12, st: 10, sc: 40, sp: 16, err: 2e-3, trees: 22e3, every: 1 },
+    high: { b0: 46, b1: 105, t0: 24, t1: 95, l0: 24, l1: 90, c0: 15, c1: 55, p0: 8, p1: 24, pMax: 60, sd: 34, st: 30, sc: 70, sp: 26, err: 12e-4, trees: 4e4, every: 1 },
+    ultra: { b0: 75, b1: 160, t0: 42, t1: 140, l0: 45, l1: 150, c0: 26, c1: 90, p0: 14, p1: 40, pMax: 70, sd: 60, st: 55, sc: 110, sp: 40, err: 7e-4, trees: 7e4, every: 1 }
   };
   var V = { q: RANGES.high, k: 1, x: 0, y: 0, z: 0, pad: 0, turn: 0, planes: [], shadows: true, stat: {} };
+  var last = null;
+  var bscene;
+  var bmat;
   var blocks = [];
-  for (let j = 0; j < BN; j++) for (let i = 0; i < BN; i++) blocks.push({ id: j * BN + i, i, j, x0: LO + i * BS, z0: LO + j * BS, x1: LO + i * BS + BS, z1: LO + j * BS + BS, lo: 0, hi: 1, gh: 1, box: null, vis: 0, sh: 0, d: 0, near: false, set: /* @__PURE__ */ new Set(), dirty: false, mesh: null, tris: 0 });
+  onSize(() => {
+    for (const b of blocks) if (b.mesh) {
+      bscene.remove(b.mesh);
+      b.mesh.geometry.dispose();
+    }
+    BN = G / BS;
+    LO = -HALF - M;
+    blocks.length = 0;
+    last = null;
+    for (let j = 0; j < BN; j++) for (let i = 0; i < BN; i++) blocks.push({ id: j * BN + i, i, j, x0: LO + i * BS, z0: LO + j * BS, x1: LO + i * BS + BS, z1: LO + j * BS + BS, lo: 0, hi: 1, gh: 1, box: null, vis: 0, sh: 0, d: 0, near: false, set: /* @__PURE__ */ new Set(), dirty: false, mesh: null, tris: 0 });
+  });
   var blockAt = (x, z) => blocks[clamp((z - LO) / BS | 0, 0, BN - 1) * BN + clamp((x - LO) / BS | 0, 0, BN - 1)];
   var fr = new THREE.Frustum();
   var pm = new THREE.Matrix4();
   var sun = new THREE.Vector3();
   var sfr = new THREE.Frustum();
   var scam = new THREE.OrthographicCamera();
-  var last = null;
   function boxTest(P3, x0, y0, z0, x1, y1, z1, pad) {
     let r = 2;
     for (const p of P3) {
@@ -2751,8 +4644,8 @@
     return true;
   }
   var Slot = class {
-    constructor(scene, geo, mat, layer, ds) {
-      Object.assign(this, { scene, geo, mat, layer, ds, n: 0, cap: 0, mesh: null });
+    constructor(scene, geo, mat2, layer, ds) {
+      Object.assign(this, { scene, geo, mat: mat2, layer, ds, n: 0, cap: 0, mesh: null });
     }
     begin() {
       this.n = 0;
@@ -2822,7 +4715,7 @@
   var Sc = new THREE.Vector3();
   var Mx = new THREE.Matrix4();
   var LodPool = class {
-    constructor(scene, id, mat, kind) {
+    constructor(scene, id, mat2, kind) {
       const m = model(id), bb = m.geo.boundingBox || (m.geo.computeBoundingBox(), m.geo.boundingBox);
       Object.assign(this, { id, kind, n: 0, cap: 0, refs: [], dirt: true, live: kind === "c" || kind === "p" });
       this.cy = (bb.min.y + bb.max.y) / 2;
@@ -2830,7 +4723,7 @@
       this.top = bb.max.y;
       const mk = (lod, layer) => {
         let s = null;
-        return () => s ||= new Slot(scene, model(id, lod).geo, mat, layer, true);
+        return () => s ||= new Slot(scene, model(id, lod).geo, mat2, layer, true);
       };
       this.mk = [mk(0, 0), mk(1, 0), mk(2, 0), mk(1, SHADOW), mk(2, SHADOW)];
       this.use = [null, null, null, null, null];
@@ -2944,11 +4837,9 @@
       pools.delete(this);
     }
   };
-  var bscene;
-  var bmat;
-  var bakeInit = (scene, mat) => {
+  var bakeInit = (scene, mat2) => {
     bscene = scene;
-    bmat = mat;
+    bmat = mat2;
   };
   function joinBlock(b) {
     const k = blockAt(b.x + b.w / 2 - HALF, b.y + b.d / 2 - HALF);
@@ -3050,11 +4941,18 @@
     bscene.add(m);
   }
   var TreeSet = class {
-    constructor(scene, kinds, mat, ranges, slots2) {
-      this.kinds = kinds.map((k) => ({ k, L: blocks.map(() => ({ M: new Float32Array(0), n: 0 })), s: [0, 1, 2].map((l) => new Slot(scene, treeGeo(k, l), mat, 0, false)), sh: [1, 2].map((l) => new Slot(scene, treeGeo(k, l), mat, SHADOW, false)) }));
+    constructor(scene, kinds, mat2, ranges, slots2) {
+      this.kinds = kinds.map((k) => ({ k, L: blocks.map(() => ({ M: new Float32Array(0), n: 0 })), s: [0, 1, 2].map((l) => new Slot(scene, treeGeo(k, l), mat2, 0, false)), sh: [1, 2].map((l) => new Slot(scene, treeGeo(k, l), mat2, SHADOW, false)) }));
       this.outer = !!ranges?.outer;
       this.on = true;
       this.dirt = true;
+    }
+    drop(scene) {
+      for (const k of this.kinds) for (const s of [...k.s, ...k.sh]) if (s.mesh) {
+        scene.remove(s.mesh);
+        s.mesh.geometry.dispose();
+        s.mesh.dispose();
+      }
     }
     start(b) {
       for (const k of this.kinds) k.L[b.id].n = 0;
@@ -3081,6 +4979,17 @@
     gather() {
       this.dirt = false;
       const q = V.q;
+      let far2 = 0;
+      if (this.on) {
+        for (const b of blocks) if ((b.vis || b.sh) && b.d > q.t1 * 0.8) for (const k of this.kinds) far2 += k.L[b.id].n;
+      }
+      const keep = far2 > q.trees ? Math.max(0.08, 1.25 ** Math.floor(Math.log(q.trees / far2) / Math.log(1.25))) : 1, fat = Math.min(2.3, keep ** -0.5), tall = 1 + (fat - 1) * 0.3;
+      const thin = (s, l, i) => {
+        s.push(l, i);
+        const m = s.mesh.instanceMatrix.array, o = (s.n - 1) * 16;
+        for (const e of [0, 2, 8, 10]) m[o + e] *= fat;
+        m[o + 5] *= tall;
+      };
       for (const k of this.kinds) {
         for (const s of k.s) s.begin();
         for (const s of k.sh) s.begin();
@@ -3090,8 +4999,10 @@
           const a = l.M, all = b.vis === 2;
           for (let i = 0; i < l.n; i++) {
             const o = i * 16, x = a[o + 12], y = a[o + 13], z = a[o + 14], d = Math.hypot(x - V.x, y - V.y, z - V.z) * V.k;
-            if (b.vis && (all || sphereIn(x, y + 0.5, z, 0.75))) k.s[this.outer || d > q.t1 ? 2 : d > q.t0 ? 1 : 0].push(l, i);
-            if (b.sh && !this.outer) k.sh[d < q.st ? 0 : 1].push(l, i);
+            const less = keep < 1 && d > q.t1;
+            if (less && i * 0.61803399 % 1 > keep) continue;
+            if (b.vis && (all || sphereIn(x, y + 0.5, z, 0.75))) less ? thin(k.s[2], l, i) : k.s[this.outer || d > q.t1 ? 2 : d > q.t0 ? 1 : 0].push(l, i);
+            if (b.sh && !this.outer) less ? thin(k.sh[1], l, i) : k.sh[d < q.st ? 0 : 1].push(l, i);
           }
         }
         for (const s of k.s) s.end();
@@ -3105,9 +5016,9 @@
       this.key = "";
     }
     // lists: [Uint32Array | [start, count]], offset by base
-    set(parts2, key2) {
-      if (key2 === this.key) return;
-      this.key = key2;
+    set(parts2, key3) {
+      if (key3 === this.key) return;
+      this.key = key3;
       let n3 = 0;
       for (const p of parts2) n3 += p.length === 2 && !p.buffer ? p[1] : p.length;
       const g = this.mesh.geometry;
@@ -3148,6 +5059,7 @@
   }
   var statics = [];
   var addStatic = (o) => statics.push(o);
+  var clearStatics = () => statics.length = 0;
   function update(moved) {
     let n3 = 0;
     const t3 = performance.now();
@@ -3188,13 +5100,13 @@
       }
     };
     for (let t3 = 1; t3 < ROADS.length; t3++) {
-      const T2 = ROADS[t3], w = Math.round(2 * T2.hw * PX), mid2 = x + PAD + w / 2, half = t3 === 10 || t3 === 11;
+      const T2 = ROADS[t3], w = Math.round(2 * T2.hw * PX), mid3 = x + PAD + w / 2, half = t3 === 10 || t3 === 11;
       g.fillStyle = T2.cls > 2 ? "#5a5c5d" : T2.cls ? "#525454" : "#5c5a55";
       g.fillRect(x, 0, w + 2 * PAD, TH);
       speck(x, w + 2 * PAD, t3);
       const line = (o, wd, col, dash) => {
         g.fillStyle = col;
-        const X = mid2 + o * PX - wd * PX / 2;
+        const X = mid3 + o * PX - wd * PX / 2;
         if (!dash) g.fillRect(X, 0, wd * PX, TH);
         else for (let v = 0; v < PERIOD - 0.01; v += dash * 2) g.fillRect(X, (v + dash / 2) * V1, wd * PX, dash * V1);
       };
@@ -3204,7 +5116,7 @@
       if (T2.med) {
         if (T2.cls > 2) {
           g.fillStyle = "#6d6e6c";
-          g.fillRect(mid2 - T2.med * 0.5 * PX, 0, T2.med * PX, TH);
+          g.fillRect(mid3 - T2.med * 0.5 * PX, 0, T2.med * PX, TH);
         }
         for (const s of [-1, 1]) line(s * (T2.med + 6e-3), 0.012, Y1);
       }
@@ -3233,8 +5145,8 @@
   var GRAVEL = [0.36, 0.29, 0.2];
   var LAWN = [0.17, 0.3, 0.07];
   var tint = (T2, k) => T2.cls > 2 || T2.id === 8 ? CONC : !T2.walk ? GRAVEL : k ? DECKC : PAVE;
-  function steps(s, a, b, near2) {
-    const g = s.g, out = [a], tol = near2 ? 4e-3 : 0.02, L2 = b - a, n3 = Math.max(1, Math.ceil(L2 / 0.25)), p = {}, q = {}, m = {};
+  function steps(s, a, b, near3) {
+    const g = s.g, out = [a], tol = near3 ? 4e-3 : 0.02, L2 = b - a, n3 = Math.max(1, Math.ceil(L2 / 0.25)), p = {}, q = {}, m = {};
     let from = a;
     for (let i = 1; i < n3; i++) {
       const d = a + L2 * (i + 1) / n3, c = (from + d) / 2;
@@ -3297,7 +5209,7 @@
       if (top2) this.quad(far2, P3(-hx, hz, h), P3(hx, hz, h), P3(hx, -hz, h), P3(-hx, -hz, h), [0, 1, 0], col, k);
     }
   };
-  var UP = [0, 1, 0];
+  var UP2 = [0, 1, 0];
   var DOWN = [0, -1, 0];
   function section(s, d) {
     const p = pointAt(s, d);
@@ -3335,7 +5247,7 @@
             o.road(A2, C3, D, [u0, v0], [u1, v1], [u0, v1]);
             if (T2.trees) {
               const m = T2.med - 8e-3;
-              o.quad(far2, p.at(-m, CURB), p.at(m, CURB), q.at(m, CURB), q.at(-m, CURB), UP, LAWN);
+              o.quad(far2, p.at(-m, CURB), p.at(m, CURB), q.at(m, CURB), q.at(-m, CURB), UP2, LAWN);
               o.wall(far2, p.at(m), q.at(m), 0, CURB, p.r, PAVE, 1.2);
               o.wall(far2, p.at(-m), q.at(-m), 0, CURB, p.l, PAVE, 1.2);
               if (i === 1) o.wall(far2, p.at(-m), p.at(m), 0, CURB, [-p.tx, 0, -p.ty], PAVE, 1.2);
@@ -3345,7 +5257,7 @@
           under(o, far2, s, T2, p, q);
           if (s.k === 2 && Math.max(p.h - land(p.x, p.y), q.h - land(q.x, q.y)) > -BORE - 0.05) {
             const w = T2.tw + 0.06, up = BORE + 0.03;
-            o.quad(far2, p.at(-w, up), p.at(w, up), q.at(w, up), q.at(-w, up), UP, SILT);
+            o.quad(far2, p.at(-w, up), p.at(w, up), q.at(w, up), q.at(-w, up), UP2, SILT);
             for (const k of [1, -1]) o.wall(far2, p.at(k * w), q.at(k * w), -0.7, up, k > 0 ? p.r : p.l, SILT, 0.8);
           }
         }
@@ -3359,7 +5271,7 @@
           const q = section(s, S2[i]);
           if (inBlock(b, (p.x + q.x) / 2, (p.y + q.y) / 2) && !(s.face & (k > 0 ? 1 : 2) && onRoad(s, p.at(k * (T2.hw + T2.tw) / 2), q.at(k * (T2.hw + T2.tw) / 2)))) {
             const n3 = k > 0 ? p.r : p.l, back2 = k > 0 ? p.l : p.r;
-            o.quad(far2, p.at(k * T2.hw, ch), p.at(k * T2.tw, ch), q.at(k * T2.tw, ch), q.at(k * T2.hw, ch), UP, col);
+            o.quad(far2, p.at(k * T2.hw, ch), p.at(k * T2.tw, ch), q.at(k * T2.tw, ch), q.at(k * T2.hw, ch), UP2, col);
             if (!far2 && ch > 0.01) o.wall(far2, p.at(k * T2.hw), q.at(k * T2.hw), s.slip ? -0.12 : 0, ch, back2, col, 1.25);
             if (s.k === 0) !far2 && o.wall(far2, p.at(k * T2.tw), q.at(k * T2.tw), -0.1, ch, n3, col, 0.8);
             else if (s.k === 1) deck(o, far2, p.at(k * T2.tw), q.at(k * T2.tw), n3, back2, T2, ch, S2[i] - S2[i - 1]);
@@ -3377,7 +5289,7 @@
       const n3 = s.arc ? 0 : Math.max(1, Math.round(L2 / 2.4));
       for (let i = 0; i < n3; i++) pier(o, b, section(s, L2 * (i + 0.5) / n3), T2, s);
     }
-    const put = (gap, fn) => {
+    const put3 = (gap, fn) => {
       const n3 = Math.max(1, Math.round((e - a) / gap));
       if (e - a > 0.5) for (let i = 0; i < n3; i++) {
         const p = section(s, a + (e - a) * (i + 0.5) / n3), x = Math.floor(p.x), y = Math.floor(p.y);
@@ -3389,26 +5301,26 @@
       const A2 = p.at(k * off, up);
       o.lamps.push([A2[0] - HALF, A2[1], A2[2] - HALF, Math.atan2(p.ty * k, -p.tx * k)]);
     };
-    if (s.k < 2 && T2.cls > 2) put(3, (p) => {
+    if (s.k < 2 && T2.cls > 2) put3(3, (p) => {
       for (const k of T2.hw < 0.5 ? [1, -1] : [1, -1]) lamp2(p, k, T2.tw - 0.03, ch - 0.01);
     });
-    else if (s.k < 2 && T2.walk && T2.cls < 2) put(1.6, (p, i) => lamp2(p, (i + s.id) % 2 ? 1 : -1, T2.hw + 0.04, ch));
-    else if (s.k < 2 && T2.walk) put(1.7, (p, i) => {
+    else if (s.k < 2 && T2.walk && T2.cls < 2) put3(1.6, (p, i) => lamp2(p, (i + s.id) % 2 ? 1 : -1, T2.hw + 0.04, ch));
+    else if (s.k < 2 && T2.walk) put3(1.7, (p, i) => {
       for (const k of T2.hw > 0.5 ? [1, -1] : [i % 2 ? 1 : -1]) lamp2(p, k, T2.hw + 0.04, ch);
     });
     if (T2.trees && s.k === 0) {
-      put(0.55, (p, i) => {
+      put3(0.55, (p, i) => {
         const A2 = p.at(0, CURB);
         o.med.push([A2[0] - HALF, A2[1], A2[2] - HALF, i]);
       });
-      if (T2.trees > 1) put(1.1, (p, i) => {
+      if (T2.trees > 1) put3(1.1, (p, i) => {
         for (const k of [1, -1]) {
           const A2 = p.at(k * (T2.tw - 0.1), ch);
           o.med.push([A2[0] - HALF, A2[1], A2[2] - HALF, i + 3]);
         }
       });
     }
-    if (!T2.b && s.t < 10) put(s.t === 8 ? 3 : 4, (p) => {
+    if (!T2.b && s.t < 10) put3(s.t === 8 ? 3 : 4, (p) => {
       for (let i = 0; i < T2.f; i++) arrow(o, p, laneOff(T2, i));
     });
   }
@@ -3417,7 +5329,7 @@
     o.flat(P3(-0.14, -8e-3), P3(-0.14, 8e-3), P3(0.04, 8e-3), P3(0.04, -8e-3), 1);
     o.flat(P3(0.04, -0.032), P3(0.04, 0.032), P3(0.14, 0), null, 1);
   }
-  function deck(o, far2, p, q, n3, back2, T2, ch, len) {
+  function deck(o, far2, p, q, n3, back2, T2, ch, len2) {
     o.wall(far2, p, q, -0.1, ch, n3, DECKC, 0.8);
     const off = (a2, d2) => [a2[0] + back2[0] * d2, a2[1], a2[2] + back2[2] * d2];
     if (ch > 0.04) {
@@ -3425,15 +5337,15 @@
       o.wall(far2, p, q, ch, 0.1, n3, CONC, 1.25);
       if (far2) return;
       o.wall(far2, a2, b2, ch, 0.1, back2, CONC, 1.35);
-      o.quad(far2, [p[0], p[1] + 0.1, p[2]], [q[0], q[1] + 0.1, q[2]], [b2[0], b2[1] + 0.1, b2[2]], [a2[0], a2[1] + 0.1, a2[2]], UP, CONC, 1.25);
+      o.quad(far2, [p[0], p[1] + 0.1, p[2]], [q[0], q[1] + 0.1, q[2]], [b2[0], b2[1] + 0.1, b2[2]], [a2[0], a2[1] + 0.1, a2[2]], UP2, CONC, 1.25);
       return;
     }
     if (far2) return;
     const a = off(p, 0.012), b = off(q, 0.012), c = off(p, 0.026), d = off(q, 0.026);
     o.wall(far2, a, b, 0.088, 0.102, n3, DECKC);
     o.wall(far2, c, d, 0.088, 0.102, back2, DECKC);
-    o.quad(far2, [a[0], a[1] + 0.102, a[2]], [b[0], b[1] + 0.102, b[2]], [d[0], d[1] + 0.102, d[2]], [c[0], c[1] + 0.102, c[2]], UP, DECKC);
-    const m = Math.max(1, Math.round(len / 0.22)), l = Math.hypot(n3[0], n3[2]) || 1;
+    o.quad(far2, [a[0], a[1] + 0.102, a[2]], [b[0], b[1] + 0.102, b[2]], [d[0], d[1] + 0.102, d[2]], [c[0], c[1] + 0.102, c[2]], UP2, DECKC);
+    const m = Math.max(1, Math.round(len2 / 0.22)), l = Math.hypot(n3[0], n3[2]) || 1;
     for (let i = 0; i < m; i++) {
       const t3 = (i + 0.5) / m, x = lerp(a[0], b[0], t3) + back2[0] * 7e-3, y = lerp(a[1], b[1], t3), z = lerp(a[2], b[2], t3) + back2[2] * 7e-3;
       o.box(far2, x, y + ch, z, 6e-3, 6e-3, 0.09 - ch, n3[2] / l, n3[0] / l, DECKC, 1, false);
@@ -3444,15 +5356,15 @@
     const g = land(p.x, p.y), top2 = p.h - 0.1;
     if (top2 - g < 0.16) return;
     for (const s2 of around(p.x, p.y, 1)) if (s2 !== own2 && s2.k < 2 && high(s2, project(s2.g, p.x, p.y).s) < p.h - 0.2 && project(s2.g, p.x, p.y).d < ROADS[s2.t].tw + 0.08) return;
-    const wet = g < -0.05, base2 = g - 0.3, c = p.tx, s = p.ty;
+    const wet2 = g < -0.05, base2 = g - 0.3, c = p.tx, s = p.ty;
     for (const far2 of [false, true]) {
-      const w = wet ? T2.tw * 0.62 : Math.min(0.1, T2.tw * 0.4);
-      if (T2.tw > 0.7 && !wet) for (const k of [-0.5, 0.5]) {
+      const w = wet2 ? T2.tw * 0.62 : Math.min(0.1, T2.tw * 0.4);
+      if (T2.tw > 0.7 && !wet2) for (const k of [-0.5, 0.5]) {
         const A2 = p.at(k * T2.tw);
         o.box(far2, A2[0], base2, A2[2], 0.085, 0.085, top2 - base2, -s, c, CONC, 1.35, false);
       }
-      else o.box(far2, p.x, base2, p.y, w, wet ? 0.1 : 0.085, top2 - base2, -s, c, CONC, 1.35, false);
-      if (!wet) o.box(far2, p.x, top2 - 0.07, p.y, T2.tw * 0.82, 0.1, 0.07, -s, c, CONC, 1.25);
+      else o.box(far2, p.x, base2, p.y, w, wet2 ? 0.1 : 0.085, top2 - base2, -s, c, CONC, 1.35, false);
+      if (!wet2) o.box(far2, p.x, top2 - 0.07, p.y, T2.tw * 0.82, 0.1, 0.07, -s, c, CONC, 1.25);
     }
   }
   function mouth(p, t3 = p.s.trim[p.end]) {
@@ -3513,17 +5425,17 @@
       const l = lateral(q, m.at(side2 * w)), off = l.off * side2 - (f2 ? q.T.tw : q.T.hw);
       return off > 0 ? side2 * Math.max(0, w - off / Math.max(0.6, Math.abs(l.tx * m.dx + l.ty * m.dy))) : side2 * w;
     };
-    const row = (m) => {
-      const a = reach2(m, -1, T2.hw), c = reach2(m, 1, T2.hw), R2 = [];
+    const row2 = (m) => {
+      const a = reach2(m, -1, T2.hw), c = reach2(m, 1, T2.hw), R3 = [];
       for (let i = 0; i <= 6; i++) {
         const P3 = m.at(lerp(a, c, i / 6));
-        R2.push(blend(p, S2[-1], blend(p, S2[1], P3)));
+        R3.push(blend(p, S2[-1], blend(p, S2[1], P3)));
       }
-      return R2;
+      return R3;
     };
-    let u = mouth(p, 0), U2 = far2 ? null : row(u);
+    let u = mouth(p, 0), U2 = far2 ? null : row2(u);
     for (let j = 1; j <= K; j++) {
-      const v = mouth(p, t3 * j / K), V2 = far2 ? null : row(v);
+      const v = mouth(p, t3 * j / K), V2 = far2 ? null : row2(v);
       if (!far2) for (let i = 0; i < 6; i++) {
         o.flat(U2[i], U2[i + 1], V2[i + 1], V2[i]);
         if (!p.main) continue;
@@ -3541,22 +5453,22 @@
     }
   }
   function nose(o, far2, p, q) {
-    const t3 = Math.min(p.s.side[p.end][1], q.s.side[q.end][0]), n3 = Math.max(2, Math.ceil(t3 / 0.3)), up = p.s.k === 1 && q.s.k === 1, low = (v) => [v[0], v[1] - 0.1, v[2]];
+    const t3 = Math.min(p.s.side[p.end][1], q.s.side[q.end][0]), n3 = Math.max(2, Math.ceil(t3 / 0.3)), up = p.s.k === 1 && q.s.k === 1, low2 = (v) => [v[0], v[1] - 0.1, v[2]];
     let a = null, b = null;
     for (let i = 0; i <= n3; i++) {
       const m = mouth(p, t3 * i / n3), w = mouth(q, t3 * i / n3), c = blend(p, q, m.at(p.T.hw)), d = blend(q, p, w.at(-q.T.hw));
-      const open2 = (d[0] - c[0]) * -m.dy + (d[2] - c[2]) * m.dx > 0, mid2 = lerp3(c, d, 0.5);
+      const open2 = (d[0] - c[0]) * -m.dy + (d[2] - c[2]) * m.dx > 0, mid3 = lerp3(c, d, 0.5);
       if (open2 && a) {
         if (!far2) o.flat(a, b, d, c);
-        if (up) o.quad(far2, low(a), low(b), low(d), low(c), DOWN, CONC, 0.7);
+        if (up) o.quad(far2, low2(a), low2(b), low2(d), low2(c), DOWN, CONC, 0.7);
       }
       if (open2 && i === n3) {
         const ch = Math.max(edge(p.T), edge(q.T)), r = [-(m.dx + w.dx), 0, -(m.dy + w.dy)], l = Math.hypot(r[0], r[2]) || 1, f2 = [r[0] / l, 0, r[2] / l];
         if (ch > 0.01) o.wall(far2, c, d, 0, ch, f2, tint(p.T, p.s.k), 1.25);
         if (up) o.wall(far2, c, d, -0.1, 0, f2.map((v) => -v), CONC, 1.25);
       }
-      a = open2 ? c : mid2;
-      b = open2 ? d : mid2;
+      a = open2 ? c : mid3;
+      b = open2 ? d : mid3;
     }
   }
   var lerp3 = (a, b, f2) => [lerp(a[0], b[0], f2), lerp(a[1], b[1], f2), lerp(a[2], b[2], f2)];
@@ -3576,20 +5488,20 @@
       const p = A2[0], T2 = p.T, m = mouth(p), k = p.s.k;
       if (k === 2) return;
       for (const far2 of [false, true]) {
-        const K = far2 ? 4 : 10, R2 = (r, i, up2) => {
+        const K = far2 ? 4 : 10, R3 = (r, i, up2) => {
           const t3 = Math.PI * i / K, c = Math.cos(t3) * r, s = Math.sin(t3) * r;
           return [m.x - m.dy * c - m.dx * s, m.h + up2, m.y + m.dx * c - m.dy * s];
         };
         const ch = edge(T2), col = tint(T2, k);
         for (let i = 0; i < K; i++) {
-          const a = R2(T2.hw, i, 0), c = R2(T2.hw, i + 1, 0), a2 = R2(T2.tw, i, 0), c2 = R2(T2.tw, i + 1, 0), out = side(a, c, 1), inn = out.map((v) => -v);
+          const a = R3(T2.hw, i, 0), c = R3(T2.hw, i + 1, 0), a2 = R3(T2.tw, i, 0), c2 = R3(T2.tw, i + 1, 0), out = side(a, c, 1), inn = out.map((v) => -v);
           const face = out[0] * (a[0] - m.x) + out[2] * (a[2] - m.y) > 0 ? out : inn, rear = face.map((v) => -v);
           if (!far2) {
             const C4 = [m.x, m.h, m.y], up2 = (a[2] - C4[2]) * (c[0] - C4[0]) - (a[0] - C4[0]) * (c[2] - C4[2]) > 0;
             o.flat(C4, up2 ? a : c, up2 ? c : a);
           }
           const L2 = (q, e) => [q[0], q[1] + e, q[2]];
-          o.quad(far2, L2(a, ch), L2(a2, ch), L2(c2, ch), L2(c, ch), UP, col);
+          o.quad(far2, L2(a, ch), L2(a2, ch), L2(c2, ch), L2(c, ch), UP2, col);
           if (!far2 && ch > 0.01) o.wall(far2, a, c, 0, ch, rear, col, 1.25);
           if (k === 1) deck(o, far2, a2, c2, face, rear, T2, ch, 0.2);
           else if (!far2) o.wall(far2, a2, c2, -0.1, ch, face, col, 0.8);
@@ -3621,28 +5533,28 @@
           }
         }
         const m = n3.slips ? mouth(p, p.s.side[p.end][1]) : M3[i], w = n3.slips ? mouth(q, q.s.side[q.end][0]) : M3[j], ca = edge(p.T), cb = edge(q.T), col = tint(p.T.walk ? p.T : q.T, up);
-        const S0 = n3.slips ? sides(p) : 0, S1 = n3.slips ? sides(q) : 0, wide = S1 && S1[1] && q.s.side[q.end][0] > 0.3 ? [S1[1], -1, q.s.side[q.end][0]] : S0 && S0[-1] && p.s.side[p.end][1] > 0.3 ? [S0[-1], 1, p.s.side[p.end][1]] : null;
+        const S0 = n3.slips ? sides(p) : 0, S1 = n3.slips ? sides(q) : 0, wide2 = S1 && S1[1] && q.s.side[q.end][0] > 0.3 ? [S1[1], -1, q.s.side[q.end][0]] : S0 && S0[-1] && p.s.side[p.end][1] > 0.3 ? [S0[-1], 1, p.s.side[p.end][1]] : null;
         const follow = (a, b2, w0) => {
-          const [x, sg, len] = wide, e = (d) => mouth(x, d).at(sg * (w0 ? x.T.tw : x.T.hw)), N2 = Math.ceil(len / (far2 ? 1.2 : 0.4)), [u, v] = sg < 0 ? [a, b2] : [b2, a], e0 = e(0), e1 = e(len), P3 = [];
+          const [x, sg, len2] = wide2, e = (d) => mouth(x, d).at(sg * (w0 ? x.T.tw : x.T.hw)), N2 = Math.ceil(len2 / (far2 ? 1.2 : 0.4)), [u, v] = sg < 0 ? [a, b2] : [b2, a], e0 = e(0), e1 = e(len2), P3 = [];
           for (let i2 = 0; i2 <= N2; i2++) {
-            const c = e(len * i2 / N2), f2 = i2 / N2;
+            const c = e(len2 * i2 / N2), f2 = i2 / N2;
             P3.push(c.map((z, k) => z + lerp(u[k] - e0[k], v[k] - e1[k], f2)));
           }
           return sg < 0 ? P3 : P3.reverse();
         };
-        const shape = wide ? (a, b2, x, y, K2) => follow(a, b2, K2 < 0) : n3.kind === "join" ? taper : corner2, inner = shape(m.at(p.T.hw), w.at(-q.T.hw), m, w, far2 ? 2 : n3.kind === "join" ? 8 : 6), outer = shape(m.at(p.T.tw), w.at(-q.T.tw), m, w, wide ? -1 : inner.length - 1), K = inner.length - 1;
+        const shape2 = wide2 ? (a, b2, x, y, K2) => follow(a, b2, K2 < 0) : n3.kind === "join" ? taper : corner2, inner = shape2(m.at(p.T.hw), w.at(-q.T.hw), m, w, far2 ? 2 : n3.kind === "join" ? 8 : 6), outer = shape2(m.at(p.T.tw), w.at(-q.T.tw), m, w, wide2 ? -1 : inner.length - 1), K = inner.length - 1;
         if (!far2) {
           if (!n3.slips) o.flat(C3, m.at(-p.T.hw), m.at(p.T.hw));
           const z = n3.slips ? 8e-3 : 0, dn = (v) => [v[0], v[1] - z, v[2]];
-          if (wide) {
-            const N2 = wide[1] < 0 ? 0 : K, E2 = inner.map((_, i2) => dn(mouth(wide[0], wide[2] * (wide[1] < 0 ? i2 : K - i2) / K).at(wide[1] * (wide[0].T.hw - 0.05))));
+          if (wide2) {
+            const N2 = wide2[1] < 0 ? 0 : K, E2 = inner.map((_, i2) => dn(mouth(wide2[0], wide2[2] * (wide2[1] < 0 ? i2 : K - i2) / K).at(wide2[1] * (wide2[0].T.hw - 0.05))));
             for (let e = 0; e < K; e++) o.flat(E2[e], dn(inner[e]), dn(inner[e + 1]), E2[e + 1]);
             o.flat(dn(C3), E2[N2], dn(inner[N2]));
           } else for (let e = 0; e < K; e++) o.flat(dn(C3), dn(inner[e]), dn(inner[e + 1]));
         }
         for (let e = 0; e < K; e++) {
           const c0 = lerp(ca, cb, e / K), c1 = lerp(ca, cb, (e + 1) / K), a = inner[e], c = inner[e + 1], a2 = outer[Math.min(e, outer.length - 1)], c2 = outer[Math.min(e + 1, outer.length - 1)], L2 = (v, h) => [v[0], v[1] + h, v[2]];
-          if (p.T.walk || q.T.walk || ca > 0.01 && cb > 0.01 || p.T.cls === q.T.cls) o.quad(far2, L2(a, c0), L2(a2, c0), L2(c2, c1), L2(c, c1), UP, col);
+          if (p.T.walk || q.T.walk || ca > 0.01 && cb > 0.01 || p.T.cls === q.T.cls) o.quad(far2, L2(a, c0), L2(a2, c0), L2(c2, c1), L2(c, c1), UP2, col);
           const f2 = side(a, c, 1), t3 = f2[0] * (a[0] - a2[0]) + f2[2] * (a[2] - a2[2]) > 0 ? f2 : f2.map((v) => -v), r = t3.map((v) => -v);
           if (!far2 && Math.max(c0, c1) > 0.01) o.quad(far2, L2(a, n3.slips ? -0.12 : 0), L2(c, n3.slips ? -0.12 : 0), L2(c, c1), L2(a, c0), t3, col, 1.25);
           if (up) deck(o, far2, a2, c2, r, t3, ca < cb ? p.T : q.T, Math.min(c0, c1), Math.hypot(a2[0] - c2[0], a2[2] - c2[2]));
@@ -3665,7 +5577,7 @@
       for (const far2 of [false, true]) {
         const K = far2 ? 2 : 8, a = taper(m.at(wa), v.at(-wb), m, v, K), c = taper(m.at(-wa), v.at(wb), m, v, K);
         for (let i = 0; i < K; i++) {
-          o.quad(far2, L2(c[i]), L2(a[i]), L2(a[i + 1]), L2(c[i + 1]), UP, LAWN);
+          o.quad(far2, L2(c[i]), L2(a[i]), L2(a[i + 1]), L2(c[i + 1]), UP2, LAWN);
           for (const [x, y] of [[a, c], [c, a]]) {
             const f2 = [x[i][0] - y[i][0], 0, x[i][2] - y[i][2]], l = Math.hypot(f2[0], f2[2]) || 1;
             o.wall(far2, x[i], x[i + 1], 0, CURB, f2.map((z) => z / l), PAVE, 1.2);
@@ -3718,16 +5630,16 @@
     const M3 = [];
     for (const n3 of net.n.values()) if (n3.kind !== "cross") {
       for (const p of n3.arms) if (p.s.k === 2 && n3.arms.some((q) => q.s.k !== 2)) {
-        const o = n3.arms.find((q) => q.s.k !== 2);
+        const o2 = n3.arms.find((q) => q.s.k !== 2);
         const t3 = p.s.trim[p.end];
-        M3.push({ near: [...around(n3.x + p.dx * t3, n3.y + p.dy * t3, 4)].filter((s) => s.k < 2), x: n3.x + p.dx * t3, y: n3.y + p.dy * t3, h: n3.h, dx: p.dx, dy: p.dy, w: p.T.tw, g: Math.max(0, (high(o.s, o.end ? o.s.g.L - 1.5 : Math.min(1.5, o.s.g.L)) - n3.h) / 1.5) });
+        M3.push({ near: [...around(n3.x + p.dx * t3, n3.y + p.dy * t3, 4)].filter((s) => s.k < 2), x: n3.x + p.dx * t3, y: n3.y + p.dy * t3, h: n3.h, dx: p.dx, dy: p.dy, w: p.T.tw, g: Math.max(0, (high(o2.s, o2.end ? o2.s.g.L - 1.5 : Math.min(1.5, o2.s.g.L)) - n3.h) / 1.5) });
       }
     }
     const local = (m, u, v) => {
       const a = u - m.x, b = v - m.y;
       return [a * m.dx + b * m.dy, Math.abs(-a * m.dy + b * m.dx)];
     };
-    const shape = (u, v, h) => {
+    const shape2 = (u, v, h) => {
       for (const m of M3) {
         const [f2, r] = local(m, u, v);
         if (f2 < -2.2 || f2 > 2.4 || r > m.w + 1.6) continue;
@@ -3754,29 +5666,31 @@
       if (T2.has(id) || f2 < -1.8 || f2 > 2 || r > m.w + 1.6) continue;
       T2.add(id);
       const H = [land(x, y), land(x + 1, y), land(x, y + 1), land(x + 1, y + 1)], raw = (u, v) => v >= u ? H[0] + (H[2] - H[0]) * v + (H[3] - H[2]) * u : H[0] + (H[1] - H[0]) * u + (H[3] - H[1]) * v;
-      const at2 = (u, v) => shape(x + u, y + v, raw(u, v)), any = (u, v) => shape(u, v, land(u, v));
+      const at3 = (u, v) => shape2(x + u, y + v, raw(u, v)), any = (u, v) => shape2(u, v, land(u, v));
       for (let j = 0; j < K; j++) for (let i = 0; i < K; i++) {
         const c = [i / K, j / K, (i + 1) / K, (j + 1) / K];
         if (inside2(x + (c[0] + c[2]) / 2, y + (c[1] + c[3]) / 2)) continue;
         for (const [u, v] of [[0, 1], [0, 3], [2, 3], [0, 1], [2, 3], [2, 1]].map(([a, b]) => [c[a], c[b]])) {
-          P3.push(x + u - HALF, at2(u, v), y + v - HALF);
+          P3.push(x + u - HALF, at3(u, v), y + v - HALF);
           const e = 0.12, X = x + u, Y = y + v, dx = (any(X - e, Y) - any(X + e, Y)) / (2 * e), dz = (any(X, Y - e) - any(X, Y + e)) / (2 * e), l = Math.hypot(dx, 1, dz);
           N2.push(dx / l, 1 / l, dz / l);
         }
       }
     }
-    return { tiles: T2, P: P3, N: N2 };
+    const o = { tiles: T2, P: P3, N: N2 };
+    cutBanks(o);
+    return o;
   }
   function island(r, o) {
-    const K = 28, P3 = (q, i, h) => [r.x + Math.cos(i / K * 6.28319) * q, r.h + h, r.y + Math.sin(i / K * 6.28319) * q], R2 = r.r - ROADS[r.r > 2 ? 11 : 10].tw + 0.02;
+    const K = 28, P3 = (q, i, h) => [r.x + Math.cos(i / K * 6.28319) * q, r.h + h, r.y + Math.sin(i / K * 6.28319) * q], R3 = r.r - ROADS[r.r > 2 ? 11 : 10].tw + 0.02;
     for (const far2 of [false, true]) for (let i = 0; i < K; i += far2 ? 2 : 1) {
       const e = far2 ? 2 : 1;
-      o.quad(far2, P3(R2, i, CURB - 2e-3), P3(R2, i + e, CURB - 2e-3), P3(R2 * 0.45, i + e, 0.09), P3(R2 * 0.45, i, 0.09), UP, LAWN);
-      o.tri(far2, P3(R2 * 0.45, i, 0.09), P3(R2 * 0.45, i + e, 0.09), P3(0, 0, 0.12), UP, LAWN, 1.15);
+      o.quad(far2, P3(R3, i, CURB - 2e-3), P3(R3, i + e, CURB - 2e-3), P3(R3 * 0.45, i + e, 0.09), P3(R3 * 0.45, i, 0.09), UP2, LAWN);
+      o.tri(far2, P3(R3 * 0.45, i, 0.09), P3(R3 * 0.45, i + e, 0.09), P3(0, 0, 0.12), UP2, LAWN, 1.15);
     }
     const m = r.r > 2 ? 9 : 4;
     for (let i = 0; i < m; i++) {
-      const a = i / m * 6.283 + 0.4, q = i % 3 && m > 4 ? R2 * 0.62 : R2 * 0.3;
+      const a = i / m * 6.283 + 0.4, q = i % 3 && m > 4 ? R3 * 0.62 : R3 * 0.3;
       o.med.push([r.x + Math.cos(a) * q - HALF, r.h + 0.06, r.y + Math.sin(a) * q - HALF, i, 1.25]);
     }
   }
@@ -3787,7 +5701,7 @@
   };
   var r2 = (v) => Math.round(v * 500);
   var RoadLayer = class {
-    constructor(scene, mat, walkMat) {
+    constructor(scene, mat2, walkMat) {
       const mk = (m, layer) => {
         const q = new THREE.Mesh(new THREE.BufferGeometry(), m);
         q.frustumCulled = false;
@@ -3797,7 +5711,7 @@
         scene.add(q);
         return q;
       };
-      this.a = mk(mat, 0);
+      this.a = mk(mat2, 0);
       this.b = mk(walkMat, 0);
       this.s = mk(walkMat, SHADOW);
       this.s.castShadow = true;
@@ -3811,9 +5725,15 @@
       this.gen = 0;
       this.dirt = true;
     }
+    drop(scene) {
+      for (const m of [this.a, this.b, this.s]) {
+        scene.remove(m);
+        m.geometry.dispose();
+      }
+    }
     // redo: blocks whose ground height changed
     build(redo) {
-      const D = /* @__PURE__ */ new Set(), now = blocks.map(() => 0), S2 = blocks.map(() => /* @__PURE__ */ new Set()), J = blocks.map(() => []), I2 = blocks.map(() => []), p = {};
+      const D = /* @__PURE__ */ new Set(), now = blocks.map(() => 0), S2 = blocks.map(() => /* @__PURE__ */ new Set()), J = blocks.map(() => []), I2 = blocks.map(() => []), Q4 = blocks.map(() => []), p = {};
       for (const s of list) {
         const h = hashS([s.key, s.t, s.k, s.ring, s.slip, s.side.flat().map(r2), r2(s.ha), r2(s.hb), r2(s.ma), r2(s.mb), r2(s.trim[0]), r2(s.trim[1])].join()), n3 = Math.ceil(s.g.L / 1) + 1;
         s.sg_ = h;
@@ -3835,6 +5755,11 @@
         I2[b].push(r);
         now[b] = now[b] + hashS([r.x, r.y, r.r, r.h].join()) * 5 | 0;
       }
+      for (const c of net.cn) for (const q of quaysOf(c)) {
+        const b = blockAt(q.m.x - HALF, q.m.y - HALF).id;
+        Q4[b].push(q);
+        now[b] = now[b] + hashS([r2(q.m.x), r2(q.m.y), r2(q.m.nx)].join()) * 7 | 0;
+      }
       for (const b of blocks) if (now[b.id] !== this.sum[b.id]) D.add(b.id);
       for (const id of redo || []) if (this.blk[id]) D.add(id);
       this.sum = now;
@@ -3844,6 +5769,7 @@
         for (const s of S2[id]) segment(s, b, o);
         for (const n3 of J[id]) junction(n3, b, o);
         for (const r of I2[id]) island(r, o);
+        for (const q of Q4[id]) drawQuay(q, o);
         for (const k of ["ap", "an", "au", "dp", "dn", "du", "bp", "bn", "bc", "cp", "cn", "cc"]) o[k] = new Float32Array(o[k]);
         this.blk[id] = o.ap.length || o.bp.length ? o : null;
       }
@@ -3864,16 +5790,16 @@
       }
       const fill = (n3, keys2, size) => {
         const r = new Float32Array(n3 / 3 * size);
-        let at2 = 0;
+        let at3 = 0;
         for (const o of this.blk) if (o) for (const k of keys2) {
-          r.set(o[k], at2);
-          at2 += o[k].length;
+          r.set(o[k], at3);
+          at3 += o[k].length;
         }
         return new THREE.BufferAttribute(r, size);
       };
-      const set = (P3, at2) => {
+      const set = (P3, at3) => {
         const g = new THREE.BufferGeometry();
-        for (const k in at2) g.setAttribute(k, at2[k]);
+        for (const k in at3) g.setAttribute(k, at3[k]);
         P3.mesh.geometry.dispose();
         P3.mesh.geometry = g;
         P3.key = "";
@@ -3889,13 +5815,13 @@
     }
     gather() {
       this.dirt = false;
-      const A2 = [], B = [], S2 = [], near2 = V.q.l0 * 1.6;
+      const A2 = [], B = [], S2 = [], near3 = V.q.l0 * 1.6;
       let ka = this.gen + ":", kb = ka, ks = ka;
       for (const b of blocks) {
         const o = this.blk[b.id];
         if (!o) continue;
         if (b.vis) {
-          const n3 = b.d < near2;
+          const n3 = b.d < near3;
           A2.push([o.a0, (o.ap.length + (n3 ? o.dp.length : 0)) / 3]);
           B.push(n3 ? [o.b0, o.bp.length / 3] : [o.c0, o.cp.length / 3]);
           ka += b.id + (n3 ? "n" : "f");
@@ -3920,12 +5846,12 @@
   var _q = new THREE.Quaternion();
   var _p = new THREE.Vector3();
   var _s = new THREE.Vector3();
-  var UP2 = new THREE.Vector3(0, 1, 0);
+  var UP3 = new THREE.Vector3(0, 1, 0);
   var Pool = class {
-    constructor(scene, geo, mat, cap2 = 8, shadow = true) {
+    constructor(scene, geo, mat2, cap2 = 8, shadow = true) {
       this.scene = scene;
       this.src = geo;
-      this.mat = mat;
+      this.mat = mat2;
       this.n = 0;
       this.shadow = shadow;
       this.refs = [];
@@ -4095,8 +6021,12 @@
     uSnow: { value: 0 },
     uWet: { value: 0 },
     uOv: { value: 0 },
-    uOvTex: { value: tileTex() },
-    uZoneTex: { value: tileTex(THREE.NearestFilter) },
+    uMap: { value: 128 },
+    // tiles along one side
+    uDry: { value: 0 },
+    // desert
+    uOvTex: { value: null },
+    uZoneTex: { value: null },
     uZoneA: { value: 0 },
     uGrid: { value: 0 },
     uNoise: { value: noiseTex() },
@@ -4107,13 +6037,20 @@
     uSun: { value: new THREE.Vector3(0, 1, 0) },
     uSunCol: { value: new THREE.Color() }
   };
+  onSize(() => {
+    U.uOvTex.value?.dispose();
+    U.uZoneTex.value?.dispose();
+    U.uOvTex.value = tileTex();
+    U.uZoneTex.value = tileTex(THREE.NearestFilter);
+    U.uMap.value = N;
+  });
   var common = (
     /*glsl*/
     `
-uniform float uTime,uNight,uLate,uSnow,uWet,uOv,uZoneA,uGrid,uCloud; uniform sampler2D uOvTex,uZoneTex,uNoise;
+uniform float uMap,uDry,uTime,uNight,uLate,uSnow,uWet,uOv,uZoneA,uGrid,uCloud; uniform sampler2D uOvTex,uZoneTex,uNoise;
 float h21(vec2 p){p=fract(p*vec2(123.34,345.45));p+=dot(p,p+34.345);return fract(p.x*p.y);}
 float cloudSh(vec2 p){float n=texture2D(uNoise,p*.0045+uTime*vec2(.0011,.0005)).r;return smoothstep(.5,.68,n)*uCloud;}
-vec3 overlay(vec3 c,vec2 w,float k){ if(uOv<=0.)return c; vec4 o=texture2D(uOvTex,(w+${HALF.toFixed(1)})/${N.toFixed(1)}); float l=dot(c,vec3(.3,.55,.15)); vec3 b=mix(vec3(.36+l*.45),o.rgb*(.5+l*.6),o.a*k); return mix(c,b,uOv);}
+vec3 overlay(vec3 c,vec2 w,float k){ if(uOv<=0.)return c; vec4 o=texture2D(uOvTex,(w+uMap*.5)/uMap); float l=dot(c,vec3(.3,.55,.15)); vec3 b=mix(vec3(.36+l*.45),o.rgb*(.5+l*.6),o.a*k); return mix(c,b,uOv);}
 `
   );
   var uni = (s) => {
@@ -4205,15 +6142,16 @@ vec2 w=vWp.xz; vec4 n1=texture2D(uNoise,w*.011), n2=texture2D(uNoise,w*.09), n3=
 float sl=1.-normalize(vWn).y, h=vWp.y;
 vec3 gA=vec3(.105,.215,.045), gB=vec3(.2,.3,.07), gC=vec3(.3,.31,.1);
 vec3 c=mix(gA,gB,smoothstep(.3,.7,n1.r*.6+n2.g*.4)); c=mix(c,gC,smoothstep(.55,.8,n1.a)*.55);
+if(uDry>0.){ vec3 d=mix(vec3(.5,.36,.2),vec3(.62,.47,.27),n1.r*.6+n2.g*.4); d=mix(d,vec3(.36,.24,.15),smoothstep(.62,.85,n1.a)*.6); c=mix(c,d,uDry*smoothstep(.34,.62,h+(n2.r-.5)*.2)); }
 c*=(.68+.34*n3.b+.34*n2.b)*(.62+.76*texture2D(uNoise,w*6.).b);
 vec3 rock=mix(vec3(.23,.21,.19),vec3(.4,.37,.33),n2.a)*(.65+.6*n3.g);
 c=mix(c,rock,smoothstep(.16,.34,sl+(n2.g-.5)*.16)); c=mix(c,rock,smoothstep(9.,14.,h+n2.r*4.)*.75);
 c=mix(c,vec3(.85,.88,.93),smoothstep(14.5,17.5,h+n2.g*4.-sl*5.));
 vec3 sand=vec3(.62,.52,.35)*(.82+.3*n3.b); c=mix(sand,c,smoothstep(.1,.34,h+(n2.r-.5)*.3)); c=mix(vec3(.12,.16,.13),c,smoothstep(-.9,.02,h));
 float sn=uSnow*smoothstep(.2,.5,n3.b+.35-sl*1.5)*smoothstep(.0,.2,h); c=mix(c,vec3(.86,.89,.95),sn);
-vec2 t=w+${HALF.toFixed(1)}; bool in_=t.x>0.&&t.y>0.&&t.x<${N}.&&t.y<${N}.;
+vec2 t=w+uMap*.5; bool in_=t.x>0.&&t.y>0.&&t.x<uMap&&t.y<uMap;
 if(in_){
-  vec4 z=texture2D(uZoneTex,t/${N.toFixed(1)}); z.rgb=z.rgb*z.rgb*.8; vec2 f=abs(fract(t)-.5); vec2 fw=fwidth(t);
+  vec4 z=texture2D(uZoneTex,t/uMap); z.rgb=z.rgb*z.rgb*.8; vec2 f=abs(fract(t)-.5); vec2 fw=fwidth(t);
   float e=max(f.x,f.y); float bd=smoothstep(.42-fw.x,.42+fw.x,e);
   if(z.a>.2&&z.a<.95){ c=mix(c,z.rgb,(uZoneA*.62+.14)*(1.-bd*.5)); c=mix(c,z.rgb*1.3,uZoneA*smoothstep(.40,.43,e)*(1.-smoothstep(.46,.49,e))*.6);}
   float locked=step(.1,z.a)*step(z.a,.2); float lk=z.a<.05?1.:0.;
@@ -4222,7 +6160,7 @@ if(in_){
   // border of districts you own
   vec2 a=t/32.; vec2 fa=abs(fract(a+.5)-.5)*32.; float own=1.-lk; 
   vec2 nb=vec2(fract(a.x)>.5?1.:-1.,fract(a.y)>.5?1.:-1.);
-  float ox=texture2D(uZoneTex,(t+vec2(nb.x,0.))/${N.toFixed(1)}).a, oy=texture2D(uZoneTex,(t+vec2(0.,nb.y))/${N.toFixed(1)}).a;
+  float ox=texture2D(uZoneTex,(t+vec2(nb.x,0.))/uMap).a, oy=texture2D(uZoneTex,(t+vec2(0.,nb.y))/uMap).a;
   float b=(fa.x<.5&&((ox<.05)!=(lk>.5))?smoothstep(.2,.08,fa.x):0.)+(fa.y<.5&&((oy<.05)!=(lk>.5))?smoothstep(.2,.08,fa.y):0.);
   c=mix(c,vec3(1.),clamp(b,0.,1.)*own*(.16+.6*uGrid));
   c=overlay(c,w,.85);
@@ -4280,7 +6218,7 @@ vec2 wv(vec2 p){ vec2 a=texture2D(uNoise,p*.06+uTime*vec2(.006,.004)).ra-.5, b=t
         "#include <color_fragment>",
         /*glsl*/
         `
-vec2 uvd=(vWp.xz+${(HALF + 64).toFixed(1)})/${(N + 128).toFixed(1)}; float hgt=(uvd.x>0.&&uvd.y>0.&&uvd.x<1.&&uvd.y<1.)?texture2D(uDepth,uvd).r:-3.; float dp=clamp(-hgt,0.,3.);
+vec2 uvd=(vWp.xz+uMap*.5+64.)/(uMap+128.); float hgt=(uvd.x>0.&&uvd.y>0.&&uvd.x<1.&&uvd.y<1.)?texture2D(uDepth,uvd).r:-3.; float dp=clamp(-hgt,0.,3.);
 if(hgt>.04)discard;
 vec3 c=mix(vec3(.10,.34,.33),vec3(.02,.12,.15),smoothstep(.0,1.5,dp));
 float fn=texture2D(uNoise,vWp.xz*.35+uTime*.012).b; float edge=1.-smoothstep(.0,.2,dp); foam=clamp(edge*smoothstep(.35,.6,fn+.25*sin(dp*38.-uTime*1.6)+edge*.3),0.,1.)*.75;
@@ -4319,6 +6257,7 @@ if(d.y<0.)c=mix(c,uHor*.6,smoothstep(0.,-.25,d.y)); gl_FragColor=vec4(c,1.);
     ZC: () => ZC,
     camUpdate: () => camUpdate,
     cockpit: () => cockpit,
+    farthest: () => farthest,
     frame: () => frame,
     ghost: () => ghost,
     init: () => init,
@@ -4341,488 +6280,6 @@ if(d.y<0.)c=mix(c,uHor*.6,smoothstep(0.,-.25,d.y)); gl_FragColor=vec4(c,1.);
     updateTrees: () => updateTrees,
     updateZones: () => updateZones
   });
-
-  // src/city.js
-  var city_exports = {};
-  __export(city_exports, {
-    C: () => C2,
-    C2: () => C2,
-    CAPR: () => CAPR,
-    F32: () => F32,
-    FIELDS: () => FIELDS,
-    LOANS: () => LOANS,
-    access: () => access,
-    afford: () => afford,
-    areaPrice: () => areaPrice,
-    areasAllowed: () => areasAllowed,
-    at: () => at,
-    avg: () => avg,
-    box: () => box,
-    boxDist: () => boxDist,
-    boxesMeet: () => boxesMeet,
-    call: () => call,
-    canPlace: () => canPlace,
-    capOf: () => capOf,
-    cells: () => cells,
-    clash: () => clash,
-    curved: () => curved,
-    date: () => date,
-    def: () => def,
-    dirty: () => dirty,
-    earn: () => earn,
-    ev: () => ev,
-    f: () => f,
-    facing: () => facing,
-    fireTick: () => fireTick,
-    fits: () => fits,
-    freeOk: () => freeOk,
-    frees: () => frees,
-    frontage: () => frontage,
-    grant: () => grant,
-    hook: () => hook,
-    ignite: () => ignite,
-    live: () => live,
-    loan: () => loan,
-    modelId: () => modelId,
-    monthly: () => monthly,
-    pay: () => pay,
-    place: () => place,
-    put2: () => put2,
-    record: () => record,
-    removeB: () => removeB,
-    reset: () => reset,
-    roadOk: () => roadOk,
-    runsInto: () => runsInto,
-    setB: () => setB,
-    setRoad: () => setRoad,
-    tier: () => tier,
-    unlocked: () => unlocked,
-    unrecord: () => unrecord,
-    warned: () => warned
-  });
-
-  // src/catalog.js
-  var ZONES = [
-    null,
-    { k: "R1", name: "Homes", den: "low density", cost: 8, text: "Houses and terraces. Quiet streets, few services needed." },
-    { k: "R2", name: "Apartments", den: "high density", cost: 18, lvl: 4, text: "Blocks and towers. Needs good services to grow tall." },
-    { k: "C1", name: "Shops", den: "low density", cost: 8, text: "Corner shops and small malls. Put them near homes." },
-    { k: "C2", name: "Downtown", den: "high density", cost: 18, lvl: 5, text: "Department stores and hotels. Brings heavy traffic." },
-    { k: "IN", name: "Industry", den: "factories", cost: 8, text: "Jobs and goods, but noisy and dirty. Keep it downwind." },
-    { k: "OF", name: "Offices", den: "clean jobs", cost: 20, lvl: 5, text: "Clean, well-paid work for educated residents." }
-  ];
-  var S = {
-    watertower: { c: "water", n: "Water tower", w: 1, d: 1, cost: 1800, up: 45, water: 220, t: "A quick start. Works anywhere." },
-    pump: { c: "water", n: "Pumping station", w: 2, d: 2, cost: 5200, up: 130, water: 1100, shore: 1, t: "High output, but must stand on a shore." },
-    sewage: { c: "water", n: "Sewage works", w: 3, d: 3, cost: 6500, up: 170, sewage: 1300, pol: [4, 0.35], t: "Treats waste water. Smells a little." },
-    wind: { c: "power", n: "Wind turbine", w: 1, d: 1, cost: 2200, up: 40, power: 16, noise: [4, 0.3], windy: 1, t: "Clean. Makes more on high ground and by the sea." },
-    coal: { c: "power", n: "Coal plant", w: 3, d: 3, cost: 9500, up: 360, power: 130, pol: [11, 0.95], noise: [6, 0.5], t: "Cheap bulk power with heavy smoke." },
-    gas: { c: "power", n: "Gas plant", w: 2, d: 2, cost: 15e3, up: 420, power: 150, pol: [6, 0.45], noise: [5, 0.4], lvl: 4, t: "Compact, with half the smoke of coal." },
-    solar: { c: "power", n: "Solar farm", w: 3, d: 3, cost: 17e3, up: 150, power: 75, lvl: 5, t: "Silent and clean, but hungry for land." },
-    nuclear: { c: "power", n: "Nuclear plant", w: 4, d: 4, cost: 78e3, up: 1500, power: 780, lvl: 8, noise: [6, 0.3], t: "Enough for a metropolis." },
-    landfill: { c: "waste", n: "Landfill", w: 3, d: 3, cost: 3800, up: 110, trash: 260, pol: [6, 0.6], t: "Cheap, ugly, and unpopular with neighbours." },
-    incinerator: { c: "waste", n: "Incinerator", w: 2, d: 2, cost: 12e3, up: 300, trash: 620, power: 25, pol: [6, 0.42], lvl: 4, t: "Burns waste and returns some power." },
-    recycle: { c: "waste", n: "Recycling centre", w: 2, d: 2, cost: 14500, up: 260, trash: 480, lvl: 5, t: "Clean handling of waste, with no smoke." },
-    fire: { c: "safety", n: "Fire station", w: 2, d: 2, cost: 4200, up: 130, cov: ["fire", 26, 0.95], trucks: 2, t: "Sends two engines. Lowers fire risk along nearby roads." },
-    firehq: { c: "safety", n: "Fire headquarters", w: 3, d: 3, cost: 16e3, up: 380, cov: ["fire", 50, 1], trucks: 5, lvl: 5, t: "Five engines and a helipad for a large district." },
-    police: { c: "safety", n: "Police station", w: 2, d: 2, cost: 4600, up: 140, cov: ["police", 26, 0.95], lvl: 2, t: "Keeps crime down within reach by road." },
-    policehq: { c: "safety", n: "Police headquarters", w: 3, d: 3, cost: 18e3, up: 420, cov: ["police", 50, 1], lvl: 5, t: "Covers a whole side of the city." },
-    clinic: { c: "health", n: "Clinic", w: 2, d: 2, cost: 4800, up: 150, cov: ["health", 24, 0.85], cap: 2200, lvl: 2, t: "Everyday care for 2,200 residents." },
-    hospital: { c: "health", n: "Hospital", w: 3, d: 3, cost: 24e3, up: 640, cov: ["health", 48, 1], cap: 14e3, lvl: 5, t: "Full care for 14,000 residents." },
-    school: { c: "school", n: "Primary school", w: 2, d: 2, cost: 5200, up: 160, cov: ["edu1", 24, 1], cap: 1800, lvl: 2, t: "The first step: homes near a school reach higher levels." },
-    high: { c: "school", n: "High school", w: 3, d: 3, cost: 13500, up: 340, cov: ["edu2", 34, 1], cap: 5e3, lvl: 4, t: "Skilled workers let industry and shops improve." },
-    university: { c: "school", n: "University", w: 4, d: 4, cost: 42e3, up: 900, cov: ["edu3", 60, 1], cap: 18e3, lvl: 6, t: "Graduates fill offices and clean industry." },
-    library: { c: "school", n: "Library", w: 2, d: 1, cost: 4e3, up: 90, park: [7, 0.35], cov: ["edu1", 12, 0.5], cap: 500, lvl: 3, t: "A small lift to learning and land value." },
-    park1: { c: "parks", n: "Pocket park", w: 1, d: 1, cost: 500, up: 12, park: [5, 0.4], t: "Four trees, a fountain and a bench." },
-    play: { c: "parks", n: "Playground", w: 1, d: 1, cost: 650, up: 14, park: [5, 0.45], t: "Slides and swings for families." },
-    plaza: { c: "parks", n: "Paved plaza", w: 1, d: 1, cost: 800, up: 16, park: [5, 0.45], t: "Suits downtown blocks." },
-    park2: { c: "parks", n: "Lake park", w: 2, d: 2, cost: 2600, up: 45, park: [8, 0.7], lvl: 2, t: "A pond, a bandstand and old trees." },
-    sports: { c: "parks", n: "Sports ground", w: 2, d: 2, cost: 3400, up: 60, park: [9, 0.65], lvl: 3, t: "A floodlit pitch and two courts." },
-    garden: { c: "parks", n: "Botanical garden", w: 3, d: 3, cost: 11e3, up: 160, park: [13, 0.95], lvl: 5, t: "Glasshouse and flower beds. Lifts a whole district." },
-    bus: { c: "transit", n: "Bus depot", w: 2, d: 2, cost: 6e3, up: 220, cov: ["transit", 28, 0.7], lvl: 3, t: "Takes about a third of trips off nearby roads." },
-    metro: { c: "transit", n: "Metro station", w: 1, d: 1, cost: 9e3, up: 260, cov: ["transit", 16, 1], lvl: 5, t: "Best in pairs: each station serves the streets around it." },
-    airport: { c: "transit", n: "Airport", w: 7, d: 4, cost: 95e3, up: 1600, noise: [12, 0.8], tour: 900, lvl: 8, one: 1, t: "Planes, visitors and noise. Boosts shops and offices." },
-    cityhall: { c: "marks", n: "City hall", w: 3, d: 3, cost: 12e3, up: 120, park: [14, 0.6], lvl: 3, one: 1, happy: 3, t: "Civic pride. Unlocks city policies." },
-    wheel: { c: "marks", n: "Ferris wheel", w: 2, d: 2, cost: 16e3, up: 140, park: [12, 0.8], tour: 180, lvl: 4, one: 1, t: "A slow turn above the rooftops. Lovely at night." },
-    museum: { c: "marks", n: "Modern museum", w: 3, d: 3, cost: 26e3, up: 260, park: [14, 0.85], tour: 320, lvl: 6, one: 1, t: "Odd angles, famous visitors." },
-    stadium: { c: "marks", n: "Stadium", w: 4, d: 4, cost: 48e3, up: 480, park: [16, 0.8], noise: [6, 0.4], tour: 600, lvl: 7, one: 1, t: "Match days fill the shops." },
-    spire: { c: "marks", n: "Lookout spire", w: 2, d: 2, cost: 6e4, up: 350, park: [18, 1], tour: 700, lvl: 8, one: 1, t: "A sky deck over the whole region." },
-    arcology: { c: "marks", n: "Garden arcology", w: 4, d: 4, cost: 24e4, up: 900, park: [20, 1], lvl: 10, one: 1, home: 5e3, happy: 5, t: "Five thousand people in one green tower. The final project." }
-  };
-  var CATS = [
-    { k: "roads", n: "Roads" },
-    { k: "zones", n: "Zones" },
-    { k: "power", n: "Power" },
-    { k: "water", n: "Water" },
-    { k: "waste", n: "Waste" },
-    { k: "safety", n: "Safety" },
-    { k: "health", n: "Health" },
-    { k: "school", n: "Schools" },
-    { k: "parks", n: "Parks" },
-    { k: "transit", n: "Transit" },
-    { k: "marks", n: "Landmarks" },
-    { k: "land", n: "Land" }
-  ];
-  var LEVELS = [
-    // population, title, cash reward
-    [0, "Settlement", 0],
-    [120, "Hamlet", 6e3],
-    [400, "Village", 9e3],
-    [1e3, "Small town", 14e3],
-    [2400, "Town", 22e3],
-    [5e3, "Large town", 32e3],
-    [9e3, "City", 48e3],
-    [16e3, "Big city", 7e4],
-    [28e3, "Metropolis", 11e4],
-    [45e3, "Megacity", 18e4]
-  ];
-  var POLICIES = {
-    smoke: { n: "Smoke alarms", t: "Halves fire risk.", per: 0.05 },
-    recycle: { n: "Kerbside recycling", t: "A quarter less garbage.", per: 0.07 },
-    transit: { n: "Free transit", t: "A third more trips by bus and metro.", per: 0.12 },
-    watch: { n: "Neighbourhood watch", t: "Less crime where police are thin.", per: 0.05 },
-    green: { n: "Clean air rules", t: "Industry pollutes 35% less and pays 10% less tax.", per: 0.04 },
-    shops: { n: "Late opening", t: "Shops earn 12% more; nights are noisier.", per: 0.03 }
-  };
-
-  // src/city.js
-  var hook = { cmd: null, id: null };
-  var tell = (...a) => hook.cmd?.(a);
-  var F32 = () => new Float32Array(N * N);
-  var C2 = {};
-  var ev = {};
-  var call = (k, ...a) => ev[k] && ev[k](...a);
-  var FIELDS = ["fire", "police", "health", "edu1", "edu2", "edu3", "transit", "park", "pol", "noise", "crime", "value", "traffic", "load"];
-  var f = {};
-  for (const k of FIELDS) f[k] = F32();
-  function reset(o = {}) {
-    Object.assign(C2, { name: "New Brightwater", day: 0, money: 7e4, sandbox: false, hard: 1, b: /* @__PURE__ */ new Map(), nid: 1, pop: 0, jobs: 0, workers: 0, employed: 0, happy: 60, lvl: 1, edu: 0, tax: { R: 9, C: 9, I: 9, O: 9 }, fund: { safety: 100, health: 100, school: 100, parks: 100, transit: 100, roads: 100 }, pol: {}, loans: [], dem: { R: 60, C: 20, I: 30, O: 0 }, util: { pw: [0, 0], wa: [0, 0], se: [0, 0], tr: [0, 0] }, hist: [], inc: {}, month: {}, tour: 0, flow: 100, disasters: false, goal: 0, areas: 2, stats: { built: 0, fires: 0, best: 0 }, seed: 1 }, o);
-    for (const k of FIELDS) f[k].fill(0);
-    frees.clear();
-    dirty.net = dirty.cov = dirty.lots = true;
-    warned = {};
-    call("reseed");
-  }
-  var warned = {};
-  var dirty = { net: true, cov: true, lots: true };
-  var at = (x, y) => inMap(x = Math.floor(x), y = Math.floor(y)) ? C2.b.get(W.bid[idx(x, y)]) : void 0;
-  var def = (b) => b.s ? S[b.s] : ZONES[b.z];
-  var date = (d = C2.day + 90) => ({ y: 1 + Math.floor(d / 360), m: Math.floor(d / 30) % 12, d: d % 30 + 1 });
-  var afford = (n3) => C2.sandbox || C2.money >= n3;
-  function pay(n3, why = "Building") {
-    if (!C2.sandbox) C2.money -= n3;
-    C2.month[why] = (C2.month[why] || 0) - n3;
-    tell("pay", n3, why);
-  }
-  function grant(n3) {
-    if (C2.sandbox || !n3) return;
-    C2.money += n3;
-    tell("grant", n3);
-  }
-  var earn = (n3, why) => {
-    if (!C2.sandbox || n3 > 0) C2.money += n3;
-    C2.month[why] = (C2.month[why] || 0) + n3;
-  };
-  var CAPR = { R1: 5, R2: 30, C1: 6, C2: 24, IN: 11, OF: 28 };
-  function capOf(b) {
-    if (b.s) return S[b.s].home || 0;
-    const k = ZONES[b.z].k, a = b.w * b.d;
-    return Math.round(CAPR[k] * (k === "R1" ? 1 + (a - 1) * 0.5 : a ** 1.04) * (1 + (b.lv - 1) * (k === "R1" ? 0.16 : 0.34)));
-  }
-  var tier = (lv) => lv < 3 ? 0 : lv < 5 ? 1 : 2;
-  var modelId = (b) => b.s ? "S_" + b.s : `${ZONES[b.z].k}_${b.w > b.d && 0 ? 0 : b.fw}x${b.fd}_t${tier(b.lv)}_v${b.v}`;
-  var fits = (x, y, w, d) => {
-    for (let j = y; j < y + d; j++) for (let i = x; i < x + w; i++) {
-      if (!owned(i, j)) return "You do not own this land yet";
-      const k = idx(i, j);
-      if (W.water[k]) return "That is water";
-      if (!W.build[k]) return "Too steep to build";
-      if (W.road[k] || W.edge[k]) return "A road is in the way";
-      if (W.over[k]) return "A bridge is in the way";
-      if (W.bid[k] || W.brim[k]) return "Something is already here";
-    }
-    return "";
-  };
-  function frontage(x, y, w, d) {
-    let best = -1, bs = 0;
-    for (let k = 0; k < 4; k++) {
-      let n3 = 0;
-      const L2 = k % 2 ? d : w;
-      for (let i = 0; i < L2; i++) {
-        const a = k === 0 ? [x + i, y + d] : k === 1 ? [x + w, y + i] : k === 2 ? [x + i, y - 1] : [x - 1, y + i];
-        if (inMap(...a)) {
-          const r = W.road[idx(...a)];
-          if (r && r < 3) n3 += 1 + r * 0.1;
-        }
-      }
-      if (n3 / L2 > bs) {
-        bs = n3 / L2;
-        best = k;
-      }
-    }
-    return best;
-  }
-  function canPlace(s, x, y, rot, o) {
-    const c = S[s], [w, d] = !o && rot % 2 ? [c.d, c.w] : [c.w, c.d];
-    const e = o ? freeOk(x + w / 2, y + d / 2, w, d, rot) : fits(x, y, w, d);
-    if (e) return e;
-    if (c.one && [...C2.b.values()].some((b) => b.s === s)) return "You can only build one";
-    if (c.shore && !nearWater(Math.floor(x), Math.floor(y), Math.ceil(w), Math.ceil(d), o ? 2 : 1)) return "Must touch a shore";
-    if (!o && frontage(x, y, w, d) < 0) return "Must touch a street or avenue";
-    if (!afford(c.cost)) return "Not enough money";
-    return "";
-  }
-  var frees = /* @__PURE__ */ new Set();
-  var box = (b) => {
-    const t3 = b.rot * Math.PI / 2;
-    return { x: b.x + b.w / 2, y: b.y + b.d / 2, c: Math.cos(t3), s: Math.sin(t3), w: b.fw / 2, d: b.fd / 2 };
-  };
-  var boxDist = (q, u, v) => {
-    const dx = u - q.x, dy = v - q.y, a = Math.abs(dx * q.c - dy * q.s) - q.w, b = Math.abs(dx * q.s + dy * q.c) - q.d;
-    return a > 0 && b > 0 ? Math.hypot(a, b) : Math.max(a, b);
-  };
-  function coverTiles(q) {
-    const own2 = [], brush = [], r = Math.hypot(q.w, q.d) + 0.71;
-    for (let y = Math.floor(q.y - r); y <= q.y + r; y++) for (let x = Math.floor(q.x - r); x <= q.x + r; x++) {
-      const dx = x + 0.5 - q.x, dy = y + 0.5 - q.y, a = Math.abs(dx * q.c - dy * q.s), b = Math.abs(dx * q.s + dy * q.c), e = 0.5 * (Math.abs(q.c) + Math.abs(q.s));
-      if (a < q.w && b < q.d) own2.push(inMap(x, y) ? idx(x, y) : -1);
-      else if (a < q.w + e - 0.06 && b < q.d + e - 0.06 && Math.abs(dx) < q.w * Math.abs(q.c) + q.d * Math.abs(q.s) + 0.44 && Math.abs(dy) < q.w * Math.abs(q.s) + q.d * Math.abs(q.c) + 0.44) brush.push(inMap(x, y) ? idx(x, y) : -1);
-    }
-    if (!own2.length) {
-      const x = Math.floor(q.x), y = Math.floor(q.y), i = inMap(x, y) ? idx(x, y) : -1;
-      own2.push(i);
-      return { own: own2, brush: brush.filter((k) => k !== i) };
-    }
-    return { own: own2, brush };
-  }
-  var cells = (b) => {
-    if (b.cells) return b.cells;
-    if (b.o) {
-      const t3 = coverTiles(box(b));
-      b.brush = t3.brush.filter((i) => i >= 0);
-      return b.cells = t3.own.filter((i) => i >= 0);
-    }
-    const a = [];
-    for (let j = b.y; j < b.y + b.d; j++) for (let i = b.x; i < b.x + b.w; i++) a.push(idx(i, j));
-    return b.cells = a;
-  };
-  var baseOf = (b) => {
-    if (!b.o) return lotHeight(b.x, b.y, b.w, b.d);
-    const q = box(b);
-    let m = -9;
-    for (const u of [-1, 0, 1]) for (const v of [-1, 0, 1]) m = Math.max(m, land(q.x + u * q.w * q.c + v * q.d * q.s, q.y - u * q.w * q.s + v * q.d * q.c));
-    return m + 0.035;
-  };
-  var boxesMeet = (p, q) => {
-    const dx = q.x - p.x, dy = q.y - p.y;
-    if (dx * dx + dy * dy > (Math.hypot(p.w, p.d) + Math.hypot(q.w, q.d)) ** 2) return false;
-    for (const [a, b] of [[p.c, -p.s], [p.s, p.c], [q.c, -q.s], [q.s, q.c]]) {
-      const r = (o) => o.w * Math.abs(o.c * a - o.s * b) + o.d * Math.abs(o.s * a + o.c * b);
-      if (Math.abs(dx * a + dy * b) > r(p) + r(q) - 0.03) return false;
-    }
-    return true;
-  };
-  var runsInto = (g, tw, q) => {
-    const r = Math.hypot(q.w, q.d) + tw, p = project(g, q.x, q.y);
-    if (p.d > r) return false;
-    const n3 = Math.ceil(g.L / 0.25), o = {};
-    for (let i = 0; i <= n3; i++) {
-      along(g, g.L * i / n3, o);
-      if (boxDist(q, o.x, o.y) < tw - 0.07) return true;
-    }
-    return false;
-  };
-  var clash = (b, only) => {
-    const q = box(b);
-    if (only) return only.some((s) => s.k < 2 && runsInto(s.g, ROADS[s.t].tw, q));
-    for (const s of around(q.x, q.y, Math.hypot(q.w, q.d) + 1)) if (s.k < 2 && runsInto(s.g, ROADS[s.t].tw, q)) return true;
-    return false;
-  };
-  function freeOk(cx, cy, w, d, rot, z) {
-    const q = box({ x: cx - w / 2, y: cy - d / 2, w, d, fw: w, fd: d, rot }), t3 = coverTiles(q);
-    for (const i of t3.own) {
-      if (i < 0 || !owned(i % N, i / N | 0)) return "You do not own this land yet";
-      if (W.water[i]) return "That is water";
-      if (!W.build[i]) return "Too steep to build";
-      if (W.road[i] && W.road[i] < 4) return "A road is in the way";
-      if (W.over[i]) return "A bridge is in the way";
-      if (W.bid[i]) return "Something is already here";
-      if (z && W.zone[i] !== z) return "zone";
-    }
-    for (const i of t3.brush) {
-      if (i < 0) return "You do not own this land yet";
-      if (W.water[i]) return "That is water";
-      const o = W.bid[i] && C2.b.get(W.bid[i]);
-      if (o && !o.o) return "Something is already here";
-    }
-    for (const s of around(q.x, q.y, Math.hypot(q.w, q.d) + 1)) if (s.k < 2 && runsInto(s.g, ROADS[s.t].tw, q)) return "A road is in the way";
-    for (const o of frees) if (boxesMeet(q, o.box ||= box(o))) return "Something is already here";
-    return "";
-  }
-  function facing(hit, w, d, s = hit.s) {
-    const T2 = ROADS[hit.seg.t], o = along(hit.seg.g, s), nx = -o.ty * hit.side, ny = o.tx * hit.side, rot = Math.atan2(-nx, -ny) / (Math.PI / 2);
-    for (const e of [0.02, 0.09, 0.18, 0.3]) {
-      const r = T2.tw + e + d / 2, q = { x: o.x + nx * r, y: o.y + ny * r, rot }, b = box({ x: q.x - w / 2, y: q.y - d / 2, w, d, fw: w, fd: d, rot });
-      if (!runsInto(hit.seg.g, T2.tw, b)) return q;
-    }
-    return null;
-  }
-  var curved = (s) => s.k === 0 && !s.grid && ROADS[s.t].zone;
-  var record = (b) => [b.id, b.s || b.z, b.x, b.y, b.w, b.d, b.fw, b.fd, b.rot, b.lv, b.v, b.pop, b.job, b.hap, b.ab ? 1 : 0, b.bt, b.pw, b.wa, b.prob, b.o || 0];
-  var unrecord = (r) => ({ id: r[0], ...typeof r[1] === "string" ? { s: r[1] } : { z: r[1] }, x: r[2], y: r[3], w: r[4], d: r[5], fw: r[6], fd: r[7], rot: r[8], lv: r[9], v: r[10], pop: r[11], job: r[12], hap: r[13], ab: r[14], bt: r[15], pw: r[16], wa: r[17], prob: r[18], o: r[19] || 0, trash: 0, bad: 0, fire: 0 });
-  function setB(b, show2) {
-    b.seed ??= hash2(b.x, b.y, b.id);
-    b.h ??= baseOf(b);
-    cells(b);
-    for (const k of b.cells) {
-      W.bid[k] = b.id;
-      if (show2) W.tree[k] = W.burnt[k] = 0;
-    }
-    if (b.o) {
-      frees.add(b);
-      for (const k of b.brush) {
-        W.brim[k]++;
-        if (show2) W.tree[k] = 0;
-      }
-    }
-    C2.b.set(b.id, b);
-    if (!show2) return b;
-    W.ver.tree++;
-    dirty.net = dirty.lots = true;
-    if (b.s) dirty.cov = true;
-    call("added", b);
-    return b;
-  }
-  function put2(b, rec) {
-    if (rec) return setB(unrecord(rec), true);
-    b.id = hook.id ? hook.id() : C2.nid++;
-    Object.assign(b, { trash: 0, hap: 60, bad: 0, fire: 0, prob: "" });
-    tell("put", record(b));
-    return setB(b, true);
-  }
-  function place(s, x, y, rot, free2, o = 0) {
-    const c = S[s], [w, d] = !o && rot % 2 ? [c.d, c.w] : [c.w, c.d];
-    if (!free2) pay(c.cost, "Construction");
-    C2.stats.built++;
-    tell("built");
-    return put2({ s, x, y, w, d, fw: c.w, fd: c.d, rot, o, lv: 1, v: 0, pop: 0, job: 0, bt: free2 ? 1 : 0, pw: 1, wa: 1 });
-  }
-  function removeB(b, burn) {
-    for (const k of cells(b)) {
-      W.bid[k] = 0;
-      if (burn) W.burnt[k] = 1;
-    }
-    if (frees.delete(b)) for (const k of b.brush) W.brim[k]--;
-    C2.b.delete(b.id);
-    tell("del", b.id, burn ? 1 : 0);
-    dirty.net = dirty.lots = true;
-    if (b.s) dirty.cov = true;
-    call("removed", b, burn);
-  }
-  function roadOk(x, y, t3) {
-    const i = idx(x, y);
-    if (!owned(x, y)) return "You do not own this land yet";
-    if (W.bid[i]) return "A building is in the way";
-    if (W.hwy[i]) return "The regional highway stays";
-    if (W.road[i] === t3) return "same";
-    const a = corner(x, y), b = corner(x + 1, y), c = corner(x, y + 1), d = corner(x + 1, y + 1);
-    if (!W.water[i] && Math.max(a, b, c, d) - Math.min(a, b, c, d) > 1.1) return "Too steep for a road";
-    return "";
-  }
-  function setRoad(x, y, t3) {
-    const i = idx(x, y);
-    W.road[i] = t3;
-    if (t3) {
-      W.zone[i] = 0;
-      W.tree[i] = 0;
-    }
-    dirty.net = dirty.cov = dirty.lots = true;
-    W.ver.road++;
-    W.ver.zone++;
-    W.ver.tree++;
-  }
-  function access(b) {
-    const q = box(b), F2 = (u, v) => [q.x + u * q.c + v * q.s, q.y - u * q.s + v * q.c], ok = (s) => s.k === 0 && ROADS[s.t].zone;
-    const L2 = [F2(0, q.d), F2(q.w, 0), F2(0, -q.d), F2(-q.w, 0)];
-    for (let i = 0; i < b.fw; i++) L2.push(F2(i + 0.5 - q.w, q.d), F2(i + 0.5 - q.w, -q.d));
-    for (let i = 0; i < b.fd; i++) L2.push(F2(q.w, i + 0.5 - q.d), F2(-q.w, i + 0.5 - q.d));
-    for (const [x, y] of L2) {
-      const n3 = nearest(x, y, 1.5, (s) => ok(s) && project(s.g, x, y).d < ROADS[s.t].tw + 0.36);
-      if (n3) return { s: n3.seg, p: n3.s, side: n3.side, x, y };
-    }
-    return null;
-  }
-  var live = (b) => b.bt >= 1 && !b.ab && !b.fire;
-  var avg = (b, k) => {
-    const a = f[k];
-    let s = 0;
-    for (const i of b.cells || cells(b)) s += a[i];
-    return s / b.cells.length;
-  };
-  function monthly() {
-    const o = { R: 0, C: 0, I: 0, O: 0, power: 0, water: 0, waste: 0, safety: 0, health: 0, school: 0, parks: 0, transit: 0, marks: 0, roads: 0, policy: 0, staff: 0, loans: 0, visitors: 0 };
-    for (const b of C2.b.values()) {
-      if (b.bt < 1 || b.ab) continue;
-      if (b.s) {
-        const c = S[b.s];
-        o[c.c] -= c.up * (C2.fund[c.c] ?? 100) / 100;
-        if (c.home) o.R += b.pop * C2.tax.R * 0.17;
-      } else if (b.z <= 2) o.R += b.pop * C2.tax.R * (0.132 + b.lv * 0.016);
-      else if (b.z <= 4) o.C += b.job * C2.tax.C * (0.2 + b.lv * 0.028) * (0.55 + b.hap / 160) * (C2.pol.shops ? 1.12 : 1);
-      else if (b.z === 5) o.I += b.job * C2.tax.I * (0.19 + b.lv * 0.02) * (C2.pol.green ? 0.9 : 1);
-      else o.O += b.job * C2.tax.O * (0.23 + b.lv * 0.032);
-    }
-    for (const s of list) if (!s.hwy) o.roads -= ROADS[s.t].up * s.g.L * [1, 2.5, 3.5][s.k] * C2.fund.roads / 100;
-    for (const k in C2.pol) if (C2.pol[k]) o.policy -= C2.pop * POLICIES[k].per;
-    for (const l of C2.loans) o.loans -= l.pay;
-    o.staff = -C2.pop * (0.1 + C2.pop / 6e4);
-    o.visitors = C2.tour * 0.9 * clamp(C2.happy / 70, 0.4, 1.2);
-    const diff = C2.hard === 1 ? 1 : C2.hard > 1 ? 0.86 : 1.2;
-    for (const k of ["R", "C", "I", "O"]) o[k] *= diff;
-    o.net = 0;
-    for (const k in o) if (k !== "net") o.net += o[k];
-    return o;
-  }
-  var areaPrice = () => Math.round(6e3 * 1.55 ** (C2.areas - 2));
-  var areasAllowed = () => C2.sandbox ? 16 : 2 + Math.floor((C2.lvl - 1) * 1.5);
-  var unlocked = (l) => C2.sandbox || !l || C2.lvl >= l;
-  var LOANS = [{ sum: 25e3, pay: 820, left: 36 }, { sum: 75e3, pay: 2450, left: 36 }, { sum: 2e5, pay: 5600, left: 48 }];
-  function loan(i) {
-    const l = LOANS[i];
-    C2.loans.push({ ...l });
-    C2.money += l.sum;
-    tell("loan", i);
-  }
-  function ignite(b) {
-    if (b.fire || b.bt < 1) return;
-    b.fire = 0.01;
-    b.heat = 0;
-    C2.stats.fires++;
-    tell("fire", b.id, 1);
-    call("fire", b);
-    call("changed", b);
-  }
-  function fireTick(dt) {
-    for (const b of C2.b.values()) if (b.fire) {
-      b.fire += dt * (b.hose ? -0.16 : 0.022);
-      if (b.fire <= 0) {
-        b.fire = 0;
-        b.hose = 0;
-        tell("fire", b.id, 0);
-        call("changed", b);
-        call("fireOut", b);
-      } else if (b.fire >= 1) {
-        const nb = [];
-        for (let k = 0; k < 4; k++) {
-          const o = at(b.x + (k === 0 ? -1 : k === 1 ? b.w : 0), b.y + (k === 2 ? -1 : k === 3 ? b.d : 0));
-          if (o && !o.fire && o !== b) nb.push(o);
-        }
-        removeB(b, true);
-        call("lost", b);
-        for (const o of nb) if (Math.random() < 0.3 * (1 - avg(o, "fire") * 0.8)) ignite(o);
-      }
-    }
-  }
 
   // src/passes.js
   var VS = "varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}";
@@ -4871,9 +6328,10 @@ if(d.y<0.)c=mix(c,uHor*.6,smoothstep(0.,-.25,d.y)); gl_FragColor=vec4(c,1.);
   };
 
   // src/terrain.js
-  var Qn = G + 1;
   var STEPS = [1, 2, 4, 8];
-  var tmpl = STEPS.map((s) => {
+  var Qn;
+  var tmpl;
+  var patterns = () => STEPS.map((s) => {
     const t3 = [], id = (x, y) => y * Qn + x, tri2 = (a, b, c) => {
       const up = (b[1] - a[1]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[1] - a[1]);
       if (!up) return;
@@ -4906,8 +6364,12 @@ if(d.y<0.)c=mix(c,uHor*.6,smoothstep(0.,-.25,d.y)); gl_FragColor=vec4(c,1.);
     }
     return Uint32Array.from(t3);
   });
+  onSize(() => {
+    Qn = G + 1;
+    tmpl = patterns();
+  });
   var Terrain = class {
-    constructor(scene, mat) {
+    constructor(scene, mat2) {
       const n3 = Qn * Qn, p = this.p = new Float32Array(n3 * 3);
       for (let j = 0; j < Qn; j++) for (let i = 0; i < Qn; i++) {
         p[(j * Qn + i) * 3] = i - G / 2;
@@ -4918,7 +6380,7 @@ if(d.y<0.)c=mix(c,uHor*.6,smoothstep(0.,-.25,d.y)); gl_FragColor=vec4(c,1.);
       const mk = (layer) => {
         const g = new THREE.BufferGeometry();
         for (const k in this.at) g.setAttribute(k, this.at[k]);
-        const m = new THREE.Mesh(g, mat);
+        const m = new THREE.Mesh(g, mat2);
         m.frustumCulled = false;
         m.layers.set(layer);
         scene.add(m);
@@ -4937,12 +6399,20 @@ if(d.y<0.)c=mix(c,uHor*.6,smoothstep(0.,-.25,d.y)); gl_FragColor=vec4(c,1.);
       this.idx = blocks.map((b) => STEPS.map(() => null));
       this.old = null;
       this.dirt = true;
-      this.patch = new THREE.Mesh(new THREE.BufferGeometry(), mat);
+      this.patch = new THREE.Mesh(new THREE.BufferGeometry(), mat2);
       this.patch.receiveShadow = true;
       this.patch.visible = false;
       scene.add(this.patch);
       this.gone = blocks.map(() => null);
       this.dry = "";
+    }
+    // the map has changed size: this one is done with
+    drop(scene) {
+      for (const m of [this.mesh, this.sh, this.patch]) {
+        scene.remove(m);
+        m.geometry.dispose();
+      }
+      this.tex.dispose();
     }
     open({ tiles, P: P3, N: nn }) {
       const now = blocks.map(() => null);
@@ -4971,16 +6441,25 @@ if(d.y<0.)c=mix(c,uHor*.6,smoothstep(0.,-.25,d.y)); gl_FragColor=vec4(c,1.);
       const d = this.tex.image.data, now = [];
       for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
         const i = y * N + x;
-        if (!W.road[i] && !W.edge[i]) continue;
+        if (!W.road[i] && W.edge[i] !== 1) continue;
         for (const [u, v] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
           const a = (y + v + M) * Qn + x + u + M;
           if (W.H[a] < 0.06) now.push(a);
         }
       }
-      const k = now.join();
+      const deep = [];
+      for (const c of net.cn) if (WAYS[c.t].wall) {
+        const r = WAYS[c.t].hw + 1.6, g = wayShape(c), [x0, y0, x1, y1] = c.box;
+        for (let y = Math.ceil(y0 - r); y <= y1 + r; y++) for (let x = Math.ceil(x0 - r); x <= x1 + r; x++) if (project(g, x, y).d < r) {
+          const a = (y + M) * Qn + x + M;
+          if (W.H[a] > -0.8) deep.push(a);
+        }
+      }
+      const k = now.concat(deep).join();
       if (k === this.dry) return;
       for (const a of this.dry ? this.dry.split(",") : []) d[a] = THREE.DataUtils.toHalfFloat(W.H[a]);
       for (const a of now) d[a] = THREE.DataUtils.toHalfFloat(1);
+      for (const a of deep) d[a] = THREE.DataUtils.toHalfFloat(-1);
       this.dry = k;
       this.tex.needsUpdate = true;
     }
@@ -5043,7 +6522,7 @@ if(d.y<0.)c=mix(c,uHor*.6,smoothstep(0.,-.25,d.y)); gl_FragColor=vec4(c,1.);
         let m = 0;
         for (let y = 1; y < BS; y++) for (let x = 1; x < BS; x++) {
           if (!(x % s) && !(y % s)) continue;
-          const X = x - x % s, Y = y - y % s, u = x % s / s, v = y % s / s, at2 = (i, j) => H[base2 + (Y + j * s) * Qn + X + i * s], h = v >= u ? at2(0, 0) + (at2(0, 1) - at2(0, 0)) * v + (at2(1, 1) - at2(0, 1)) * u : at2(0, 0) + (at2(1, 0) - at2(0, 0)) * u + (at2(1, 1) - at2(1, 0)) * v;
+          const X = x - x % s, Y = y - y % s, u = x % s / s, v = y % s / s, at3 = (i, j) => H[base2 + (Y + j * s) * Qn + X + i * s], h = v >= u ? at3(0, 0) + (at3(0, 1) - at3(0, 0)) * v + (at3(1, 1) - at3(0, 1)) * u : at3(0, 0) + (at3(1, 0) - at3(0, 0)) * u + (at3(1, 1) - at3(1, 0)) * v;
           m = Math.max(m, Math.abs(h - H[base2 + y * Qn + x]));
         }
         e[k] = m;
@@ -5091,12 +6570,12 @@ if(d.y<0.)c=mix(c,uHor*.6,smoothstep(0.,-.25,d.y)); gl_FragColor=vec4(c,1.);
     r.shadowMap.enabled = true;
     r.shadowMap.type = THREE.PCFShadowMap;
     r.shadowMap.autoUpdate = false;
-    const draw2 = r.shadowMap.render;
+    const draw3 = r.shadowMap.render;
     r.shadowMap.render = function(lights2, scene, cam2) {
       if (scene !== R.scene) return;
       const m = cam2.layers.mask;
       cam2.layers.mask = 1 << SHADOW;
-      draw2.call(r.shadowMap, lights2, scene, cam2);
+      draw3.call(r.shadowMap, lights2, scene, cam2);
       cam2.layers.mask = m;
     };
     r.info.autoReset = false;
@@ -5130,12 +6609,10 @@ if(d.y<0.)c=mix(c,uHor*.6,smoothstep(0.,-.25,d.y)); gl_FragColor=vec4(c,1.);
     w2.vertexColors = true;
     w2.polygonOffset = false;
     w2.customProgramCacheKey = () => "walk";
-    R.roads = new RoadLayer(s, rm, w2);
-    addStatic(R.roads);
+    R.rmat = [rm, w2];
     bakeInit(s, R.city);
-    buildTerrain();
     buildWater();
-    buildTrees();
+    lay();
     R.cursor = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.62, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, fog: false }));
     R.cursor.frustumCulled = false;
     R.cursor.visible = false;
@@ -5152,6 +6629,15 @@ if(d.y<0.)c=mix(c,uHor*.6,smoothstep(0.,-.25,d.y)); gl_FragColor=vec4(c,1.);
     setQuality(R.quality);
     setHour(R.hour, true);
     resize();
+  }
+  function lay() {
+    clearStatics();
+    for (const o of [R.roads, R.ground, R.trees, R.far]) o?.drop(R.scene);
+    R.roads = new RoadLayer(R.scene, ...R.rmat);
+    addStatic(R.roads);
+    buildTerrain();
+    buildTrees();
+    R.far.on = R.quality !== "low";
   }
   function buildTerrain() {
     R.ground = new Terrain(R.scene, R.gmat);
@@ -5175,8 +6661,13 @@ if(d.y<0.)c=mix(c,uHor*.6,smoothstep(0.,-.25,d.y)); gl_FragColor=vec4(c,1.);
     addStatic(R.trees);
     addStatic(R.far);
   }
-  var shown = new Uint8Array(N * N);
-  var near = (u, v) => {
+  var farthest = () => N > 128 ? 200 : 150;
+  var shown;
+  onSize(() => {
+    shown = new Uint8Array(N * N);
+    if (R.scene) lay();
+  });
+  var near2 = (u, v) => {
     for (const b of frees) if (Math.abs(b.x + b.w / 2 - u) < 3 && boxDist(box(b), u, v) < 0.05) return true;
     return false;
   };
@@ -5208,7 +6699,7 @@ if(d.y<0.)c=mix(c,uHor*.6,smoothstep(0.,-.25,d.y)); gl_FragColor=vec4(c,1.);
         for (let k = 0; k < t3; k++) {
           const u = hash2(x, y, 31 + k * 7) * 0.8 + 0.1, v = hash2(x, y, 57 + k * 7) * 0.8 + 0.1, X = wx(x) + u, Z = wz(y) + v, h = ground(X, Z);
           if (h < 0.08) continue;
-          if (tight && (roadAt(x + u, y + v, void 0, 0.1) || near(x + u, y + v))) continue;
+          if (tight && (roadAt(x + u, y + v, void 0, 0.1) || near2(x + u, y + v))) continue;
           const q = hash2(x >> 2, y >> 2, 5) * 0.6 + hash2(x, y, 91 + k) * 0.4, kind = h > 2.2 || q < 0.3 ? 1 : q < 0.8 ? 0 : 2;
           const s = 1.1 + hash2(x, y, 13 + k) * 0.9;
           R.trees.add(kind, b, X, h - 0.02, Z, q * 40, s, s * (0.9 + hash2(x, y, 17 + k) * 0.35));
@@ -5218,14 +6709,15 @@ if(d.y<0.)c=mix(c,uHor*.6,smoothstep(0.,-.25,d.y)); gl_FragColor=vec4(c,1.);
     }
   }
   function updateFar() {
+    U.uDry.value = W.gen?.type === "desert" ? 1 : 0;
     for (const b of blocks) R.far.start(b);
     R.far.dirt = true;
     for (let j = -M; j < N + M; j++) for (let i = -M; i < N + M; i++) {
       if (i >= 0 && j >= 0 && i < N && j < N) continue;
       const r = hash2(i, j, 3);
-      if (r > 0.34) continue;
+      if (r > (U.uDry.value ? 0.02 : 0.34)) continue;
       const X = i - HALF + hash2(i, j, 8), Z = j - HALF + hash2(i, j, 9), h = ground(X, Z);
-      if (h < 0.2 || h > 13 || j >= 63 && j <= 65 && i < 0) continue;
+      if (h < 0.2 || h > 13 || j >= HALF - 1 && j <= HALF + 1 && i < 0) continue;
       const k = h > 3 || hash2(i >> 3, j >> 3, 4) < 0.4 ? 1 : 0;
       const s = 1.5 + hash2(i, j, 10) * 1.2;
       R.far.add(k, blockAt(X, Z), X, h - 0.04, Z, r * 50, s, s * 1.15);
@@ -5251,15 +6743,15 @@ if(d.y<0.)c=mix(c,uHor*.6,smoothstep(0.,-.25,d.y)); gl_FragColor=vec4(c,1.);
     const i = Math.min(st.length - 2, v | 0), t3 = v - i;
     return st[i].map((a, k) => lerp(a, st[i + 1][k], t3));
   };
-  var RAMP = { good: [[214, 60, 44], [236, 170, 60], [225, 218, 110], [92, 180, 90], [22, 130, 92]], bad: [[235, 240, 236], [246, 214, 120], [238, 130, 50], [190, 36, 48], [96, 12, 60]], cover: [[226, 232, 232], [150, 205, 225], [40, 130, 200], [14, 64, 150]] };
-  function setOverlay(field, ramp_, alpha) {
-    if (!field) {
+  var RAMP = { under: [[52, 138, 232], [134, 98, 52], [44, 30, 58]], ore: [[244, 200, 84], [38, 36, 40], [196, 84, 44], [150, 96, 214]], good: [[214, 60, 44], [236, 170, 60], [225, 218, 110], [92, 180, 90], [22, 130, 92]], bad: [[235, 240, 236], [246, 214, 120], [238, 130, 50], [190, 36, 48], [96, 12, 60]], cover: [[226, 232, 232], [150, 205, 225], [40, 130, 200], [14, 64, 150]] };
+  function setOverlay(field2, ramp_, alpha) {
+    if (!field2) {
       R.ovT = 0;
       return;
     }
     const d = U.uOvTex.value.image.data, st = RAMP[ramp_];
     for (let i = 0; i < N * N; i++) {
-      const c = ramp(st, field[i]);
+      const c = ramp(st, field2[i]);
       d[i * 4] = c[0];
       d[i * 4 + 1] = c[1];
       d[i * 4 + 2] = c[2];
@@ -5333,8 +6825,8 @@ if(d.y<0.)c=mix(c,uHor*.6,smoothstep(0.,-.25,d.y)); gl_FragColor=vec4(c,1.);
         if (R.street) a.updateGtaoMaterial({ radius: 0.13, thickness: 0.4 });
         const size = a.setSize.bind(a);
         a.setSize = (w, h) => size(Math.ceil(w / 2), Math.ceil(h / 2));
-        const draw2 = a.render.bind(a);
-        a.render = (r, write, read2, ...k) => draw2(r, write, city.rt, ...k);
+        const draw3 = a.render.bind(a);
+        a.render = (r, write, read2, ...k) => draw3(r, write, city.rt, ...k);
         city.direct = true;
         hideForAO(a);
         c.addPass(a);
@@ -5390,7 +6882,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     const c = R.c, k = 1 - Math.exp(-dt * 9), lim = HALF + 6;
     c.tx = clamp(c.tx, -lim, lim);
     c.tz = clamp(c.tz, -lim, lim);
-    c.tdist = clamp(c.tdist, 4, 150);
+    c.tdist = clamp(c.tdist, 4, farthest());
     c.tpitch = clamp(c.tpitch, 0.16, 1.45);
     for (const a of ["x", "z", "yaw", "pitch", "dist"]) c[a] += (c["t" + a] - c[a]) * k;
     c.y += (Math.max(0, ground(c.x, c.z)) - c.y) * k;
@@ -5531,7 +7023,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     rc.setFromCamera(nd, R.cam);
     return rc.ray;
   }
-  function pick(px2, py22, topAt2) {
+  function pick(px2, py22, topAt22) {
     const q = ray(px2, py22), o = q.origin, d = q.direction;
     let t3 = 0;
     const st = 0.18;
@@ -5539,8 +7031,8 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     if (o.y > 24) t3 = (o.y - 24) / -d.y;
     for (let i = 0; i < 2600; i++, t3 += st * (t3 > 120 ? 2 : 1)) {
       const x = o.x + d.x * t3, y = o.y + d.y * t3, z = o.z + d.z * t3, tx3 = Math.floor(x + HALF), ty = Math.floor(z + HALF), g = Math.max(0, ground(x, z));
-      if (topAt2 && inMap(tx3, ty)) {
-        const h = topAt2(idx(tx3, ty));
+      if (topAt22 && inMap(tx3, ty)) {
+        const h = topAt22(idx(tx3, ty));
         if (h && y < h) return { x: tx3, y: ty, wx: x, wz: z, hit: 1 };
       }
       let rd = g;
@@ -5595,7 +7087,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
       R.lane.visible = false;
       return;
     }
-    const P3 = [], C3 = [], put = (p2, c) => {
+    const P3 = [], C3 = [], put3 = (p2, c) => {
       P3.push(p2[0] - HALF, p2[1], p2[2] - HALF);
       C3.push(c[0] ** 2.2, c[1] ** 2.2, c[2] ** 2.2);
     }, p = {};
@@ -5606,13 +7098,13 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         const d = a + (b - a) * i / n3, h = s.h(d) + 0.05;
         along(s.g, d, p);
         const l = [p.x + p.ty * s.tw, h, p.y - p.tx * s.tw], r = [p.x - p.ty * s.tw, h, p.y + p.tx * s.tw];
-        if (o) for (const q of [o[0], o[1], r, o[0], r, l]) put(q, s.col);
+        if (o) for (const q of [o[0], o[1], r, o[0], r, l]) put3(q, s.col);
         o = [l, r];
       }
     }
     if (spot2) for (let i = 0; i < 24; i++) {
       const q = (k, r) => [spot2.x + Math.cos(k / 24 * 6.2832) * r, spot2.h + 0.06, spot2.y + Math.sin(k / 24 * 6.2832) * r], a = spot2.r - 0.07;
-      for (const v of [q(i, a), q(i, spot2.r), q(i + 1, spot2.r), q(i, a), q(i + 1, spot2.r), q(i + 1, a)]) put(v, spot2.col);
+      for (const v of [q(i, a), q(i, spot2.r), q(i + 1, spot2.r), q(i, a), q(i + 1, spot2.r), q(i + 1, a)]) put3(v, spot2.col);
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute("position", new THREE.Float32BufferAttribute(P3, 3));
@@ -5730,6 +7222,416 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     weather: () => weather
   });
 
+  // src/ships.js
+  var ships_exports = {};
+  __export(ships_exports, {
+    clearShips: () => clearShips,
+    shipList: () => shipList,
+    ships: () => ships
+  });
+  var KIND = {
+    cargo: { c: 3, v: 1.5, turn: 0.42 },
+    cruise: { c: 3, v: 1.3, turn: 0.4 },
+    ferry: { c: 2, v: 1.15, turn: 0.9 },
+    trawler: { c: 1, v: 0.8, turn: 1.2 },
+    yacht: { c: 1, v: 0.7, turn: 1.1 },
+    boat: { c: 1, v: 0.85, turn: 1.6 }
+  };
+  var HUES = [[0.12, 0.2, 0.34], [0.45, 0.09, 0.07], [0.1, 0.3, 0.24], [0.2, 0.21, 0.23], [0.62, 0.3, 0.08]];
+  var BOX = [[0.72, 0.2, 0.13], [0.16, 0.36, 0.6], [0.85, 0.6, 0.12], [0.2, 0.46, 0.28], [0.86, 0.86, 0.83]];
+  var fleet = [];
+  var crates = [];
+  var cranes = [];
+  var moored = [];
+  var quays = null;
+  var quaysK = "";
+  var pools2 = {};
+  var look2 = 0;
+  var clock = 0;
+  var spare = 0;
+  var docks = /* @__PURE__ */ new Map();
+  var rnd2 = (a, b) => a + Math.random() * (b - a);
+  var pick2 = (a) => a[Math.random() * a.length | 0];
+  var pool = (k) => pools2[k] ||= new Pool(R.scene, model("V_" + k).geo, R.city, 4, true);
+  var turnTo2 = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
+  function clearShips() {
+    for (const k in pools2) pools2[k].clear();
+    fleet = [];
+    crates = [];
+    cranes = [];
+    moored = [];
+    docks.clear();
+    quaysK = "-";
+    look2 = 0;
+  }
+  function steer(s, P3) {
+    s.P = P3;
+    s.S = [0];
+    for (let i = 1; i < P3.length; i++) s.S.push(s.S[i - 1] + Math.hypot(P3[i].x - P3[i - 1].x, P3[i].y - P3[i - 1].y));
+    s.at = 0;
+    s.i = 0;
+    s.done = false;
+  }
+  function launch(k, P3, o = {}) {
+    if (P3.length < 2) return null;
+    const s = { k, ...KIND[k], h: Math.atan2(P3[1].x - P3[0].x, P3[1].y - P3[0].y), now: 0, off: 0, size: o.grow ? 0 : 1, t: 0, ...o };
+    steer(s, P3);
+    s.x = P3[0].x;
+    s.y = P3[0].y;
+    pool(k).add(s);
+    pool(k).data(s.slot, ...k === "cargo" ? pick2(HUES) : [1, 1, 1], Math.random());
+    fleet.push(s);
+    return s;
+  }
+  function sink(s) {
+    pool(s.k).remove(s.slot);
+    fleet.splice(fleet.indexOf(s), 1);
+    if (s.dock) s.dock.ship = null;
+  }
+  var at2 = { x: 0, y: 0 };
+  function point(s, d) {
+    const { P: P3, S: S2 } = s;
+    let i = s.i;
+    while (i < S2.length - 2 && S2[i + 1] < d) i++;
+    while (i > 0 && S2[i] > d) i--;
+    const l = S2[i + 1] - S2[i] || 1, t3 = clamp((d - S2[i]) / l, 0, 1);
+    at2.x = lerp(P3[i].x, P3[i + 1].x, t3);
+    at2.y = lerp(P3[i].y, P3[i + 1].y, t3);
+    at2.i = i;
+    return at2;
+  }
+  function sail(s, dt) {
+    const L2 = s.S[s.S.length - 1], left = L2 - s.at, big = SHIP[s.c], ahead = point(s, Math.min(L2, s.at + Math.max(0.5, big.len * 0.8))), ax = ahead.x, ay = ahead.y, p = point(s, s.at);
+    s.i = p.i;
+    const want = left < 0.3 ? s.h : Math.atan2(ax - p.x, ay - p.y), off = turnTo2(s.h, want);
+    s.h += clamp(off, -s.turn * dt, s.turn * dt);
+    let v = s.v * Math.min(1, 0.12 + Math.sqrt(left / (s.c > 2 ? 9 : 4)) * (s.stops ? 1 : 9), 0.25 + s.at / (s.c > 2 ? 5 : 1.5)) * clamp(1.25 - Math.abs(off) * 1.1, 0.06, 1);
+    if (s.c > 1) {
+      for (const o of fleet) if (o !== s && o.c > 1) {
+        const dx = o.x - s.x, dy = o.y - s.y, d = Math.hypot(dx, dy), f2 = (dx * Math.sin(s.h) + dy * Math.cos(s.h)) / (d || 1);
+        if (f2 > 0.75 && d < big.len + SHIP[o.c].len + 1.6 && (Math.cos(o.h - s.h) > 0.3 && o.now <= s.now + 0.2 || o.now < 0.05) && !(o.dock && o.dock !== s.dock && o.mode === "dock")) v = Math.min(v, o.now > 0.05 ? o.now * 0.8 : 0.1);
+      }
+    }
+    s.now = lerp(s.now, v, Math.min(1, dt * 1.2));
+    s.at += s.now * dt;
+    point(s, s.at);
+    const i = cell(at2.x, at2.y), side2 = s.c > 1 && fitsAt(i, Math.min(3, s.c + 1)) ? clamp(Math.min(left, s.at) / 8 - 0.3, 0, 1) * 0.8 : 0;
+    s.off = lerp(s.off, side2, Math.min(1, dt * 0.4));
+    s.x = at2.x - Math.cos(s.h) * s.off;
+    s.y = at2.y + Math.sin(s.h) * s.off;
+    return s.at >= L2 - 0.015;
+  }
+  function put(s, dt) {
+    const T2 = clock + s.slot * 1.7, small2 = s.c < 2, p = pool(s.k);
+    s.size = Math.min(1, s.size + dt * 0.5);
+    if (s.fade) s.size = Math.max(0.01, 1 - s.fade);
+    p.putQ(s.slot, s.x - HALF, 0.02 + Math.sin(T2 * 1.3) * (small2 ? 0.012 : 6e-3), s.y - HALF, s.h, Math.sin(T2) * (small2 ? 0.025 : 6e-3), Math.cos(T2 * 0.8) * (small2 ? 0.035 : 8e-3), s.size);
+  }
+  var wet = (p) => fitsAt(cell(p.x, p.y), 1, true);
+  function inbound(o, way, c) {
+    const P3 = way.slice(0, -1), q = P3[Math.max(0, P3.length - 8)] || way[0], k = (o.x - q.x) * o.hx + (o.y - q.y) * o.hy >= 0 ? 1 : -1, r = SHIP[c].len;
+    const A2 = { x: o.x - k * o.hx * r * 2.2 + o.nx * (0.35 + r * 0.25), y: o.y - k * o.hy * r * 2.2 + o.ny * (0.35 + r * 0.25) }, B = { x: o.x - k * o.hx * r * 0.7 + o.nx * 0.04, y: o.y - k * o.hy * r * 0.7 + o.ny * 0.04 };
+    while (P3.length > 1 && Math.hypot(P3.at(-1).x - o.x, P3.at(-1).y - o.y) < r * 2.6) P3.pop();
+    return { P: [...P3.slice(0, -1), ...rounded([P3.at(-1) || way[0], ...wet(A2) ? [A2] : [{ x: o.gx, y: o.gy }], B, o], 2)], k };
+  }
+  function outbound(o, way, c, k) {
+    const r = SHIP[c].len, P3 = way.slice(1), A2 = { x: o.x + k * o.hx * r * 1.6 + o.nx * (0.5 + r * 0.3), y: o.y + k * o.hy * r * 1.6 + o.ny * (0.5 + r * 0.3) };
+    while (P3.length > 1 && Math.hypot(P3[0].x - o.x, P3[0].y - o.y) < r * 2) P3.shift();
+    return rounded([{ x: o.x, y: o.y }, ...wet(A2) ? [A2] : [{ x: o.gx, y: o.gy }], P3[0]], 2).concat(P3.slice(1));
+  }
+  var seaCourse = (o, c) => smoothCourse(course(seaway(c), o.i), c);
+  function outing(i, c, lo, hi2) {
+    if (spare) return null;
+    spare = 1;
+    const D = field([i], c, { most: hi2 }), L2 = [];
+    for (let k = 0; k < D.length; k++) if (D[k] < hi2 && D[k] > lo) {
+      const p = mid(k);
+      if (p.x > -M * 0.7 && p.y > -M * 0.7 && p.x < N + M * 0.7 && p.y < N + M * 0.7) L2.push(k);
+    }
+    if (!L2.length) return null;
+    return smoothCourse(course(D, pick2(L2)).reverse(), c);
+  }
+  var alive = (b) => b.bt >= 1 && !b.ab && !b.fire && C2.b.get(b.id) === b;
+  function plan() {
+    const B = [];
+    for (const b of C2.b.values()) if (b.s && KNOWN[b.s] && alive(b)) {
+      const o = berthOf(b);
+      if (!o.ok) continue;
+      B.push(b);
+      const d = docks.get(b.id);
+      if (!d) docks.set(b.id, { b, at: o.at, wait: rnd2(1, 6), ship: null });
+      else d.at = o.at;
+    }
+    const on2 = new Set(B.map((b) => b.id));
+    for (const [id, d] of docks) if (!on2.has(id)) {
+      docks.delete(id);
+      for (const s of fleet.filter((q) => q.home === d || q.dock === d)) sink(s);
+    }
+    const lines2 = ferryLines(B), ids = new Set(lines2.map((l) => l.id));
+    for (const s of fleet.filter((q) => q.line && !ids.has(q.line.id))) sink(s);
+    for (const l of lines2) if (!fleet.some((s) => s.line?.id === l.id)) sailLine(l);
+    const k = navKey();
+    for (const s of [...fleet]) if (s.key !== k) {
+      s.key = k;
+      for (let d = s.at; d < s.S.at(-1) - 2; d += 1.5) {
+        const p = point(s, d);
+        if (shut(cell(p.x, p.y), s.c) && d > s.at + 2 && s.S.at(-1) - d > SHIP[s.c].len * 3) {
+          sink(s);
+          break;
+        }
+      }
+    }
+    const want = Math.min(10, Math.round(waters() / 700)), free2 = fleet.filter((s) => s.free);
+    if (free2.length < want) {
+      const i = cell(rnd2(-M * 0.6, N + M * 0.6), rnd2(-M * 0.6, N + M * 0.6));
+      if (fitsAt(i, 1)) {
+        const P3 = outing(i, 1, 100, 420);
+        if (P3) launch(Math.random() < 0.3 ? "yacht" : "boat", P3, { free: 1, grow: 1 });
+      }
+    }
+    build(B);
+  }
+  function sailLine(l) {
+    const a = berthOf(l.a).at, b = berthOf(l.b).at, P3 = smoothCourse(course(field([b.i], 2, { most: 2400 }), a.i), 2);
+    if (P3.length < 2) return;
+    const s = launch("ferry", [{ x: a.x, y: a.y }, ...P3.slice(1, -1), { x: b.x, y: b.y }], { line: l, stops: 1, leg: 0, mode: "go" });
+    if (s) s.from = P3;
+  }
+  var KNOWN = { harbour: "cargo", cruise: "cruise", fishery: "trawler", marina: "yacht", ferry: "ferry" };
+  var STAY = { cargo: 24, cruise: 40, trawler: 7, yacht: 9 };
+  function dockWork(d, dt) {
+    const k = KNOWN[d.b.s], c = KIND[k].c;
+    if (k === "ferry") return;
+    if (k === "trawler" || k === "yacht") {
+      if (fleet.filter((s) => s.home === d).length < (k === "yacht" ? 3 : 2) && (d.wait -= dt) < 0 && d.b.pw !== 0) {
+        const P3 = outing(d.at.i, c, 130, k === "yacht" ? 380 : 480);
+        if (!P3) return void (d.wait = 2);
+        launch(k, outbound(d.at, P3, c, Math.random() < 0.5 ? 1 : -1), { home: d, mode: "out", stops: 1, back: P3, grow: 1 });
+        d.wait = rnd2(6, 18);
+      }
+      return;
+    }
+    if (!d.ship && (d.wait -= dt) < 0 && d.b.pw && !d.b.prob) {
+      const way = seaCourse(d.at, c);
+      if (way.length < 2) return void (d.wait = 20);
+      const o = inbound(d.at, way.slice().reverse(), c);
+      d.ship = launch(k, o.P, { dock: d, mode: "in", stops: 1, grow: 1, side: o.k, way });
+      d.wait = rnd2(10, 35);
+    }
+  }
+  function crew(s, dt) {
+    if (s.mode === "in" && s.done) {
+      s.mode = "dock";
+      s.t = STAY[s.k] * rnd2(0.8, 1.3);
+    } else if (s.mode === "dock") {
+      const o = s.dock.at, to = Math.atan2(o.hx * s.side, o.hy * s.side);
+      s.h += turnTo2(s.h, to) * Math.min(1, dt * 1.5);
+      s.now = 0;
+      s.x = lerp(s.x, o.x, Math.min(1, dt));
+      s.y = lerp(s.y, o.y, Math.min(1, dt));
+      s.off = 0;
+      if ((s.t -= dt) < 0 && !crates.some((c) => c.s === s)) {
+        s.mode = "away";
+        s.stops = 0;
+        steer(s, outbound(o, s.way, s.c, s.side));
+      }
+    } else if (s.mode === "away" && s.done) {
+      s.fade = (s.fade || 0) + dt * 0.5;
+      if (s.fade >= 1) sink(s);
+    } else if (s.mode === "out" && s.done) {
+      s.mode = "fish";
+      s.t = s.k === "yacht" ? rnd2(2, 6) : rnd2(12, 22);
+      s.a = s.h;
+    } else if (s.mode === "fish") {
+      s.now = lerp(s.now, s.k === "yacht" ? 0.1 : 0.28, dt);
+      s.h += dt * 0.35;
+      s.x += Math.sin(s.h) * s.now * dt;
+      s.y += Math.cos(s.h) * s.now * dt;
+      if ((s.t -= dt) < 0) {
+        s.mode = "home";
+        const o = inbound(s.home.at, s.back.slice().reverse(), s.c);
+        o.P[0] = { x: s.x, y: s.y };
+        s.side = o.k;
+        steer(s, o.P);
+      }
+    } else if (s.mode === "home" && s.done) {
+      s.fade = (s.fade || 0) + dt * (s.size > 0.5 ? 0.12 : 1);
+      if (s.fade >= 1) sink(s);
+    } else if (s.mode === "go" && s.done) {
+      s.mode = "wait";
+      s.t = rnd2(4, 7);
+    } else if (s.mode === "wait" && (s.t -= dt) < 0) {
+      s.mode = "go";
+      s.leg ^= 1;
+      const a = berthOf(s.leg ? s.line.b : s.line.a).at, b = berthOf(s.leg ? s.line.a : s.line.b).at, P3 = s.leg ? s.from.slice().reverse() : s.from;
+      if (!a || !b) return sink(s);
+      steer(s, [{ x: a.x, y: a.y }, ...P3.slice(1, -1), { x: b.x, y: b.y }]);
+    } else if (s.free && s.done) {
+      const P3 = outing(cell(s.x, s.y), 1, 100, 420);
+      if (P3) {
+        P3[0] = { x: s.x, y: s.y };
+        steer(s, P3);
+      } else if (!spare) sink(s);
+    }
+  }
+  function cargo(dt) {
+    for (const q of cranes) {
+      const s = q.d.ship, o = q.d.at, busy2 = s?.mode === "dock" && s.t > 1;
+      q.x += clamp((busy2 ? q.to : q.e0) - q.x, -dt * 0.25, dt * 0.25);
+      if (busy2 && Math.abs(q.to - q.x) < 0.02 && !q.crate) {
+        if (q.n-- <= 0) {
+          q.to = clamp(q.e0 + rnd2(-0.7, 0.7), -o.half + 0.3, o.half - 0.3);
+          q.n = 3;
+        } else {
+          const c2 = { q, s, t: 0, out: Math.random() < 0.5 };
+          pool("crate").add(c2);
+          pool("crate").data(c2.slot, ...pick2(BOX), 0.5);
+          q.crate = c2;
+          crates.push(c2);
+        }
+      }
+      const u = o.t - 0.34, X = o.x - o.nx * (SHIP[3].beam + 0.07) + o.nx * (u - o.t) + o.hx * q.x, Y = o.y - o.ny * (SHIP[3].beam + 0.07) + o.ny * (u - o.t) + o.hy * q.x;
+      pool("qcrane").put(q.slot, X - HALF, q.h, Y - HALF, Math.atan2(o.nx, o.ny));
+      const c = q.crate;
+      if (c) {
+        c.t += dt / 4.2;
+        const t3 = c.out ? 1 - c.t : c.t, e = clamp((t3 - 0.25) / 0.5, 0, 1), r = e * e * (3 - 2 * e), up = Math.min(1, Math.min(t3, 1 - t3) * 4), f2 = lerp(0.78, -0.34, r), lo = lerp(0.42, q.h, r);
+        pool("crate").put(c.slot, X + o.nx * f2 - HALF, lerp(lo, q.h + 0.82, up * up * (3 - 2 * up)), Y + o.ny * f2 - HALF, Math.atan2(o.hx, o.hy));
+        if (c.t >= 1) {
+          pool("crate").remove(c.slot);
+          crates.splice(crates.indexOf(c), 1);
+          q.crate = null;
+        }
+      }
+    }
+  }
+  function build(B) {
+    const k = B.map((b) => [b.id, b.h, b.s, berthOf(b).at.t.toFixed(2)].join(":")).join();
+    if (k === quaysK) return;
+    quaysK = k;
+    for (const c of crates) pool("crate").remove(c.slot);
+    for (const c of cranes) pool("qcrane").remove(c.slot);
+    for (const c of moored) pool(c.k).remove(c.slot);
+    crates = [];
+    cranes = [];
+    moored = [];
+    const P3 = [], Nn = [], C3 = [];
+    const quad = (a, b, c, d, n3, col) => {
+      const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]], ok = (u[1] * v[2] - u[2] * v[1]) * n3[0] + (u[2] * v[0] - u[0] * v[2]) * n3[1] + (u[0] * v[1] - u[1] * v[0]) * n3[2] > 0;
+      for (const p of ok ? [a, b, c, a, c, d] : [a, c, b, a, d, c]) {
+        P3.push(p[0] - HALF, p[1], p[2] - HALF);
+        Nn.push(...n3);
+        C3.push(...col);
+      }
+    };
+    for (const b of B) {
+      const o = berthOf(b).at, e0 = { x: o.x - o.nx * (o.t + SHIP[S_DOCK[b.s]].beam + 0.07), y: o.y - o.ny * (o.t + SHIP[S_DOCK[b.s]].beam + 0.07) };
+      const box3 = (a, c, t0, t1, y0, y1, top2, wall2 = top2) => {
+        const q = (e, t3, y) => [e0.x + o.hx * e + o.nx * t3, y, e0.y + o.hy * e + o.ny * t3];
+        quad(q(a, t0, y1), q(c, t0, y1), q(c, t1, y1), q(a, t1, y1), [0, 1, 0], top2);
+        quad(q(a, t1, y0), q(c, t1, y0), q(c, t1, y1), q(a, t1, y1), [o.nx, 0, o.ny], wall2);
+        quad(q(a, t0, y0), q(a, t1, y0), q(a, t1, y1), q(a, t0, y1), [-o.hx, 0, -o.hy], wall2);
+        quad(q(c, t0, y0), q(c, t1, y0), q(c, t1, y1), q(c, t0, y1), [o.hx, 0, o.hy], wall2);
+      };
+      const X = (e, t3) => [e0.x + o.hx * e + o.nx * t3, e0.y + o.hy * e + o.ny * t3], wall = quay(...X(0, 0.4)), h = Math.max(b.h, 0.24, (wall ?? 0) + 0.05), w = o.half, CON = [0.55, 0.54, 0.5], PALE = [0.66, 0.65, 0.6], WOOD = [0.4, 0.29, 0.19], DARK = [0.09, 0.09, 0.1], YEL = [0.8, 0.58, 0.08];
+      if (b.s === "harbour" || b.s === "cruise") {
+        box3(-w + 0.02, w - 0.02, -0.05, o.t, -1.3, h, CON, [0.42, 0.41, 0.38]);
+        box3(-w + 0.02, w - 0.02, o.t - 0.1, o.t + 0.01, h, h + 0.035, YEL);
+        for (let e = -w + 0.3; e < w; e += 0.62) {
+          box3(e - 0.04, e + 0.04, o.t, o.t + 0.05, -0.1, h - 0.06, DARK);
+          box3(e + 0.28, e + 0.33, o.t - 0.22, o.t - 0.17, h, h + 0.07, DARK);
+        }
+        if (b.s === "harbour") for (const r of [0.2, 0.55]) box3(-w + 0.05, w - 0.05, o.t - r - 0.012, o.t - r + 0.012, h, h + 0.012, [0.3, 0.29, 0.28]);
+        else {
+          box3(-0.22, 0.22, -0.1, o.t - 0.12, h + 0.3, h + 0.34, [0.85, 0.87, 0.88]);
+          for (const e of [-0.2, 0.2]) box3(e - 0.012, e + 0.012, 0, o.t - 0.14, h, h + 0.3, [0.45, 0.62, 0.68]);
+          box3(-0.16, 0.16, o.t - 0.12, o.t + 0.16, h + 0.24, h + 0.42, [0.75, 0.78, 0.8]);
+        }
+        if (b.s === "harbour") for (const e of [-w * 0.46, w * 0.46]) {
+          const q = { d: docks.get(b.id), x: e, e0: e, to: e, n: 2, h };
+          pool("qcrane").add(q);
+          pool("qcrane").data(q.slot, 1, 1, 1, 0.4);
+          cranes.push(q);
+        }
+      } else {
+        const g2 = b.s === "ferry" ? 0.42 : b.s === "marina" ? 0.2 : w * 0.8, deck2 = [], m = Math.max(2, Math.ceil(o.t / 0.4));
+        for (let i = 0; i <= m; i++) {
+          const t3 = -0.06 + (o.t + 0.06) * i / m, ground3 = Math.max(...[-g2, 0, g2].map((e) => land(...X(e, t3))), ...[-g2, 0, g2].map((e) => quay(...X(e, t3)) ?? -9));
+          deck2.push([t3, Math.max(lerp(h, 0.27, clamp((t3 - 0.1) / Math.max(0.4, o.t - 0.5), 0, 1)), ground3 + 0.06)]);
+        }
+        const y = deck2[m][1], top2 = b.s === "fishery" ? PALE : WOOD, rim = b.s === "fishery" ? CON : WOOD;
+        for (let i = 1; i <= m; i++) {
+          const [t0, y0] = deck2[i - 1], [t1, y1] = deck2[i], q = (e, t3, v) => [e0.x + o.hx * e + o.nx * t3, v, e0.y + o.hy * e + o.ny * t3];
+          quad(q(-g2, t0, y0), q(g2, t0, y0), q(g2, t1, y1), q(-g2, t1, y1), [0, 1, 0], top2);
+          for (const z of [-1, 1]) quad(q(z * g2, t0, y0 - 0.06), q(z * g2, t1, y1 - 0.06), q(z * g2, t1, y1), q(z * g2, t0, y0), [o.hx * z, 0, o.hy * z], rim);
+          if (i === m) quad(q(-g2, t1, y1 - 0.06), q(g2, t1, y1 - 0.06), q(g2, t1, y1), q(-g2, t1, y1), [o.nx, 0, o.ny], rim);
+          if (i % 2) for (const e of [-g2 + 0.05, g2 - 0.05]) box3(e - 0.03, e + 0.03, t1 - 0.03, t1 + 0.03, -1.2, y1 - 0.04, WOOD);
+        }
+        for (const e of [-g2 + 0.05, g2 - 0.05]) box3(e - 0.035, e + 0.035, o.t - 0.05, o.t + 0.02, -1.2, y + 0.12, [0.25, 0.19, 0.13]);
+        if (b.s === "marina") {
+          for (const z of [-1, 1]) {
+            let e = 0.2;
+            const free2 = (a) => {
+              const [x1, y1] = X(z * a, o.t + 0.1), [x2, y2] = X(z * a, o.t + 0.9);
+              return fitsAt(cell(x1, y1), 1, true) && fitsAt(cell(x2, y2), 1, true);
+            };
+            while (e < w + 1.6 && free2(e + 0.45)) {
+              e += 0.45;
+              const c = { k: e * 7 % 3 < 1.6 ? "yacht" : "boat", z: X(z * (e - 0.2), o.t + 0.36), h: Math.atan2(-o.nx, -o.ny) };
+              pool(c.k).add(c);
+              pool(c.k).data(c.slot, 1, 1, 1, Math.random());
+              moored.push(c);
+              box3(Math.min(z * e - 0.02, z * e + 0.02), Math.max(z * e - 0.02, z * e + 0.02), o.t + 0.06, o.t + 0.6, 0.02, 0.075, WOOD);
+            }
+            if (e > 0.3) box3(z > 0 ? 0 : -e, z > 0 ? e : 0, o.t - 0.08, o.t + 0.06, 0.02, 0.085, WOOD);
+          }
+        }
+      }
+    }
+    if (quays) {
+      R.scene.remove(quays);
+      quays.geometry.dispose();
+      quays = null;
+    }
+    if (!P3.length) return;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(P3, 3));
+    g.setAttribute("normal", new THREE.Float32BufferAttribute(Nn, 3));
+    g.setAttribute("color", new THREE.Float32BufferAttribute(C3, 3));
+    quays = new THREE.Mesh(g, R.rmat[1]);
+    quays.castShadow = quays.receiveShadow = true;
+    quays.layers.enable(1);
+    R.scene.add(quays);
+  }
+  var S_DOCK = { harbour: 3, cruise: 3, ferry: 2, fishery: 1, marina: 1 };
+  function ships(dt, real, emit2) {
+    clock += real;
+    spare = 0;
+    if ((look2 -= real) < 0) {
+      look2 = 0.7;
+      plan();
+    }
+    if (dt) {
+      for (const d of docks.values()) dockWork(d, dt);
+      for (const s of [...fleet]) {
+        if (s.mode !== "dock" && s.mode !== "wait" && s.mode !== "fish" && !s.done) s.done = sail(s, dt);
+        crew(s, dt);
+        if (s.now > 0.22 && Math.random() < dt * (s.c > 2 ? 14 : 5)) {
+          const l = SHIP[s.c].len * 0.9, e = rnd2(-1, 1) * SHIP[s.c].beam;
+          emit2(s.x - HALF - Math.sin(s.h) * l + Math.cos(s.h) * e, 0.02, s.y - HALF - Math.cos(s.h) * l - Math.sin(s.h) * e, { vy: 0, s: s.c > 2 ? 0.12 : 0.05, g: s.c > 2 ? 0.16 : 0.07, l: s.c > 2 ? 4 : 2, c: 0.95, a: 0.2 });
+        }
+        if (s.c > 2 && Math.random() < dt * (s.mode === "dock" ? 0.6 : 2)) emit2(s.x - HALF - Math.sin(s.h) * 1.75, 1.05, s.y - HALF - Math.cos(s.h) * 1.75, { vy: 0.18, s: 0.07, g: 0.14, l: 4, c: 0.45, a: 0.22 });
+      }
+      cargo(dt);
+    }
+    for (const s of fleet) put(s, dt);
+    for (const c of moored) {
+      const T2 = clock + c.slot * 2.1;
+      pool(c.k).putQ(c.slot, c.z[0] - HALF, 0.02 + Math.sin(T2) * 8e-3, c.z[1] - HALF, c.h, Math.sin(T2 * 0.9) * 0.02, Math.cos(T2) * 0.03, 0.92);
+    }
+  }
+  var shipList = () => fleet;
+
   // src/traffic.js
   var traffic_exports = {};
   __export(traffic_exports, {
@@ -5743,9 +7645,9 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     peds: () => peds,
     phase: () => phase
   });
-  var rnd2 = (a, b) => a + Math.random() * (b - a);
-  var pick2 = (a) => a[Math.random() * a.length | 0];
-  var KINDS = [["sedan", 34], ["suv", 26], ["van", 8], ["taxi", 6]];
+  var rnd3 = (a, b) => a + Math.random() * (b - a);
+  var pick3 = (a) => a[Math.random() * a.length | 0];
+  var KINDS2 = [["sedan", 34], ["suv", 26], ["van", 8], ["taxi", 6]];
   var LEN = { bus: 0.62, truck: 0.54, fire: 0.54, garbage: 0.54 };
   var GREEN = 7;
   var AMBER = 1.3;
@@ -5779,8 +7681,8 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     return o;
   }
   function link(n3, p, i, q, j) {
-    const key2 = p.s.id + "," + p.d + "," + i + "," + q.s.id + "," + q.d + "," + j, M3 = n3.links ||= /* @__PURE__ */ new Map();
-    let c = M3.get(key2);
+    const key3 = p.s.id + "," + p.d + "," + i + "," + q.s.id + "," + q.d + "," + j, M3 = n3.links ||= /* @__PURE__ */ new Map();
+    let c = M3.get(key3);
     if (c) return c;
     const a = spot(p, endOf(p), laneOff(ROADS[p.s.t], i), {}), b = spot(q, startOf(q), laneOff(ROADS[q.s.t], j), {}), l = Math.hypot(b.x - a.x, b.y - a.y), cr = a.tx * b.ty - a.ty * b.tx, dt = a.tx * b.tx + a.ty * b.ty, k = l * (dt < -0.6 ? 0.9 : 0.4), m = 10;
     c = { n: n3, p, q, i, j, X: [], Y: [], H: [], S: [0], turn: Math.abs(cr) < 0.4 && dt > 0 ? 0 : cr > 0 ? 1 : -1, hit: /* @__PURE__ */ new Map() };
@@ -5794,7 +7696,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     c.L = c.S[m];
     const bend = Math.acos(clamp(dt, -1, 1));
     c.v = bend > 0.15 ? clamp(Math.sqrt(0.95 * c.L / bend), 0.28, 3) : 9;
-    M3.set(key2, c);
+    M3.set(key3, c);
     return c;
   }
   function onLink(c, x, o) {
@@ -5813,13 +7715,13 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     let r = a.hit.get(b);
     if (r === void 0) {
       r = 0;
-      const ka = Math.max(1, Math.ceil(a.L / 1.8)), kb = Math.max(1, Math.ceil(b.L / 1.8)), at2 = (V2, i, k) => {
+      const ka = Math.max(1, Math.ceil(a.L / 1.8)), kb = Math.max(1, Math.ceil(b.L / 1.8)), at3 = (V2, i, k) => {
         const q = Math.min(9, i / k | 0);
         return lerp(V2[q], V2[q + 1], i / k - q);
       };
       for (let i = 0; i <= 10 * ka; i++) {
-        const x = at2(a.X, i, ka), y = at2(a.Y, i, ka);
-        for (let j = 0; j <= 10 * kb; j++) if (Math.hypot(x - at2(b.X, j, kb), y - at2(b.Y, j, kb)) < 0.135) r = Math.max(r, at2(b.S, j, kb) + 0.02);
+        const x = at3(a.X, i, ka), y = at3(a.Y, i, ka);
+        for (let j = 0; j <= 10 * kb; j++) if (Math.hypot(x - at3(b.X, j, kb), y - at3(b.Y, j, kb)) < 0.135) r = Math.max(r, at3(b.S, j, kb) + 0.02);
       }
       a.hit.set(b, r);
     }
@@ -5842,7 +7744,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     }
     return best;
   }
-  function plan(c) {
+  function plan2(c) {
     const l = c.r[c.i], q = c.r[c.i + 1];
     if (!q) {
       c.nx = null;
@@ -5874,9 +7776,9 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     return { ...d, p: lo < up ? clamp(d.p, lo, up) : (t3[0] + L2 - t3[1]) / 2 };
   };
   function addCar(codes, from, to, kind, extra) {
-    const k = extra?.kind || (kind === "truck" ? pick2(["truck", "truck", "van", "garbage"]) : Math.random() < 0.035 && C2.pop > 800 ? pick2(["bus", "police", "amb"]) : (() => {
+    const k = extra?.kind || (kind === "truck" ? pick3(["truck", "truck", "van", "garbage"]) : Math.random() < 0.035 && C2.pop > 800 ? pick3(["bus", "police", "amb"]) : (() => {
       let r4 = Math.random() * 74;
-      for (const [n3, w] of KINDS) if ((r4 -= w) < 0) return n3;
+      for (const [n3, w] of KINDS2) if ((r4 -= w) < 0) return n3;
       return "sedan";
     })());
     const r = legs(codes), l = r[0], p = getPool(k), c = { r, i: 0, u: l.d ? l.s.g.L - from.p : from.p, v: 0, lane: 0, lat: 0, k, pool: p, s: 0, wait: 0, len: LEN[k] || 0.34, from, to, go: null, j: null, out: from.out ? 1 : 0, in: 0, tl: r[r.length - 1], ...extra };
@@ -5884,8 +7786,8 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     if (from.out) c.lane = Math.random() * lanesOf(l.s, l.d) | 0;
     c.lat = laneOff(ROADS[l.s.t], c.lane);
     p.add(c);
-    p.data(c.slot, ...pick2(CCOL), Math.random());
-    plan(c);
+    p.data(c.slot, ...pick3(CCOL), Math.random());
+    plan2(c);
     A.cars.push(c);
     return c;
   }
@@ -5912,20 +7814,20 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         c.go = c.go && nodeAfter(c.r[0]);
         continue;
       }
-      const at2 = c.x === void 0 ? null : roadAt(c.x + HALF, c.z + HALF, c.y, 0.1);
-      if (at2 && end) {
-        const o = along(at2.seg.g, at2.s), d = o.tx * Math.sin(c.h) + o.ty * Math.cos(c.h) < 0 && ROADS[at2.seg.t].b ? 1 : 0, w = route({ s: at2.seg, p: at2.s, side: 0, d }, end);
+      const at3 = c.x === void 0 ? null : roadAt(c.x + HALF, c.z + HALF, c.y, 0.1);
+      if (at3 && end) {
+        const o = along(at3.seg.g, at3.s), d = o.tx * Math.sin(c.h) + o.ty * Math.cos(c.h) < 0 && ROADS[at3.seg.t].b ? 1 : 0, w = route({ s: at3.seg, p: at3.s, side: 0, d }, end);
         if (w) {
           c.r = legs(w);
           c.i = 0;
-          c.u = d ? at2.seg.g.L - at2.s : at2.s;
-          c.lane = clamp(c.lane, 0, lanesOf(at2.seg, d) - 1);
-          c.lat = at2.d * at2.side * (d ? -1 : 1);
+          c.u = d ? at3.seg.g.L - at3.s : at3.s;
+          c.lane = clamp(c.lane, 0, lanesOf(at3.seg, d) - 1);
+          c.lat = at3.d * at3.side * (d ? -1 : 1);
           c.j = c.go = null;
           c.in = 0;
           c.to = end;
           c.tl = c.r[c.r.length - 1];
-          plan(c);
+          plan2(c);
           continue;
         }
       }
@@ -6038,15 +7940,15 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     spawn(dt);
     lanes.clear();
     inside.clear();
-    const put = (n3, c) => inside.has(n3) ? inside.get(n3).push(c) : inside.set(n3, [c]);
+    const put3 = (n3, c) => inside.has(n3) ? inside.get(n3).push(c) : inside.set(n3, [c]);
     for (const c of A.cars) {
       const l = c.r[c.i];
       if (c.in > 0.35 || !c.out || c.em) continue;
       if (c.j) {
-        put(c.j.c.n, c);
+        put3(c.j.c.n, c);
         continue;
       }
-      if (c.go) put(c.go, c);
+      if (c.go) put3(c.go, c);
       const k = keyOf(l.s, l.d, c.lane), a = lanes.get(k);
       a ? a.push(c) : lanes.set(k, [c]);
       const off = c.lat - laneOff(ROADS[l.s.t], c.lane);
@@ -6125,7 +8027,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
               if (s < -0.22 || mayEnter(c, n3, w, s)) {
                 c.go = n3;
                 c.w = w;
-                put(n3, c);
+                put3(n3, c);
               } else gap = Math.min(gap, Math.max(0, s));
             } else gap = Math.min(gap, s + 0.4);
           }
@@ -6200,7 +8102,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
           c.lane = w.j;
           c.u = startOf(c.r[c.i]) + over;
           c.lat = laneOff(ROADS[c.r[c.i].s.t], w.j);
-          plan(c);
+          plan2(c);
         }
       } else {
         c.u += go;
@@ -6308,13 +8210,13 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
       if (g > 0 ? g < s : -g < s + Math.max(0, o.v - c.v) * 0.6) return;
     }
     c.lane = to;
-    plan(c);
+    plan2(c);
   }
   function guess() {
     const B = [...C2.b.values()].filter((b) => b.bt >= 1 && !b.ab && b.z), homes = B.filter((b) => b.z < 3), works = B.filter((b) => b.z > 2);
     if (!homes.length || !works.length) return;
     for (let i = 0; i < 300; i++) {
-      const a = Math.random() < 0.85 ? pick2(homes).id : 0, w = pick2(works), t3 = [a, w.id];
+      const a = Math.random() < 0.85 ? pick3(homes).id : 0, w = pick3(works), t3 = [a, w.id];
       if (Math.random() < 0.5) t3.reverse();
       T.trips.push([...t3, a ? "car" : w.z === 5 ? "truck" : "car"]);
     }
@@ -6327,7 +8229,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     T.fill = false;
     const full = n3 > 10;
     for (let q = 0; q < n3 && A.cars.length < want; q++) {
-      const [a, b, k] = pick2(T.trips), from = endpoint(a), to = endpoint(b);
+      const [a, b, k] = pick3(T.trips), from = endpoint(a), to = endpoint(b);
       if (!from || !to) continue;
       if (from.out && [0, 1, 2].some((l2) => laneList(from.s, 0, l2).some((o) => o.u < 0.9))) continue;
       const r = route(from, to);
@@ -6342,7 +8244,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
       const e = c.i === c.r.length - 1 && !to.out ? l.d ? l.s.g.L - to.p : to.p : endOf(l);
       c.u = lerp(startOf(l), e, Math.random() * 0.9);
       c.s = 1;
-      plan(c);
+      plan2(c);
       if (A.cars.some((o) => o !== c && o.r[o.i].s === l.s && o.r[o.i].d === l.d && o.lane === c.lane && Math.abs(o.u - c.u) < 0.7)) dropCar(c);
     }
   }
@@ -6379,7 +8281,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     return { x: p.x - p.ty * k * o, y: p.y + p.tx * k * o, h: p.h + CURB };
   }
   function newPed(full) {
-    const a = pick2(nearB), b = pick2(nearB);
+    const a = pick3(nearB), b = pick3(nearB);
     if (!a || a === b) return;
     const d = Math.hypot(a.x - b.x, a.y - b.y);
     if (d > 16 || d < 1.5) return;
@@ -6387,7 +8289,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     if (!f2 || !t3 || f2.s === t3.s && f2.side !== t3.side) return;
     const r = route({ ...f2, side: 0 }, { ...t3, side: 0 }, false, true);
     if (!r) return;
-    const o = { L: legs(r), i: 0, f: f2, t: t3, sd: f2.side, pts: [], q: 0, v: rnd2(0.1, 0.17), ph: Math.random() * 6, o: rnd2(-0.035, 0.035), s: 0, ax: 0, az: 0, arm: null };
+    const o = { L: legs(r), i: 0, f: f2, t: t3, sd: f2.side, pts: [], q: 0, v: rnd3(0.1, 0.17), ph: Math.random() * 6, o: rnd3(-0.035, 0.035), s: 0, ax: 0, az: 0, arm: null };
     const q = box(a), e = { x: lerp(f2.x, q.x, 0.15), y: lerp(f2.y, q.y, 0.15) };
     o.x1 = e.x;
     o.y1 = e.y;
@@ -6399,21 +8301,21 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
       o.x1 = p2.x - p2.ty * o.sd * walkOff(l.s.t);
       o.y1 = p2.y + p2.tx * o.sd * walkOff(l.s.t);
       o.h1 = p2.h + CURB;
-      const R2 = Math.hypot(o.x1 - HALF - R.c.x, o.y1 - HALF - R.c.z);
-      if (full === 1 && R2 < 9) return;
+      const R22 = Math.hypot(o.x1 - HALF - R.c.x, o.y1 - HALF - R.c.z);
+      if (full === 1 && R22 < 9) return;
       o.mid = full === 2 ? 1 : 0;
     }
     if (full === 2) o.s = 1;
     walkLeg(o, true);
     const p = getPool("ped");
     p.add(o);
-    const c = pick2(CCOL);
+    const c = pick3(CCOL);
     p.data(o.slot, c[0] + 0.1, c[1] + 0.08, c[2] + 0.08, Math.random());
     A.peds.push(o);
   }
   function walkLeg(o, start2) {
     const l = o.L[o.i], last4 = o.i === o.L.length - 1, L2 = l.s.g.L, off = walkOff(l.s.t) * o.sd, w = o.o * (ROADS[l.s.t].walk ? 1 : 0.4);
-    const at2 = (p) => {
+    const at3 = (p) => {
       const e = pointAt(l.s, p), k = off + w;
       return { x: e.x - e.ty * k, y: e.y + e.tx * k, h: e.h + CURB };
     };
@@ -6433,10 +8335,10 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     const to = last4 ? o.t.p : l.d ? l.s.trim[0] + 0.06 : L2 - l.s.trim[1] - 0.06, n3 = Math.max(1, Math.ceil(Math.abs(to - from) / (l.s.g.straight ? 2 : 0.5)));
     o.pts = [];
     o.q = 0;
-    for (let i = 0; i <= n3; i++) o.pts.push(at2(clamp(lerp(from, to, i / n3), 0, L2)));
+    for (let i = 0; i <= n3; i++) o.pts.push(at3(clamp(lerp(from, to, i / n3), 0, L2)));
     if (last4) {
       const b = o.t;
-      o.pts.push({ x: b.x, y: b.y, h: at2(b.p).h, end: 1 });
+      o.pts.push({ x: b.x, y: b.y, h: at3(b.p).h, end: 1 });
       return;
     }
     const N2 = nodeAfter(l), q = o.L[o.i + 1], a = N2.arms.find((e) => e.s === l.s && e.end === (l.d ? 0 : 1)), z = N2.arms.find((e) => e.s === q.s && e.end === (q.d ? 1 : 0));
@@ -6464,12 +8366,12 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     return true;
   }
   function peds(dt) {
-    const near2 = R.c.dist < 46, cx = R.c.x + HALF, cy = R.c.z + HALF;
+    const near3 = R.c.dist < 46, cx = R.c.x + HALF, cy = R.c.z + HALF;
     if ((nearT -= dt) < 0) {
       nearT = 1;
-      nearB = near2 ? [...C2.b.values()].filter((b) => b.bt >= 1 && !b.ab && Math.abs(b.x - cx) < 26 && Math.abs(b.y - cy) < 26) : [];
+      nearB = near3 ? [...C2.b.values()].filter((b) => b.bt >= 1 && !b.ab && Math.abs(b.x - cx) < 26 && Math.abs(b.y - cy) < 26) : [];
     }
-    const want = near2 && nearB.length > 3 ? Math.min(A.maxPeds, C2.pop / 4, nearB.length * 3) * (U.uLate.value > 0.5 ? 0.2 : 1) : 0, few = A.peds.length < want * 0.15;
+    const want = near3 && nearB.length > 3 ? Math.min(A.maxPeds, C2.pop / 4, nearB.length * 3) * (U.uLate.value > 0.5 ? 0.2 : 1) : 0, few = A.peds.length < want * 0.15;
     for (let k = 0; k < (few ? 60 : 4) && A.peds.length < want; k++) newPed(few ? 2 : A.peds.length < want * 0.7 && k % 2 ? 1 : 0);
     for (const n3 of crossing) n3.ped = 0;
     crossing.length = 0;
@@ -6480,7 +8382,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     const p = getPool("ped");
     for (let q = A.peds.length - 1; q >= 0; q--) {
       const o = A.peds[q];
-      if (!near2 && Math.random() < 0.1 || Math.abs(o.x1 - cx) > 36 || Math.abs(o.y1 - cy) > 36) {
+      if (!near3 && Math.random() < 0.1 || Math.abs(o.x1 - cx) > 36 || Math.abs(o.y1 - cy) > 36) {
         dropPed(q);
         continue;
       }
@@ -6546,11 +8448,11 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
   var crossing = [];
 
   // src/agents.js
-  var A = { obst: [], me: null, cars: [], peds: [], boats: [], planes: [], pools: {}, maxCars: 520, maxPeds: 380 };
+  var A = { obst: [], me: null, cars: [], peds: [], planes: [], pools: {}, maxCars: 520, maxPeds: 380 };
   var rnd22 = (a, b) => a + Math.random() * (b - a);
   var pick22 = (a) => a[Math.random() * a.length | 0];
   var LODS = { sedan: "c", suv: "c", van: "c", taxi: "c", truck: "c", bus: "c", fire: "c", police: "c", amb: "c", garbage: "c", hero: "c", ped: "p", lampS: "l", signal: "l" };
-  var pool = (k, shadow = true) => A.pools[k] ||= LODS[k] ? new LodPool(R.scene, "V_" + k, R.city, LODS[k]) : new Pool(R.scene, model("V_" + k).geo, R.city, 8, shadow);
+  var pool2 = (k, shadow = true) => A.pools[k] ||= LODS[k] ? new LodPool(R.scene, "V_" + k, R.city, LODS[k]) : new Pool(R.scene, model("V_" + k).geo, R.city, 8, shadow);
   var CC = [[0.82, 0.84, 0.86], [0.09, 0.11, 0.13], [0.55, 0.06, 0.05], [0.06, 0.2, 0.42], [0.9, 0.89, 0.85], [0.2, 0.24, 0.22], [0.62, 0.42, 0.12], [0.34, 0.37, 0.4], [0.05, 0.25, 0.22], [0.45, 0.5, 0.55]];
   function billboard(max, frag, tex, opt2 = {}) {
     const g = new THREE.InstancedBufferGeometry();
@@ -6604,7 +8506,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     c.height = 384;
     const g = c.getContext("2d");
     const cols2 = ["#f2a900", "#1f8fe0", "#39434a", "#7a5a36", "#8a4fc0", "#e03a22", "#5b6468", "#6b7d2c", "#0f9c90", "#25a35a", "#ee4f7a", "#f2a900"];
-    const draw2 = [() => {
+    const draw3 = [() => {
       g.moveTo(8, -34);
       g.lineTo(-20, 6);
       g.lineTo(-2, 6);
@@ -6662,7 +8564,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         g.lineTo(Math.cos(a) * r, Math.sin(a) * r);
       }
     }];
-    draw2.forEach((d, i) => {
+    draw3.forEach((d, i) => {
       g.save();
       g.translate(i % 4 * 128 + 64, (i / 4 | 0) * 128 + 60);
       g.fillStyle = "rgba(0,0,0,.25)";
@@ -6709,7 +8611,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     t3.anisotropy = 4;
     return t3;
   }
-  var ICON = { power: 0, water: 1, road: 2, trash: 3, sad: 4, fire: 5, left: 6, sewage: 7, workers: 8 };
+  var ICON = { power: 0, water: 1, road: 2, trash: 3, sad: 4, fire: 5, left: 6, sewage: 7, workers: 8, sea: 1, pipe: 1 };
   function emit(x, y, z, o) {
     if (parts.length < PMAX) parts.push({ x, y, z, vx: o.vx || 0, vy: o.vy ?? 0.5, vz: o.vz || 0, s: o.s || 0.1, g: o.g || 0.2, l: o.l || 3, t: 0, c: o.c ?? 0.8, b: o.b ?? 0, a: o.a ?? 0.35, k: o.k || 0 });
   }
@@ -6726,49 +8628,22 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     for (const k in A.pools) A.pools[k].clear();
     clearTraffic();
     A.planes.length = parts.length = 0;
-    A.boats.length = 0;
+    clearShips();
     events.length = 0;
     rotors.clear();
-    cranes.clear();
+    cranes2.clear();
     trucksOut.clear();
     sparks.length = 0;
   }
-  var getPool = pool;
+  var getPool = pool2;
   var CCOL = CC;
   var horn = (c) => call_("horn", c);
-  function boats(dt) {
-    if (!A.boats.length) for (let k = 0, g = 0; k < 9 && g < 900; g++) {
-      const x = rnd22(-70, 70), z = rnd22(-70, 90);
-      if (ground(x, z) > -0.9) continue;
-      const t3 = k < 2 ? "ferry" : "boat", b = { x, z, h: rnd22(0, 6), v: t3 === "ferry" ? 0.5 : rnd22(0.35, 0.8), pool: pool(t3), turn: 0, t: t3 };
-      b.pool.add(b);
-      b.pool.data(b.slot, 1, 1, 1, Math.random());
-      A.boats.push(b);
-      k++;
-    }
-    for (const b of A.boats) {
-      const L2 = b.t === "ferry" ? 4 : 2, d = (a) => ground(b.x + Math.sin(b.h + a) * L2, b.z + Math.cos(b.h + a) * L2);
-      const c = d(0), l = d(0.7), r = d(-0.7);
-      if (c > -0.6 || l > -0.4 || r > -0.4 || Math.abs(b.x) > 110 || Math.abs(b.z) > 110) {
-        if (!b.turn) b.turn = Math.abs(b.x) > 110 || Math.abs(b.z) > 110 ? 1 : l < r ? 1 : -1;
-        b.h += b.turn * dt * 1.1;
-      } else {
-        b.turn = 0;
-        b.h += Math.sin(U.uTime.value * 0.2 + b.slot) * dt * 0.06;
-      }
-      const v = c > -0.45 ? 0.08 : b.v;
-      b.x += Math.sin(b.h) * v * dt;
-      b.z += Math.cos(b.h) * v * dt;
-      b.pool.putQ(b.slot, b.x, 0.02 + Math.sin(U.uTime.value * 1.4 + b.slot) * 0.012, b.z, b.h, Math.sin(U.uTime.value + b.slot) * 0.02, Math.cos(U.uTime.value * 0.8 + b.slot) * 0.03);
-      if (Math.random() < dt * 5 && v > 0.2) emit(b.x - Math.sin(b.h) * 0.25, 0.02, b.z - Math.cos(b.h) * 0.25, { vy: 0, s: 0.05, g: 0.07, l: 2, c: 0.95, a: 0.22 });
-    }
-  }
   var pt = 4;
   function planes(dt) {
     const ap = [...C2.b.values()].find((b) => b.s === "airport" && b.bt >= 1);
     if (ap && (pt -= dt) < 0) {
       pt = rnd22(14, 26);
-      const p2 = pool("plane"), o = { t: 0, land: Math.random() < 0.5, b: ap };
+      const p2 = pool2("plane"), o = { t: 0, land: Math.random() < 0.5, b: ap };
       p2.add(o);
       p2.data(o.slot, 1, 1, 1, Math.random());
       A.planes.push(o);
@@ -6789,17 +8664,17 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     }
   }
   var rotors = /* @__PURE__ */ new Map();
-  var cranes = /* @__PURE__ */ new Map();
+  var cranes2 = /* @__PURE__ */ new Map();
   function watchB(b, m) {
     unwatchB(b);
     if (m.rot.length) {
       const L2 = m.rot.map((r) => {
-        const p = pool(r.kind), o = { r };
+        const p = pool2(r.kind), o = { r };
         p.add(o);
         p.data(o.slot, 1, 1, 1, 0.5);
         o.p = p;
         if (r.kind === "wheel") o.pods = Array.from({ length: 9 }, (_, i) => {
-          const pp = pool("pod"), q = { i };
+          const pp = pool2("pod"), q = { i };
           pp.add(q);
           const c = [[0.85, 0.2, 0.13], [0.95, 0.72, 0.2], [0.16, 0.62, 0.56]][i % 3];
           pp.data(q.slot, ...c, 0);
@@ -6824,7 +8699,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     for (const { b, L: L2 } of rotors.values()) {
       const th2 = b.rot * Math.PI / 2, c = Math.cos(th2), s = Math.sin(th2), cx = b.x + b.w / 2 - HALF, cz = b.y + b.d / 2 - HALF, g = b.bt < 1 ? 0.01 : 1;
       for (const o of L2) {
-        const [x, y, z] = o.r.p, a = (b.pw || b.s === "wind" ? U.uTime.value : 0) * o.r.sp + b.seed * 6;
+        const [x, y, z] = o.r.p, w = (b.pw || b.s === "wind" ? U.uTime.value : 0) * o.r.sp + b.seed * 6, a = o.r.nod ? Math.sin(w) * o.r.nod : w;
         o.p.putQ(o.slot, cx + x * c + z * s, b.h + y, cz - x * s + z * c, th2, 0, a, g);
         o.p.state(o.slot, b.pw, 0, 0, 0);
         o.pods?.forEach((q) => {
@@ -6835,30 +8710,30 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     }
   }
   function crane(b, h) {
-    if (cranes.has(b.id) || b.w * b.d < 2 || cranes.size > 40) return;
-    const p = pool("scaffold"), o = { b, h: Math.max(0.35, h) };
+    if (cranes2.has(b.id) || b.w * b.d < 2 || cranes2.size > 40) return;
+    const p = pool2("scaffold"), o = { b, h: Math.max(0.35, h) };
     p.add(o);
     o.a = { slot: 0 };
     if (b.w * b.d >= 4 && h > 1) {
       o.c1 = {};
-      pool("crane").add(o.c1);
+      pool2("crane").add(o.c1);
       o.c2 = {};
-      pool("craneTop").add(o.c2);
+      pool2("craneTop").add(o.c2);
     }
-    cranes.set(b.id, o);
+    cranes2.set(b.id, o);
   }
   function uncrane(id) {
-    const o = cranes.get(id);
+    const o = cranes2.get(id);
     if (!o) return;
     A.pools.scaffold.remove(o.slot);
     if (o.c1) {
       A.pools.crane.remove(o.c1.slot);
       A.pools.craneTop.remove(o.c2.slot);
     }
-    cranes.delete(id);
+    cranes2.delete(id);
   }
   function doCranes() {
-    for (const [id, o] of cranes) {
+    for (const [id, o] of cranes2) {
       const b = o.b;
       if (b.bt >= 1 || !C2.b.has(id)) {
         uncrane(id);
@@ -6990,7 +8865,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     ic.P.needsUpdate = ic.K.needsUpdate = true;
   }
   function furniture() {
-    const L2 = R.roads.lamps, p = pool("lampS", false), n3 = Math.min(L2.length, 6e3);
+    const L2 = R.roads.lamps, p = pool2("lampS", false), n3 = Math.min(L2.length, 6e3);
     p.clear();
     const a = A.lampGlow.instanceMatrix.array;
     for (let i = 0; i < n3; i++) {
@@ -7008,7 +8883,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     }
     A.lampGlow.count = n3;
     A.lampGlow.instanceMatrix.needsUpdate = true;
-    const s = pool("signal", false), G4 = R.roads.signals;
+    const s = pool2("signal", false), G4 = R.roads.signals;
     s.clear();
     for (const g of G4) {
       s.add(null);
@@ -7078,7 +8953,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
   var events = [];
   function disaster(kind, x, y) {
     const B = [...C2.b.values()];
-    const t3 = B.length ? pick22(B) : { x: 46, y: 64 };
+    const t3 = B.length ? pick22(B) : { x: 46, y: HALF };
     x ??= t3.x + 0.5;
     y ??= t3.y + 0.5;
     if (kind === "quake") {
@@ -7086,12 +8961,12 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
       R.shake = 2;
     } else if (kind === "meteor") {
       const o = { kind, t: 0, x: x - HALF, z: y - HALF };
-      pool("meteor", false).add(o);
+      pool2("meteor", false).add(o);
       events.push(o);
     } else {
       const a = Math.random() * 6.28, o = { kind, t: 0, x: x - HALF + Math.cos(a) * 14, z: y - HALF + Math.sin(a) * 14, tx: x - HALF, tz: y - HALF, vx: 0, vz: 0, life: 22 };
-      pool("tornado", true).add(o);
-      pool("tornado").data(o.slot, 1, 1, 1, 0);
+      pool2("tornado", true).add(o);
+      pool2("tornado").data(o.slot, 1, 1, 1, 0);
       events.push(o);
     }
   }
@@ -7198,7 +9073,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
       smoke(sp);
       doCranes();
     }
-    boats(Math.min(dt, 0.05));
+    ships(sim ? sp : 0, Math.min(dt, 0.05), emit);
     spin();
     signals(dt);
     particles(Math.min(dt, 0.05) * (sim ? 1 : 0.3));
@@ -7378,14 +9253,14 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
   var TAU = Math.PI * 2;
   var wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
   var P2 = { on: false };
-  var key = /* @__PURE__ */ new Set();
-  var KIND = { hero: { vm: 3.2, ac: 0.78, n: "Coupe" }, sedan: { vm: 2.5, ac: 0.56, n: "Saloon" }, suv: { vm: 2.4, ac: 0.54, n: "Off-roader" }, taxi: { vm: 2.5, ac: 0.56, n: "Taxi" }, van: { vm: 2.1, ac: 0.42, n: "Van", eye: 0.104, L: 0.31 }, truck: { vm: 1.7, ac: 0.3, n: "Truck", eye: 0.13, L: 0.5, wd: 0.07 }, garbage: { vm: 1.6, ac: 0.3, n: "Garbage truck", eye: 0.12, L: 0.5, wd: 0.07 }, bus: { vm: 1.7, ac: 0.3, n: "Bus", eye: 0.125, L: 0.55, wd: 0.07 }, police: { vm: 3, ac: 0.72, n: "Police car" }, amb: { vm: 2.6, ac: 0.55, n: "Ambulance", eye: 0.105, L: 0.31 }, fire: { vm: 2.2, ac: 0.42, n: "Fire engine", eye: 0.13, L: 0.46, wd: 0.07 } };
+  var key2 = /* @__PURE__ */ new Set();
+  var KIND2 = { hero: { vm: 3.2, ac: 0.78, n: "Coupe" }, sedan: { vm: 2.5, ac: 0.56, n: "Saloon" }, suv: { vm: 2.4, ac: 0.54, n: "Off-roader" }, taxi: { vm: 2.5, ac: 0.56, n: "Taxi" }, van: { vm: 2.1, ac: 0.42, n: "Van", eye: 0.104, L: 0.31 }, truck: { vm: 1.7, ac: 0.3, n: "Truck", eye: 0.13, L: 0.5, wd: 0.07 }, garbage: { vm: 1.6, ac: 0.3, n: "Garbage truck", eye: 0.12, L: 0.5, wd: 0.07 }, bus: { vm: 1.7, ac: 0.3, n: "Bus", eye: 0.125, L: 0.55, wd: 0.07 }, police: { vm: 3, ac: 0.72, n: "Police car" }, amb: { vm: 2.6, ac: 0.55, n: "Ambulance", eye: 0.105, L: 0.31 }, fire: { vm: 2.2, ac: 0.42, n: "Fire engine", eye: 0.13, L: 0.46, wd: 0.07 } };
   var cars2 = [];
   var cock;
   var steerP;
   var whl;
   var body;
-  var look2 = { y: 0, p: 0, idle: 9 };
+  var look3 = { y: 0, p: 0, idle: 9 };
   var locked = false;
   var touch = false;
   var stick = { x: 0, y: 0 };
@@ -7459,7 +9334,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
       for (const b of frees) if (Math.abs(b.x + b.w / 2 - u) < 3 && boxDist(box(b), u, v) < 0 && inPlan(b, u, v)) return 1;
     }
     if (W.bid[i]) return 0;
-    if (g < -0.015 && !W.edge[i]) return 2;
+    if (g < -0.015 && W.edge[i] !== 1) return 2;
     const t3 = W.road[i] || W.over[i] ? 0 : W.tree[i];
     for (let k = 0; k < t3; k++) if (Math.hypot(u - tx3 - hash2(tx3, ty, 31 + k * 7) * 0.8 - 0.1, v - ty - hash2(tx3, ty, 57 + k * 7) * 0.8 - 0.1) < 0.035) return 1;
     return 0;
@@ -7503,7 +9378,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
   }
   function makeCar(kind, x, z, h, tint2, y) {
     if (y !== void 0) py = y;
-    const K = KIND[kind], p = getPool(kind), o = { kind, K, x, z, h, v: 0, lat: 0, y: surf(x, z), pitch: 0, roll: 0, st: 0, spin: 0, L: K.L || 0.27, wd: K.wd || 0.058, tint: tint2 || [1, 1, 1], pool: p, thr: 0 };
+    const K = KIND2[kind], p = getPool(kind), o = { kind, K, x, z, h, v: 0, lat: 0, y: surf(x, z), pitch: 0, roll: 0, st: 0, spin: 0, L: K.L || 0.27, wd: K.wd || 0.058, tint: tint2 || [1, 1, 1], pool: p, thr: 0 };
     p.add(o);
     p.data(o.slot, ...o.tint, 0.4);
     if (kind === "hero") {
@@ -7542,7 +9417,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     py = o.y;
     x0_ = o.x;
     z0_ = o.z;
-    const on2 = (...k2) => k2.some((q) => key.has(q));
+    const on2 = (...k2) => k2.some((q) => key2.has(q));
     let thr = (on2("w", "arrowup") ? 1 : 0) - (on2("s", "arrowdown") ? 1 : 0) + stick.y, st = (on2("d", "arrowright") ? 1 : 0) - (on2("a", "arrowleft") ? 1 : 0) + stick.x;
     thr = clamp(thr, -1, 1);
     st = clamp(st, -1, 1);
@@ -7676,14 +9551,14 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     py = o.y;
     x0_ = o.x;
     z0_ = o.z;
-    const on2 = (...k2) => k2.some((q) => key.has(q));
+    const on2 = (...k2) => k2.some((q) => key2.has(q));
     let f2 = (on2("w", "arrowup") ? 1 : 0) - (on2("s", "arrowdown") ? 1 : 0) + stick.y, r = (on2("d", "arrowright") ? 1 : 0) - (on2("a", "arrowleft") ? 1 : 0) + stick.x;
     const m = Math.hypot(f2, r);
     if (m > 1) {
       f2 /= m;
       r /= m;
     }
-    const run2 = on2("shift") || P2.run || Math.hypot(stick.x, stick.y) > 0.96, sp = run2 ? 0.46 : 0.17, s = Math.sin(look2.y), c = Math.cos(look2.y);
+    const run2 = on2("shift") || P2.run || Math.hypot(stick.x, stick.y) > 0.96, sp = run2 ? 0.46 : 0.17, s = Math.sin(look3.y), c = Math.cos(look3.y);
     const k = 1 - Math.exp(-dt * 11);
     o.vx = lerp(o.vx, (s * f2 - c * r) * sp, k);
     o.vz = lerp(o.vz, (c * f2 + s * r) * sp, k);
@@ -7746,7 +9621,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
       }
     }
     for (const q of A.cars) {
-      if (q.x === void 0 || !KIND[q.k] || q.em) continue;
+      if (q.x === void 0 || !KIND2[q.k] || q.em) continue;
       const d = Math.hypot(q.x - f2.x, q.z - f2.z) - q.len * 0.3 + 0.04;
       if (d < bd) {
         bd = d;
@@ -7777,8 +9652,8 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
       P2.foot = { x: sp[0], z: sp[1], y: surf(...sp), h: o.h, vx: 0, vz: 0, vy: 0, air: 0, ph: 0, v: 0 };
       P2.last = o;
       P2.car = null;
-      look2.y = o.h;
-      look2.p = 0;
+      look3.y = o.h;
+      look3.p = 0;
       poseCar(o);
       play("door");
       engine(-1);
@@ -7798,9 +9673,9 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
       }
       P2.car = o;
       P2.foot = null;
-      look2.y = 0;
-      look2.p = 0;
-      look2.idle = 9;
+      look3.y = 0;
+      look3.p = 0;
+      look3.idle = 9;
       carCam.h = o.h;
       play("door");
       say("You are driving: " + o.K.n);
@@ -7808,14 +9683,14 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     labels();
   }
   function camera(dt) {
-    look2.idle += dt;
+    look3.idle += dt;
     const car2 = P2.car, fp = P2.view === 0;
-    if (car2 && look2.idle > 1.6 && !P2.drag) {
+    if (car2 && look3.idle > 1.6 && !P2.drag) {
       const k = 1 - Math.exp(-dt * 3.5);
-      look2.y = lerp(wrap(look2.y), 0, k);
-      look2.p = lerp(look2.p, 0, k);
+      look3.y = lerp(wrap(look3.y), 0, k);
+      look3.p = lerp(look3.p, 0, k);
     }
-    look2.p = clamp(look2.p, -1.1, 1.1);
+    look3.p = clamp(look3.p, -1.1, 1.1);
     let x, y, z, yaw, pitch, roll = 0, fov = innerWidth < innerHeight ? 74 : 54;
     const eye = car2 ? car2.K.eye : 0;
     if (car2 && fp) {
@@ -7823,23 +9698,23 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
       x = car2.x + c * ex + s * ez;
       z = car2.z - s * ex + c * ez;
       y = car2.y + ey - Math.sin(car2.pitch) * ez + Math.sin(car2.roll) * ex;
-      look2.y = clamp(wrap(look2.y), -2.5, 2.5);
-      yaw = car2.h + look2.y;
-      pitch = -car2.pitch * Math.cos(look2.y) + look2.p - 0.035;
-      roll = -car2.roll * Math.cos(look2.y) * 0.8;
+      look3.y = clamp(wrap(look3.y), -2.5, 2.5);
+      yaw = car2.h + look3.y;
+      pitch = -car2.pitch * Math.cos(look3.y) + look3.p - 0.035;
+      roll = -car2.roll * Math.cos(look3.y) * 0.8;
       fov += clamp(Math.abs(car2.v) * 5, 0, 14);
     } else if (car2) {
       carCam.h += wrap(car2.h + (car2.v < -0.1 ? 0 : 0) - carCam.h) * (1 - Math.exp(-dt * 5));
-      yaw = carCam.h + look2.y;
-      pitch = -0.2 + look2.p;
+      yaw = carCam.h + look3.y;
+      pitch = -0.2 + look3.p;
       const L2 = 0.52 + car2.L * 0.9 + Math.abs(car2.v) * 0.07;
       [x, y, z] = boom(car2.x, car2.y + 0.11 + (eye ? 0.05 : 0), car2.z, yaw, pitch, L2);
       fov = 58 + clamp(Math.abs(car2.v) * 6, 0, 16);
       pitch += 0.03;
     } else {
       const f2 = P2.foot, bob = f2.air > 0 ? 0 : Math.sin(f2.ph * 2) * Math.min(1, f2.v / 0.17) * 16e-4;
-      yaw = look2.y;
-      pitch = look2.p;
+      yaw = look3.y;
+      pitch = look3.p;
       if (fp) {
         x = f2.x;
         z = f2.z;
@@ -7896,12 +9771,12 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
   var swIn;
   function boom(x, y, z, yaw, pitch, L2) {
     const cp = Math.cos(pitch), dx = -Math.sin(yaw) * cp, dz = -Math.cos(yaw) * cp, dy = -Math.sin(pitch);
-    const low = y < ground(x, z) - 0.02;
+    const low2 = y < ground(x, z) - 0.02;
     let t3 = 0;
     while (t3 < L2) {
       t3 += 0.03;
       const X1 = x + dx * t3, Z1 = z + dz * t3, Y1 = y + dy * t3, tx3 = Math.floor(X1 + HALF), ty = Math.floor(Z1 + HALF), b = at(tx3, ty);
-      if (Y1 < ground(X1, Z1) + 0.03 && !(low && Y1 < y + BORE) || low && Y1 > y + BORE - 0.15 || b && Y1 < b.h + model(modelId(b)).h && solid(X1, Z1)) {
+      if (Y1 < ground(X1, Z1) + 0.03 && !(low2 && Y1 < y + BORE) || low2 && Y1 > y + BORE - 0.15 || b && Y1 < b.h + model(modelId(b)).h && solid(X1, Z1)) {
         t3 -= 0.05;
         break;
       }
@@ -7926,6 +9801,10 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
   var mv = "";
   var mt = 0;
   var MS = 7;
+  onSize(() => {
+    mc = null;
+    MS = N > 256 ? 5 : 7;
+  });
   function mapBase() {
     const v = W.ver.road + "/" + C2.b.size + "/" + W.ver.terrain;
     if (mc && v === mv) return;
@@ -8028,7 +9907,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
       if (P2.foot) {
         const q = nearestCar();
         $("#st-tip").hidden = !q;
-        if (q) tx("#st-tip", (touch ? "Get in: " : "Press E to get in: ") + KIND[q.kind || q.k].n.toLowerCase());
+        if (q) tx("#st-tip", (touch ? "Get in: " : "Press E to get in: ") + KIND2[q.kind || q.k].n.toLowerCase());
       } else $("#st-tip").hidden = true;
       $("#st-look").hidden = locked || touch || P2.moved;
     }
@@ -8075,9 +9954,9 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     P2.hb = P2.run = P2.moved = false;
     P2.foot = null;
     cars2 = [];
-    key.clear();
+    key2.clear();
     stick = { x: 0, y: 0 };
-    look2 = { y: 0, p: 0, idle: 9 };
+    look3 = { y: 0, p: 0, idle: 9 };
     const T2 = ROADS[best.t], m = along(best.g, best.g.L / 2), far2 = (d2) => {
       let q = best, e = d2, n3 = 0;
       while (n3++ < 12) {
@@ -8144,23 +10023,23 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
   }
   function setView() {
     P2.view = P2.view ? 0 : 1;
-    look2.y = P2.car ? 0 : look2.y;
-    look2.p = 0;
+    look3.y = P2.car ? 0 : look3.y;
+    look3.p = 0;
   }
   function keyDown(k) {
-    key.add(k);
+    key2.add(k);
     P2.moved ||= /^(w|a|s|d|arrow)/.test(k);
     if (k === "e" || k === "enter") use();
     else if (k === "v" || k === "c") setView();
     else if (k === "f" || k === "h") horn2();
     else if (k === "m" || k === "escape" && !locked) leave();
   }
-  var keyUp = (k) => key.delete(k);
-  var keysClear = () => key.clear();
+  var keyUp = (k) => key2.delete(k);
+  var keysClear = () => key2.clear();
   var turn = (dx, dy, k) => {
-    look2.y = wrap(look2.y - dx * k);
-    look2.p -= dy * k * 0.85;
-    look2.idle = 0;
+    look3.y = wrap(look3.y - dx * k);
+    look3.p -= dy * k * 0.85;
+    look3.idle = 0;
     P2.moved = true;
   };
   function bind(cv) {
@@ -8235,11 +10114,11 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     const ab = $("#st-act");
     ab.addEventListener("pointerdown", () => {
       P2.hb = true;
-      if (P2.foot) key.add(" ");
+      if (P2.foot) key2.add(" ");
     });
     for (const n3 of ["pointerup", "pointercancel", "pointerleave"]) ab.addEventListener(n3, () => {
       P2.hb = false;
-      key.delete(" ");
+      key2.delete(" ");
     });
   }
 
@@ -8251,6 +10130,22 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
       var G4 = N2 + 2 * M3;
       var HALF2 = N2 / 2;
       var AREA2 = 32;
+      var AN2 = N2 / AREA2;
+      var OY2 = HALF2 - 64;
+      var sized3 = [];
+      var onSize2 = (f22) => {
+        sized3.push(f22);
+        f22();
+      };
+      function setSize2(n3 = 128) {
+        if (n3 === N2) return;
+        N2 = n3;
+        G4 = N2 + 2 * M3;
+        HALF2 = N2 / 2;
+        AN2 = N2 / AREA2;
+        OY2 = HALF2 - 64;
+        for (const f22 of sized3) f22();
+      }
       var clamp2 = (v, a, b) => v < a ? a : v > b ? b : v;
       var lerp2 = (a, b, t3) => a + (b - a) * t3;
       var sstep2 = (a, b, v) => {
@@ -8280,7 +10175,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         h = Math.imul(h ^ h >>> 13, 1274126177);
         return ((h ^ h >>> 16) >>> 0) / 4294967296;
       }
-      function vnoise(x, y, s = 0) {
+      function vnoise2(x, y, s = 0) {
         const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi;
         const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
         return lerp2(lerp2(hash22(xi, yi, s), hash22(xi + 1, yi, s), u), lerp2(hash22(xi, yi + 1, s), hash22(xi + 1, yi + 1, s), u), v);
@@ -8288,7 +10183,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
       function fbm2(x, y, s = 0, o = 4) {
         let a = 0.5, r = 0, t3 = 0;
         for (let i = 0; i < o; i++) {
-          r += a * vnoise(x, y, s + i * 17);
+          r += a * vnoise2(x, y, s + i * 17);
           t3 += a;
           a *= 0.5;
           x = x * 2.03 + 11.3;
@@ -8296,42 +10191,210 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         }
         return r / t3 * 2 - 1;
       }
+      var SIZES2 = { 128: "Normal", 256: "Large", 384: "Huge" };
+      var SEA3 = -3;
+      function landFn2(gen3, n3) {
+        const s = gen3.seed | 0, k = n3 / 128, oy = n3 / 2 - 64, W22 = lerp2(0.45, 1.55, gen3.water / 100), H = gen3.hills / 50, r = rng2(s * 131 + 7), dry = gen3.type === "desert", sea2 = { island: 1, islands: 1 }[gen3.type];
+        const ph = r() * 6.28, ph2 = r() * 6.28, hillAt = [], lakes = [], isles = [];
+        for (let i = 0; i < Math.round(3 * k * k); i++) hillAt.push([r() * n3, r() * n3, 9 + r() * 12, 3.5 + r() * 5]);
+        if (dry) for (let i = 0; i < Math.round((2 + 2 * k * k) * W22); i++) lakes.push([i ? r() * n3 : 76, i ? r() * n3 : 64 + oy + (r() - 0.5) * 30, 5 + r() * 6 * W22]);
+        if (gen3.type === "islands") for (let i = 0; i < Math.round(13 * k * k); i++) isles.push([r() * n3, r() * n3, (8 + r() * 13) * lerp2(1.35, 0.7, gen3.water / 100)]);
+        if (gen3.type === "island") for (let i = 0; i < Math.round(3 * k * k); i++) {
+          const a = r() * 6.28, d = n3 * (0.45 + r() * 0.04);
+          isles.push([n3 / 2 + Math.cos(a) * d, n3 / 2 + Math.sin(a) * d, 3 + r() * 4 * k]);
+        }
+        const river = (y) => n3 * 0.62 + 13 * k * Math.sin(y * 0.042 / Math.sqrt(k) + ph) + 4 * Math.sin(y * 0.11 + ph2);
+        const streams = [];
+        if (gen3.type === "valley") for (let i = 0; i < Math.round(2 + 2 * k); i++) {
+          const side2 = i % 2 ? 1 : -1, y = n3 * (0.12 + 0.76 * (i + 0.5) / Math.round(2 + 2 * k));
+          if (side2 < 0 && Math.abs(y - n3 / 2) < 46) continue;
+          streams.push({ side: side2, y, sl: (r() - 0.5) * 0.5, p: r() * 6 });
+        }
+        const line = (d, hw, bed, h) => Math.min(h, lerp2(bed, h, sstep2(hw, hw + 4.5, d)));
+        const ponds = [];
+        if (!dry && !sea2) for (let i = 0; i < Math.round((k * k - 0.6) * 1.6 * W22); i++) ponds.push([r() * n3, r() * n3, 4 + r() * r() * 11]);
+        return (x, y) => {
+          const ox = Math.max(0, -x, x - n3), oy2 = Math.max(0, -y, y - n3), out2 = Math.hypot(ox, oy2);
+          let h = 0.62 + fbm2(x * 0.02, y * 0.02, s) * 1.1 + fbm2(x * 0.07, y * 0.07, s + 5) * 0.16;
+          h = Math.max(h, 0.3 + h * 0.12);
+          const ridge = 1 - Math.abs(fbm2(x * 0.024, y * 0.024, s + 9, 5)), peak = ridge * ridge;
+          if (dry) h += Math.abs(Math.sin(x * 0.11 + y * 0.05 + fbm2(x * 0.02, y * 0.02, s + 33) * 5)) * 0.3;
+          const start2 = 1 - sstep2(0, 12, Math.hypot(Math.max(0, 28 - x, x - 66), Math.max(0, 34 + oy - y, y - 94 - oy)));
+          let up = 0;
+          for (const [a, b, q, t3] of hillAt) {
+            const d = ((x - a) ** 2 + (y - b) ** 2) / (q * q);
+            if (d < 6) up += Math.exp(-d) * t3;
+          }
+          h += up * H * (0.55 + 0.6 * peak) + Math.max(0, fbm2(x * 0.03, y * 0.03, s + 60)) * 1.1 * Math.max(0, H - 0.6);
+          const rim = (f22) => h += sstep2(6, 46, out2) * peak * 21 * f22;
+          if (gen3.type === "delta") {
+            rim(1 - sstep2(n3 * 0.74, n3 * 0.97, y));
+            const hw = (4.2 + sstep2(n3 * 0.6, n3, y) * 6) * W22, rc2 = river(y);
+            h = line(Math.abs(x - rc2), hw, -1.5, h);
+            for (let i = 1; i <= Math.round(k) + (W22 > 1.2 ? 1 : 0); i++) {
+              const y0 = n3 * (0.82 - i * 0.14), side2 = i % 2 ? 1 : -1, t3 = y - y0;
+              if (t3 > -6 && (side2 > 0 || y0 > n3 * 0.5 + 34)) h = line(Math.abs(x - (river(Math.max(y, y0)) + side2 * Math.max(0, t3) * (0.5 + i * 0.12) + 3 * Math.sin(y * 0.09 + i))), 2.6 * W22 * sstep2(-6, 4, t3), -1.3, h);
+            }
+            h = lerp2(h, SEA3, sstep2(-5, 5, y - (n3 * 0.885 + 5 * Math.sin(x * 0.055 + 1) + 4 * fbm2(x * 0.05, 3, s))));
+          } else if (gen3.type === "lake") {
+            rim(1.15);
+            h += sstep2(2, 42, out2) * 4;
+            const cx = n3 * 0.64, cy = n3 * 0.47, a = Math.atan2(y - cy, x - cx), d = Math.hypot(x - cx, y - cy) / ((23 + 6 * fbm2(Math.cos(a) * 1.5 + 2, Math.sin(a) * 1.5, s)) * (0.4 + 0.6 * k) * Math.sqrt(W22));
+            h = lerp2(-1.8, h, sstep2(0.78, 1.08, d));
+            h = line(Math.abs(y - cy - 7 * Math.sin(x * 0.05 + ph)) + (x < cx ? 99 : 0), 1.5 * W22, -0.9, h);
+          } else if (gen3.type === "valley") {
+            h += sstep2(0.3, 0.5, Math.abs(x / n3 - 0.5)) * peak * 9 * H * (x < n3 / 2 ? sstep2(20, 40, Math.abs(y - n3 / 2)) : 1);
+            h += sstep2(2, 46, ox) * peak * 21;
+            const rc2 = river(y), hw = (5 + 1.4 * k) * W22;
+            for (const t3 of streams) {
+              const d = (x - rc2) * t3.side, yy = t3.y + d * t3.sl + 5 * Math.sin(d * 0.07 + t3.p);
+              if (d > 0) h = line(Math.abs(y - yy), 1.6 * W22 * (1 - clamp2(d / (n3 * 0.7), 0, 0.5)), -0.95, h);
+            }
+            h = line(Math.abs(x - rc2), hw, -1.7, h);
+          } else if (gen3.type === "coast") {
+            rim(1 - sstep2(n3 * 0.5, n3 * 0.7, x));
+            const c = n3 * lerp2(0.84, 0.7, gen3.water / 100) + 7 * Math.sin(y * 0.05 + ph) + 8 * fbm2(y * 0.03, 7, s), by = n3 * 0.5 + oy * 0.2, bx = c - 10 * Math.sqrt(k);
+            const bay = Math.hypot((x - bx) / 1.15, y - by) / (15 * Math.sqrt(k) * Math.sqrt(W22)), mouth2 = Math.abs(y - by - 2) / (4.5 + k), head2 = Math.exp(-(((x - c - 3) / 9) ** 2)) * (Math.abs(y - by) < 34 ? 1 : 0);
+            h += head2 * 1.2;
+            h = lerp2(h, SEA3, sstep2(-5, 5, x - c - head2 * 7));
+            h = lerp2(-2.2, h, sstep2(0.8, 1.15, bay));
+            if (x > bx) h = lerp2(-2.2, h, sstep2(0.75, 1.5, mouth2));
+          } else if (dry) {
+            rim(0.8);
+            for (const [a, b, q] of lakes) h = lerp2(-1.4, h, sstep2(0.75, 1.3, Math.hypot(x - a, y - b) / q + fbm2(x * 0.09, y * 0.09, s + 12) * 0.25));
+          } else if (sea2) {
+            const cx = n3 / 2, cy = n3 / 2, a = Math.atan2(y - cy, x - cx);
+            let land22 = 0;
+            if (gen3.type === "island") {
+              land22 = 1 - sstep2(0.86, 1.06, Math.hypot(x - cx, y - cy) / (n3 * 0.4 * lerp2(1.12, 0.88, gen3.water / 100) + n3 * 0.07 * fbm2(Math.cos(a) * 1.4 * Math.sqrt(k) + 4, Math.sin(a) * 1.4 * Math.sqrt(k) + 4, s)));
+              const lag = Math.hypot((x - n3 * 0.66) / 1.5, y - n3 * 0.64) / (10 * Math.sqrt(k) * W22);
+              h = lerp2(-1.3, h, sstep2(0.6, 1.15, lag));
+            } else land22 = 1 - sstep2(0.85, 1.1, Math.hypot((x - 46) / 1.05, (y - cy) / 1.35) / (25 * lerp2(1.15, 0.95, gen3.water / 100)) + fbm2(x * 0.05, y * 0.05, s + 14) * 0.2);
+            for (const [p, q, e] of isles) {
+              const d = Math.hypot(x - p, y - q);
+              if (d < e * 1.6) land22 = Math.max(land22, 1 - sstep2(0.8, 1.15, d / e + fbm2(x * 0.07, y * 0.07, s + 14) * 0.35));
+            }
+            h = lerp2(SEA3, h, land22);
+            const far2 = fbm2(x * 0.03, y * 0.03, s + 30);
+            if (out2 > 14) h = Math.max(h, SEA3 + sstep2(14, 40, out2) * sstep2(0.02, 0.4, far2) * 11 * peak);
+            if (x < -8) h = Math.max(h, lerp2(SEA3, 0.9 + 12 * peak * sstep2(-18, -55, x), sstep2(-8, -16, x)));
+          }
+          for (const [a, b, q] of ponds) {
+            const d = Math.hypot(x - a, y - b);
+            if (d < q * 1.7) h = Math.min(h, lerp2(-1.3, h, sstep2(0.75, 1.3, d / q + fbm2(x * 0.09, y * 0.09, s + 12) * 0.35)));
+          }
+          if (start2 > 0) h = lerp2(h, Math.max(h > 1.5 ? 1.5 - (h - 1.5) * 0.1 : h, 0.42 + fbm2(x * 0.05, y * 0.05, s + 21) * 0.12), start2);
+          if (!sea2) {
+            const way = (1 - sstep2(2.5, 13, Math.abs(y - n3 / 2 - 0.5))) * (1 - sstep2(30, 46, x));
+            if (way > 0) h = lerp2(h, clamp2(h, 0.45, 0.75 + clamp2(x + 64, 0, 64) * 2e-3), way);
+          }
+          return out2 > 44 && h > 0.4 ? lerp2(h, 0.4, sstep2(44, 62, out2)) : h;
+        };
+      }
+      function woods2(gen3, x, y, h) {
+        const s = gen3.seed | 0, f22 = gen3.forest / 50;
+        if (gen3.type === "desert") return h < 0.55 ? 0.35 * f22 : fbm2(x * 0.05, y * 0.05, s + 70) > 0.3 ? 0.1 * f22 : 8e-3;
+        return (sstep2(-0.05, 0.45, fbm2(x * 0.06, y * 0.06, s + 70) + (f22 - 1) * 0.35) * 0.95 + 0.05 + (h > 2 ? 0.35 : 0)) * Math.min(1.15, f22 + 0.1);
+      }
+      var ores2 = (gen3, n3) => {
+        const m = Math.round(11 * (n3 / 128) ** 1.6 * lerp2(0.3, 1.7, gen3.ore / 100) * (gen3.type === "desert" ? 1.4 : 1));
+        return ["stone", "coal", "iron", ...Array.from({ length: m }, (_, i) => ["stone", "rare", "coal", "iron", "stone", "coal", "iron"][(i + (hash22(gen3.seed, 9) * 7 | 0)) % 7])];
+      };
       var MAPS2 = {
         delta: { name: "River delta", text: "A wide river runs south to the sea. Flat, easy land on the west bank.", seed: 7 },
         island: { name: "Lone island", text: "Coast on every side and a long bridge to the mainland. Land is tight.", seed: 21 },
         lake: { name: "Highland lake", text: "A round lake ringed by mountains. Good views, steep edges.", seed: 43 }
       };
+      var AMOUNT2 = { stone: 16e3, coal: 14e3, iron: 12e3, rare: 3600 };
+      var near3 = [];
+      var deposits2 = (map, gen3, size) => {
+        if (near3[0] === map && near3[1] === gen3 && near3[2] === size) return near3[3];
+        const key22 = gen3 ? size + JSON.stringify(gen3) : map;
+        if (!deps2[key22]) deps2[key22] = findOres2(map, gen3, size);
+        near3 = [map, gen3, size, deps2[key22]];
+        return deps2[key22];
+      };
+      var findOres2 = (map, gen3, size) => {
+        const hf = size / 2, oy = hf - 64, at22 = surface2(map, gen3, size), s = gen3 ? gen3.seed : MAPS2[map].seed, r = rng2(s * 977 + 5), L2 = [], flat = (x, y) => {
+          let a = 9, b = -9;
+          for (let v = -2; v <= 2; v += 2) for (let u = -2; u <= 2; u += 2) {
+            const h = at22(Math.round(x + u), Math.round(y + v));
+            a = Math.min(a, h);
+            b = Math.max(b, h);
+          }
+          return a > 0.12 && b - a < 1.5;
+        };
+        const want = gen3 ? ores2(gen3, size) : ["stone", "coal", "iron", "stone", "rare", "coal", "iron", "stone", "coal", "rare", "iron", "stone", "coal", "iron", "rare"];
+        want.forEach((k, n3) => {
+          for (let i = 0; i < 300; i++) {
+            const x = n3 < 3 ? r.i(35, 61) : r.i(5, size - 6), y = n3 < 3 ? r.i(35, 93) + oy : r.i(5, size - 6), far2 = n3 < 3 ? 13 : 11;
+            if (Math.abs(y - hf) < 5 && x < 44 || n3 < 3 && Math.hypot(x - 46, y - hf) < 11 || n3 > 2 && x > 33 && x < 63 && y > 47 + oy && y < 82 + oy || !flat(x, y) || L2.some((d) => Math.hypot(d.x - x, d.y - y) < far2 - (i > 200 ? 3 : 0))) continue;
+            const q = r.r(0.75, 1.35);
+            L2.push({ k, x: x + 0.5, y: y + 0.5, r: +(3.4 * Math.sqrt(q)).toFixed(2), amt: Math.round(AMOUNT2[k] * q / 100) * 100 });
+            break;
+          }
+        });
+        return L2;
+      };
+      var deps2 = {};
+      var wells2 = [];
+      var findPools2 = (map, gen3, size) => {
+        const at22 = surface2(map, gen3, size), s = gen3 ? gen3.seed : MAPS2[map].seed, r = rng2(s * 613 + 17), L2 = [], hf = size / 2, oy = hf - 64, many = (size / 128) ** 1.6, ore = gen3 ? gen3.ore / 50 : 1, dep = deposits2(map, gen3, size), dry = gen3?.type === "desert";
+        const add2 = (k, n3, sea2, a, b, area) => {
+          for (let q = 0; q < n3; q++) for (let i = 0; i < 260; i++) {
+            const [x0, y0, x1, y1] = !q && area ? area : [7, 7, size - 8, size - 8], x = r.i(x0, x1), y = r.i(y0, y1), R32 = r.r(a, b), h = at22(x, y);
+            if (sea2 ? Math.max(h, at22(x + 3, y), at22(x - 3, y), at22(x, y + 3), at22(x, y - 3)) > -0.9 : h < 0.15 || h > 3.5) continue;
+            if (L2.some((d) => Math.hypot(d.x - x, d.y - y) < (d.k === k ? d.r + R32 + 2 : (d.r + R32) * 0.5)) || k === "oil" && !sea2 && dep.some((d) => Math.hypot(d.x - x, d.y - y) < d.r + R32 * 0.7) || k === "oil" && !sea2 && Math.hypot(x - 46, y - hf) < 12) continue;
+            L2.push({ k, x: x + 0.5, y: y + 0.5, r: +R32.toFixed(2), amt: Math.round(R32 * R32 * (k === "water" ? 13 : sea2 ? 620 : 150) / 50) * 50, ...sea2 ? { sea: 1 } : {} });
+            break;
+          }
+        };
+        add2("water", Math.round((dry ? 3 : 5) * many), 0, 7, 12.5, [34, 34 + oy, 62, 94 + oy]);
+        add2("oil", Math.max(1, Math.round(3 * many * (0.3 + 0.7 * ore) * (dry ? 1.8 : 1))), 0, 4, 6.5, [24, 24 + oy, 74, 104 + oy]);
+        add2("oil", Math.round(3 * many * (0.3 + 0.7 * ore)), 1, 5.5, 8.5);
+        return L2;
+      };
       var Q4 = G4 + 1;
+      var surface2 = (map, gen3, n3) => gen3 ? landFn2(gen3, n3) : (x, y) => shape2(map, x, y, MAPS2[map].seed);
       var W2 = {
         map: "delta",
-        H: new Float32Array(Q4 * Q4),
-        road: new Uint8Array(N2 * N2),
-        zone: new Uint8Array(N2 * N2),
-        bid: new Int32Array(N2 * N2),
-        tree: new Uint8Array(N2 * N2),
-        own: new Uint8Array(16),
-        hwy: new Uint8Array(N2 * N2),
-        burnt: new Uint8Array(N2 * N2),
-        water: new Uint8Array(N2 * N2),
-        build: new Uint8Array(N2 * N2),
-        // worked out from the road network (net.js): partly covered by a road, under a bridge; and from buildings
-        // that stand at an angle: partly covered by one
-        edge: new Uint8Array(N2 * N2),
-        over: new Uint8Array(N2 * N2),
-        brim: new Uint8Array(N2 * N2),
+        get dep() {
+          return deposits2(W2.map, W2.gen, N2);
+        },
+        get pools() {
+          const g = W2.gen;
+          if (wells2[0] !== W2.map || wells2[1] !== g || wells2[2] !== N2) wells2 = [W2.map, g, N2, findPools2(W2.map, g, N2)];
+          return wells2[3];
+        },
+        quay: () => void 0,
+        // height beside a stone canal bank, see net.js
+        gen: null,
+        // how the land was made (land.js); null: one of the first three maps, see shape()
+        // H: heights of the tile corners, margin included. road, zone, tree, hwy, burnt, water, build: one value a tile.
+        // bid: the building on it. own: districts. edge, over: worked out from the road network (net.js), partly covered
+        // by a road, under a bridge. brim: partly covered by a building that stands at an angle. wire: under a power line in the air.
+        rigs: 1,
+        // goes up when an oil rig comes or goes
         ver: { terrain: 1, road: 1, zone: 1, tree: 1, own: 1 }
       };
+      onSize2(() => {
+        Q4 = G4 + 1;
+        W2.H = new Float32Array(Q4 * Q4);
+        for (const k of ["road", "zone", "tree", "hwy", "burnt", "water", "build", "edge", "over", "brim", "wire"]) W2[k] = new Uint8Array(N2 * N2);
+        W2.bid = new Int32Array(N2 * N2);
+        W2.own = new Uint8Array(AN2 * AN2);
+      });
       var hi2 = (cx, cy) => (cy + M3) * Q4 + cx + M3;
       var corner3 = (cx, cy) => W2.H[hi2(cx, cy)];
-      function shape(map, x, y, s) {
+      function shape2(map, x, y, s) {
         let h = 0.62 + fbm2(x * 0.02, y * 0.02, s) * 1.1 + fbm2(x * 0.07, y * 0.07, s + 5) * 0.16;
         h = Math.max(h, 0.3 + h * 0.12);
-        const ox = Math.max(0, -x, x - N2), oy = Math.max(0, -y, y - N2), out = Math.hypot(ox, oy);
+        const ox = Math.max(0, -x, x - N2), oy = Math.max(0, -y, y - N2), out2 = Math.hypot(ox, oy);
         const ridge = 1 - Math.abs(fbm2(x * 0.024, y * 0.024, s + 9, 5));
         const peak = ridge * ridge;
         if (map === "delta") {
           const rc2 = 80 + 13 * Math.sin(y * 0.042 + 0.6) + 4 * Math.sin(y * 0.11), hw = 4.2 + sstep2(80, 125, y) * 6;
-          h += sstep2(6, 46, out) * peak * 21 * (1 - sstep2(95, 125, y));
+          h += sstep2(6, 46, out2) * peak * 21 * (1 - sstep2(95, 125, y));
           h += Math.exp(-((x - 14) ** 2 + (y - 18) ** 2) / 210) * 6.5 * (0.6 + 0.5 * peak) + Math.exp(-((x - 116) ** 2 + (y - 40) ** 2) / 170) * 5 * (0.6 + 0.5 * peak);
           h = lerp2(-1.5, h, sstep2(hw, hw + 4.5, Math.abs(x - rc2)));
           const yc = 113 + 5 * Math.sin(x * 0.055 + 1) + 4 * fbm2(x * 0.05, 3, s);
@@ -8343,52 +10406,55 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
           h = lerp2(-1.1, h, sstep2(0.6, 1.15, lag));
           h = lerp2(h, -3, sstep2(0.86, 1.06, r));
           const far2 = fbm2(x * 0.03, y * 0.03, s + 30);
-          if (out > 14) h = Math.max(h, -3 + sstep2(14, 40, out) * sstep2(0.02, 0.4, far2) * 11 * peak);
+          if (out2 > 14) h = Math.max(h, -3 + sstep2(14, 40, out2) * sstep2(0.02, 0.4, far2) * 11 * peak);
           if (x < -8) h = Math.max(h, lerp2(-3, 0.9 + 12 * peak * sstep2(-18, -55, x), sstep2(-8, -16, x)));
         } else {
           const a = Math.atan2(y - 60, x - 82), r = Math.hypot(x - 82, y - 60) / (23 + 6 * fbm2(Math.cos(a) * 1.5 + 2, Math.sin(a) * 1.5, s));
-          h += sstep2(2, 42, out) * (peak * 24 + 5);
+          h += sstep2(2, 42, out2) * (peak * 24 + 5);
           h += sstep2(0, 0.5, fbm2(x * 0.028, y * 0.028, s + 60)) * 4 * sstep2(1.6, 2.4, r) * sstep2(30, 60, Math.hypot(x - 45, y - 64));
           h = lerp2(-1.8, h, sstep2(0.78, 1.08, r));
         }
         if (x < 2 && map !== "island") h = lerp2(Math.min(h, 0.75 + (x + 64) * 2e-3), h, sstep2(2.5, 13, Math.abs(y - 64.5)) * sstep2(2, -8, x) + (1 - sstep2(2, -8, x)));
-        return out > 44 && h > 0.4 ? lerp2(h, 0.4, sstep2(44, 62, out)) : h;
+        return out2 > 44 && h > 0.4 ? lerp2(h, 0.4, sstep2(44, 62, out2)) : h;
       }
       function refreshTiles2(x0 = 0, y0 = 0, x1 = N2 - 1, y1 = N2 - 1) {
         for (let y = Math.max(0, y0); y <= Math.min(N2 - 1, y1); y++) for (let x = Math.max(0, x0); x <= Math.min(N2 - 1, x1); x++) {
           const a = corner3(x, y), b = corner3(x + 1, y), c = corner3(x, y + 1), d = corner3(x + 1, y + 1);
           const mn = Math.min(a, b, c, d), mx = Math.max(a, b, c, d), i = idx2(x, y);
-          W2.water[i] = mn < -0.06 && !W2.road[i] && !W2.edge[i] ? 1 : 0;
+          W2.water[i] = mn < -0.06 && !W2.road[i] && W2.edge[i] !== 1 ? 1 : 0;
           W2.build[i] = mn > 0.06 && mx - mn < 0.62 ? 1 : 0;
         }
       }
-      function generate2(map) {
+      function generate2(map, gen3) {
         W2.map = map;
-        const s = MAPS2[map].seed;
-        for (let j = 0; j < Q4; j++) for (let i = 0; i < Q4; i++) W2.H[j * Q4 + i] = shape(map, i - M3, j - M3, s);
+        W2.gen = gen3 || null;
+        const s = gen3 ? gen3.seed : MAPS2[map].seed, at22 = surface2(map, W2.gen, N2);
+        for (let j = 0; j < Q4; j++) for (let i = 0; i < Q4; i++) W2.H[j * Q4 + i] = at22(i - M3, j - M3);
         for (const k of ["road", "zone", "bid", "tree", "own", "hwy", "burnt", "edge", "over", "brim"]) W2[k].fill(0);
         refreshTiles2();
         for (let y = 0; y < N2; y++) for (let x = 0; x < N2; x++) {
           const i = idx2(x, y);
           if (W2.water[i] || corner3(x, y) < 0.16) continue;
-          const f22 = fbm2(x * 0.06, y * 0.06, s + 70), start2 = Math.hypot(x - 46, (y - 64) * 0.8);
+          const f22 = fbm2(x * 0.06, y * 0.06, s + 70), start2 = Math.hypot(x - 46, (y - HALF2) * 0.8);
           let d = sstep2(-0.05, 0.45, f22) * 0.95 + 0.05;
-          if (corner3(x, y) > 2) d += 0.35;
+          if (gen3) d = woods2(gen3, x, y, corner3(x, y));
+          else if (corner3(x, y) > 2) d += 0.35;
           if (start2 < 26) d *= 0.3;
           const r = hash22(x, y, s + 3);
           if (r < d) W2.tree[i] = 1 + (hash22(x, y, s + 4) < d ? 1 : 0) + (hash22(x, y, s + 5) < d * 0.8 ? 1 : 0);
         }
+        W2.tree0 = gen3 ? W2.tree.slice() : null;
         for (let x = 0; x <= 40; x++) {
-          const i = idx2(x, 64);
+          const i = idx2(x, HALF2);
           W2.road[i] = 3;
           W2.hwy[i] = 1;
           W2.tree[i] = 0;
         }
-        W2.own[1 * 4 + 1] = 1;
-        W2.own[2 * 4 + 1] = 1;
+        W2.own[(AN2 / 2 - 1) * AN2 + 1] = 1;
+        W2.own[AN2 / 2 * AN2 + 1] = 1;
         for (const k in W2.ver) W2.ver[k]++;
       }
-      var owned2 = (x, y) => inMap2(x, y) && W2.own[(y / AREA2 | 0) * 4 + (x / AREA2 | 0)] === 1;
+      var owned2 = (x, y) => inMap2(x, y) && W2.own[(y / AREA2 | 0) * AN2 + (x / AREA2 | 0)] === 1;
       function lotHeight2(x, y, w, d) {
         let m = -9;
         for (let j = y; j <= y + d; j++) for (let i = x; i <= x + w; i++) m = Math.max(m, corner3(i, j));
@@ -8411,6 +10477,24 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         { id: 9, name: "One-way highway", cost: 210, up: 1.4, cap: 4100, sp: 2.8, hw: 0.4, tw: 0.48, f: 3, b: 0, med: 0, cls: 3, zone: 0, util: 1, lvl: 3, text: "Three fast lanes in one direction. Build two side by side, with ramps for exits." },
         { id: 10, name: "Roundabout", cost: 120, up: 0.9, cap: 1300, sp: 0.95, hw: 0.2, tw: 0.36, f: 1, b: 0, med: 0, cls: 2, walk: 1, zone: 0, util: 1, hide: 1, text: "" },
         { id: 11, name: "Large roundabout", cost: 170, up: 1.3, cap: 2400, sp: 1.1, hw: 0.3, tw: 0.46, f: 2, b: 0, med: 0, cls: 2, walk: 1, zone: 0, util: 1, hide: 1, text: "" }
+      ];
+      var WAYS2 = [
+        null,
+        { id: 1, name: "Stream", hw: 1.5, cost: 70, bed: -0.9, ship: 1, text: "A small river with sandy banks." },
+        { id: 2, name: "River", hw: 3, cost: 160, bed: -1.3, ship: 2, text: "Wide enough for ferries and fishing boats." },
+        { id: 3, name: "Great river", hw: 5.5, cost: 340, bed: -1.7, ship: 3, lvl: 3, text: "Deep and wide: cargo ships can sail up it." },
+        { id: 4, name: "Canal", hw: 1, cost: 130, bed: -1, ship: 1, wall: 1, text: "Two tiles wide between stone quays. Homes along it gain value." },
+        { id: 5, name: "Broad canal", hw: 1.75, cost: 220, bed: -1.1, ship: 2, wall: 1, text: "Stone quays, and room for ferries and fishing boats." },
+        { id: 6, name: "Ship canal", hw: 3, cost: 420, bed: -1.5, ship: 3, wall: 1, lvl: 3, text: "Brings cargo ships deep into the city." }
+      ];
+      var LINES2 = [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        { id: 6, n: "Oil pipeline", m: "oil", cap: 900, u: "t", cost: 55, up: 0.6, text: "Joins wells and rigs to a refinery, tank, harbour or street. Piped wells give 10% more and need no trucks." }
       ];
       var ZONES2 = [
         null,
@@ -8452,6 +10536,32 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         bus: { c: "transit", n: "Bus depot", w: 2, d: 2, cost: 6e3, up: 220, cov: ["transit", 28, 0.7], lvl: 3, t: "Takes about a third of trips off nearby roads." },
         metro: { c: "transit", n: "Metro station", w: 1, d: 1, cost: 9e3, up: 260, cov: ["transit", 16, 1], lvl: 5, t: "Best in pairs: each station serves the streets around it." },
         airport: { c: "transit", n: "Airport", w: 7, d: 4, cost: 95e3, up: 1600, noise: [12, 0.8], tour: 900, lvl: 8, one: 1, t: "Planes, visitors and noise. Boosts shops and offices." },
+        quarry: { c: "trade", n: "Quarry", w: 3, d: 3, cost: 7500, up: 190, ore: ["stone"], make: ["stone", 0], jobs: 35, noise: [6, 0.4], pol: [5, 0.2], t: "Digs stone out of a stone deposit. The deposit runs out one day." },
+        mine: { c: "trade", n: "Mine", w: 3, d: 3, cost: 11e3, up: 260, ore: ["coal", "iron", "rare"], make: ["coal", 0], jobs: 60, noise: [6, 0.35], pol: [7, 0.35], lvl: 2, t: "Brings up whatever lies below: coal, iron or rare metals." },
+        forestry: { c: "trade", n: "Forestry camp", w: 2, d: 2, cost: 4200, up: 90, wood: 1, make: ["timber", 62], jobs: 14, t: "Cuts and replants the woods around it. More trees within 8 tiles, more timber." },
+        farm: { c: "trade", n: "Farm", w: 4, d: 3, cost: 5200, up: 110, crop: 1, make: ["crops", 78], jobs: 16, t: "Busiest from spring to the autumn harvest. Smoke in the air spoils the crop." },
+        depot: { c: "trade", n: "Trade depot", w: 3, d: 2, cost: 8e3, up: 120, jobs: 20, noise: [4, 0.25], lvl: 2, t: "Sells at full market price instead of 70%, stores more, and brings contracts from other towns." },
+        gridlink: { c: "trade", n: "Power exchange", w: 2, d: 2, cost: 7500, up: 60, lvl: 3, t: "Sells up to 300 MW of spare power to the neighbours, and buys some when you run short." },
+        waterlink: { c: "trade", n: "Water main", w: 2, d: 1, cost: 5500, up: 50, lvl: 3, t: "Pipes up to 1,500 kL of spare water to dry towns down the road." },
+        furniture: { c: "trade", n: "Furniture works", w: 3, d: 2, cost: 14e3, up: 320, use: { timber: 60 }, make: ["furniture", 44], jobs: 55, noise: [4, 0.25], lvl: 3, t: "Turns timber into furniture worth far more." },
+        foodworks: { c: "trade", n: "Food works", w: 3, d: 3, cost: 14e3, up: 300, use: { crops: 75 }, alt: { crops: "fish" }, make: ["food", 54], jobs: 60, noise: [4, 0.2], lvl: 3, t: "Turns crops or fish into packed food." },
+        steel: { c: "trade", n: "Steelworks", w: 4, d: 3, cost: 36e3, up: 780, use: { iron: 80, coal: 50 }, make: ["steel", 78], jobs: 140, pol: [10, 0.8], noise: [7, 0.5], lvl: 5, t: "Iron and coal in, steel out. Pays well and smokes a lot." },
+        oilwell: { c: "trade", n: "Oil well", w: 1, d: 1, cost: 6500, up: 110, pool: "oil", make: ["oil", 46], jobs: 8, noise: [3, 0.25], pol: [3, 0.14], lvl: 2, t: "A nodding pump over an oil field. The field runs dry one day." },
+        oilrig: { c: "trade", n: "Oil rig", w: 3, d: 3, rig: 1, cost: 72e3, up: 1250, pool: "oil", make: ["oil", 360], jobs: 60, lvl: 6, t: "Drills under the sea. Its oil comes ashore by pipeline, or by tanker if you have a cargo harbour." },
+        refinery: { c: "trade", n: "Refinery", w: 4, d: 3, cost: 34e3, up: 640, use: { oil: 150 }, make: ["fuel", 115], jobs: 90, pol: [9, 0.7], noise: [6, 0.4], lvl: 4, t: "Turns oil into fuel. Smokes day and night." },
+        plastics: { c: "trade", n: "Plastics plant", w: 3, d: 3, cost: 24e3, up: 380, use: { oil: 65 }, make: ["plastics", 42], jobs: 75, pol: [6, 0.4], noise: [4, 0.25], lvl: 5, t: "Turns oil into plastics, worth four times as much." },
+        oiltank: { c: "trade", n: "Oil tanks", w: 2, d: 2, cost: 5200, up: 40, store: 5e3, lvl: 3, t: "Room for 5,000 t of oil, fuel and plastics, to sell when prices are high." },
+        oilcave: { c: "trade", n: "Underground oil store", w: 2, d: 2, cost: 15e3, up: 70, store: 25e3, lvl: 5, t: "Salt caverns with room for 25,000 t of oil, fuel and plastics. Hardly seen from above." },
+        hotel: { c: "trade", n: "Grand hotel", w: 2, d: 2, cost: 18e3, up: 240, tour: 140, beds: 1, jobs: 45, lvl: 5, t: "Visitors stay longer and spend 12% more. Up to four hotels help." },
+        datacentre: { c: "trade", n: "Data centre", w: 3, d: 3, cost: 48e3, up: 700, earn: 2700, draw: 60, wash: 320, jobs: 30, lvl: 6, t: "Rents out computing to the world. Uses 60 MW and wants an educated city." },
+        convention: { c: "trade", n: "Convention centre", w: 4, d: 3, cost: 52e3, up: 620, tour: 450, park: [8, 0.3], jobs: 40, lvl: 6, one: 1, t: "Fairs and congresses every few months. A pleasant, safe city draws bigger ones." },
+        electronics: { c: "trade", n: "Electronics plant", w: 3, d: 3, cost: 6e4, up: 900, use: { rare: 22, steel: 10 }, late: 1, make: ["electronics", 27], jobs: 150, lvl: 7, t: "Rare metals and steel become the most valuable goods of all." },
+        // dock: the biggest ship it takes (see SHIP in nav.js); sea: needs a way to the open sea. Its back faces the water.
+        ferry: { c: "port", n: "Ferry stop", w: 2, d: 1, cost: 7e3, up: 170, dock: 2, cov: ["transit", 18, 0.8], lvl: 2, t: "Boats sail between stops that share the same water, so people can cross without a road. Build at least two." },
+        fishery: { c: "port", n: "Fishing harbour", w: 3, d: 2, cost: 9e3, up: 150, dock: 1, make: ["fish", 85], jobs: 32, noise: [4, 0.2], pol: [3, 0.12], t: "Sells its catch, or sends it to a food works. Too many boats and the fish run out." },
+        marina: { c: "port", n: "Marina", w: 3, d: 2, cost: 15e3, up: 190, dock: 1, park: [10, 0.7], tour: 170, jobs: 12, lvl: 4, t: "Moorings for sailing boats. Visitors and neighbours love it." },
+        harbour: { c: "port", n: "Cargo harbour", w: 5, d: 3, cost: 38e3, up: 560, dock: 3, sea: 1, jobs: 95, noise: [7, 0.45], pol: [5, 0.25], lvl: 3, t: "Ships pay 15% more than trucks and take far bigger loads. They bring in what your works lack at a lower price, and take trucks off the highway." },
+        cruise: { c: "port", n: "Cruise terminal", w: 5, d: 2, cost: 72e3, up: 950, dock: 3, sea: 1, tour: 1100, jobs: 60, noise: [5, 0.2], lvl: 6, t: "White ships full of visitors. They spend more in a clean, safe and pretty city." },
         cityhall: { c: "marks", n: "City hall", w: 3, d: 3, cost: 12e3, up: 120, park: [14, 0.6], lvl: 3, one: 1, happy: 3, t: "Civic pride. Unlocks city policies." },
         wheel: { c: "marks", n: "Ferris wheel", w: 2, d: 2, cost: 16e3, up: 140, park: [12, 0.8], tour: 180, lvl: 4, one: 1, t: "A slow turn above the rooftops. Lovely at night." },
         museum: { c: "marks", n: "Modern museum", w: 3, d: 3, cost: 26e3, up: 260, park: [14, 0.85], tour: 320, lvl: 6, one: 1, t: "Odd angles, famous visitors." },
@@ -8480,26 +10590,171 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         green: { n: "Clean air rules", t: "Industry pollutes 35% less and pays 10% less tax.", per: 0.04 },
         shops: { n: "Late opening", t: "Shops earn 12% more; nights are noisier.", per: 0.03 }
       };
-      var net2 = { n: /* @__PURE__ */ new Map(), s: /* @__PURE__ */ new Map(), rb: [], nid: 1, ver: 1 };
+      var GOODS2 = {
+        stone: { n: "Stone", u: "t", p: 6, dig: 115, m: 900 },
+        coal: { n: "Coal", u: "t", p: 9, dig: 100, m: 900 },
+        iron: { n: "Iron ore", u: "t", p: 12, dig: 85, m: 800 },
+        rare: { n: "Rare metals", u: "t", p: 55, dig: 23, m: 160 },
+        timber: { n: "Timber", u: "t", p: 8, m: 600 },
+        crops: { n: "Crops", u: "t", p: 7, m: 900 },
+        fish: { n: "Fish", u: "t", p: 10, m: 520 },
+        furniture: { n: "Furniture", u: "t", p: 30, m: 320 },
+        food: { n: "Packed food", u: "t", p: 24, m: 420 },
+        steel: { n: "Steel", u: "t", p: 44, m: 480 },
+        electronics: { n: "Electronics", u: "t", p: 150, m: 180 },
+        goods: { n: "Everyday goods", u: "t", p: 14, m: 9e3 },
+        oil: { n: "Oil", u: "t", p: 13, m: 900 },
+        fuel: { n: "Fuel", u: "t", p: 34, m: 420 },
+        plastics: { n: "Plastics", u: "t", p: 52, m: 240 },
+        power: { n: "Electricity", u: "MW", p: 5.6, m: 1300 },
+        water: { n: "Water", u: "kL", p: 0.25, m: 8e3 }
+      };
+      var MARKET2 = (g) => GOODS2[g].m;
+      var TOWNS2 = ["Port Harrow", "Eastmere", "Kestrel Bay", "Stonebridge", "Aldham"];
+      var len2 = (l) => Math.hypot(l.x1 - l.x0, l.y1 - l.y0);
+      function plugs2(s, m) {
+        const c = S2[s];
+        if (!c) return false;
+        if (m === "power") return !!(c.power || c.hub || s === "gridlink");
+        if (m === "water") return !!(c.water || c.tank || s === "waterlink");
+        if (m === "sewer") return !!c.sewage;
+        return !!(c.pool === "oil" || c.store || c.use?.oil || c.burn || s === "harbour" || s === "depot");
+      }
+      var carries2 = (m) => (s) => s.k === 0 && (m === "oil" || ROADS2[s.t].util);
+      function joint2(x, y, m) {
+        const b = at3(x, y);
+        if (b?.s && plugs2(b.s, m)) return { b };
+        if (m === "power") return {};
+        const n3 = nearest2(x, y, 1.1, carries2(m));
+        return n3 && n3.d < ROADS2[n3.seg.t].tw + 0.15 ? { s: n3.seg } : {};
+      }
+      var spot2 = (x, y) => "p" + Math.round(x * 50) + "," + Math.round(y * 50);
+      var nodeOf = (x, y, m) => {
+        const j = joint2(x, y, m);
+        return j.b ? "b" + j.b.id : j.s ? "r" + (m === "oil" ? j.s.cm : j.s.um) : spot2(x, y);
+      };
+      function links2(m) {
+        const E2 = [], hubs = /* @__PURE__ */ new Set();
+        for (const l of net2.li) if (LINES2[l.t].m === m) {
+          const a = nodeOf(l.x0, l.y0, m), b = nodeOf(l.x1, l.y1, m);
+          for (const k of [a, b]) if (k[0] === "b") hubs.add(+k.slice(1));
+          if (a !== b) E2.push({ a, b, cap: LINES2[l.t].cap, id: l.id });
+        }
+        for (const id of hubs) {
+          const b = C22.b.get(id), r = m === "oil" ? b.net : b.un;
+          if (r) E2.push({ a: "b" + id, b: "r" + r, cap: live2(b) ? S2[b.s].hub || 1e9 : 0, id: 0 });
+        }
+        return { E: E2, hubs };
+      }
+      function groups2(E2) {
+        const up = /* @__PURE__ */ new Map(), top2 = (a) => {
+          while (up.get(a) !== a) a = up.get(a);
+          return a;
+        };
+        for (const e of E2) {
+          for (const k of [e.a, e.b]) if (!up.has(k)) up.set(k, k);
+          up.set(top2(e.a), top2(e.b));
+        }
+        const o = /* @__PURE__ */ new Map();
+        for (const k of up.keys()) o.set(k, top2(k));
+        return o;
+      }
+      function wireTiles2() {
+        W2.wire.fill(0);
+        for (const l of net2.li) if (LINES2[l.t].air) {
+          const L2 = len2(l), n3 = Math.ceil(L2 * 2);
+          for (let i = 0; i <= n3; i++) {
+            const x = l.x0 + (l.x1 - l.x0) * i / n3, y = l.y0 + (l.y1 - l.y0) * i / n3;
+            for (const [a, b] of [[-0.3, -0.3], [0.3, -0.3], [-0.3, 0.3], [0.3, 0.3]]) if (inMap2(Math.floor(x + a), Math.floor(y + b))) W2.wire[idx2(Math.floor(x + a), Math.floor(y + b))] = 1;
+          }
+        }
+      }
+      var net2 = { n: /* @__PURE__ */ new Map(), s: /* @__PURE__ */ new Map(), rb: [], cn: [], li: [], nid: 1, ver: 1 };
       var OVERWATER2 = 0.45;
       var LIFT2 = 0.035;
       var PI2 = Math.PI;
       var CELL3 = 4;
-      var CW2 = G4 / CELL3;
-      var hash4 = Array.from({ length: CW2 * CW2 }, () => []);
+      var CW2;
+      var hash4;
+      onSize2(() => {
+        CW2 = G4 / CELL3;
+        hash4 = Array.from({ length: CW2 * CW2 }, () => []);
+      });
       var list3 = [];
       function land2(u, v) {
         const fx = clamp2(u + M3, 0, G4 - 1e-3), fy = clamp2(v + M3, 0, G4 - 1e-3), x = fx | 0, y = fy | 0, a = fx - x, b = fy - y, H = W2.H, q = G4 + 1, i = y * q + x;
         return (H[i] * (1 - a) + H[i + 1] * a) * (1 - b) + (H[i + q] * (1 - a) + H[i + q + 1] * a) * b;
       }
       function softLand2(u, v, r = 1.3) {
-        let s = land2(u, v) * 2, n3 = 2;
+        const at22 = net2.cn.length ? (a, b) => quay2(a, b) ?? land2(a, b) : land2;
+        let s = at22(u, v) * 2, n3 = 2;
         for (let k = 0; k < 8; k++) {
-          s += land2(u + Math.cos(k * PI2 / 4) * r, v + Math.sin(k * PI2 / 4) * r);
+          s += at22(u + Math.cos(k * PI2 / 4) * r, v + Math.sin(k * PI2 / 4) * r);
           n3++;
         }
         return s / n3;
       }
+      var BED2 = 0.75;
+      function wayShape2(c) {
+        if (!c.g) {
+          c.g = curveTable2({ x: c.x0, y: c.y0 }, { x: c.cx, y: c.cy }, { x: c.x1, y: c.y1 });
+          c.box = [Math.min(...c.g.X), Math.min(...c.g.Y), Math.max(...c.g.X), Math.max(...c.g.Y)];
+        }
+        return c.g;
+      }
+      function channel2(u, v, most = 3, ok) {
+        let f22 = 1e9, way = null;
+        for (const c of net2.cn) {
+          if (ok && !ok(c)) continue;
+          const g = wayShape2(c), r = WAYS2[c.t].hw + most, b = c.box;
+          if (u < b[0] - r || v < b[1] - r || u > b[2] + r || v > b[3] + r) continue;
+          const d = project2(g, u, v).d - WAYS2[c.t].hw;
+          if (d < f22) {
+            f22 = d;
+            way = c;
+          }
+        }
+        return f22 > most ? null : { f: f22, way };
+      }
+      var walled2 = (c) => WAYS2[c.t].wall;
+      var bankV2 = "";
+      var bankM2 = /* @__PURE__ */ new Map();
+      function bankCorner2(x, y) {
+        const v = net2.ver + "," + W2.ver.terrain;
+        if (v !== bankV2) {
+          bankV2 = v;
+          bankM2.clear();
+        }
+        const i = hi2(x, y), at22 = channel2(x, y, BED2, walled2);
+        if (!at22 || at22.f >= BED2) return W2.H[i];
+        if (bankM2.has(i)) return bankM2.get(i);
+        let s = 0, w = 0, wet22 = 0;
+        for (let b = -3; b <= 3; b++) for (let a = -3; a <= 3; a++) {
+          const h2 = W2.H[hi2(clamp2(x + a, -M3, N2 + M3), clamp2(y + b, -M3, N2 + M3))];
+          if ((channel2(x + a, y + b, BED2, walled2)?.f ?? 9) < BED2) continue;
+          const q = 1 / (a * a + b * b) ** 2;
+          if (h2 < 0.05) {
+            wet22 += q;
+            continue;
+          }
+          s += h2 * q;
+          w += q;
+        }
+        let h = w > wet22 ? s / w : W2.H[i];
+        for (const r of around2(x, y, 1.6)) if (r.k === 0) {
+          const p = project2(r.g, x, y);
+          if (p.d < ROADS2[r.t].tw + 1.1) h = Math.min(h, high2(r, p.s) - LIFT2);
+        }
+        bankM2.set(i, h);
+        return h;
+      }
+      function quay2(u, v) {
+        const c = channel2(u, v, 2.2, walled2);
+        if (!c || c.f < 0) return void 0;
+        const x = Math.floor(u), y = Math.floor(v), a = u - x, b = v - y;
+        return (bankCorner2(x, y) * (1 - a) + bankCorner2(x + 1, y) * a) * (1 - b) + (bankCorner2(x, y + 1) * (1 - a) + bankCorner2(x + 1, y + 1) * a) * b;
+      }
+      W2.quay = (u, v) => net2.cn.length ? quay2(u, v) : void 0;
       var bez2 = (p, a, c, b, t3) => {
         const s = 1 - t3;
         p[0] = s * s * a.x + 2 * s * t3 * c.x + t3 * t3 * b.x;
@@ -8567,9 +10822,9 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
       }
       var cellOf2 = (v) => clamp2((v + M3) / CELL3 | 0, 0, CW2 - 1);
       function around2(u, v, r = 0) {
-        const out = /* @__PURE__ */ new Set();
-        for (let y = cellOf2(v - r); y <= cellOf2(v + r); y++) for (let x = cellOf2(u - r); x <= cellOf2(u + r); x++) for (const s of hash4[y * CW2 + x]) out.add(s);
-        return out;
+        const out2 = /* @__PURE__ */ new Set();
+        for (let y = cellOf2(v - r); y <= cellOf2(v + r); y++) for (let x = cellOf2(u - r); x <= cellOf2(u + r); x++) for (const s of hash4[y * CW2 + x]) out2.add(s);
+        return out2;
       }
       function nearest2(u, v, max, ok) {
         let b = null;
@@ -8584,6 +10839,8 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         net2.n.clear();
         net2.s.clear();
         net2.rb = [];
+        net2.cn = [];
+        net2.li = [];
         net2.nid = 1;
       }
       function addNode2(x, y, h, more) {
@@ -8596,7 +10853,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         net2.s.set(s.id, s);
         return s;
       }
-      var mid2 = (p, q, t3) => ({ x: lerp2(p.x, q.x, t3), y: lerp2(p.y, q.y, t3) });
+      var mid3 = (p, q, t3) => ({ x: lerp2(p.x, q.x, t3), y: lerp2(p.y, q.y, t3) });
       function param2(a, c, b, g, d) {
         const p = along2(g, d);
         if (g.straight) return clamp2(d / g.L, 0, 1);
@@ -8623,7 +10880,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         return clamp2((lo + up) / 2, 0, 1);
       }
       function splitSeg2(s, d, h) {
-        const a = net2.n.get(s.a), b = net2.n.get(s.b), c = { x: s.cx, y: s.cy }, t3 = param2(a, c, b, shapeOf2(s), d), p = mid2(a, c, t3), q = mid2(c, b, t3), m = mid2(p, q, t3), y = h ?? (s.ha === void 0 ? lerp2(a.h, b.h, t3) : high2(s, d));
+        const a = net2.n.get(s.a), b = net2.n.get(s.b), c = { x: s.cx, y: s.cy }, t3 = param2(a, c, b, shapeOf2(s), d), p = mid3(a, c, t3), q = mid3(c, b, t3), m = mid3(p, q, t3), y = h ?? (s.ha === void 0 ? lerp2(a.h, b.h, t3) : high2(s, d));
         const n3 = addNode2(m.x, m.y, y), more = { hwy: s.hwy, ring: s.ring, nm: s.nm, ld: s.ld.slice() };
         net2.s.delete(s.id);
         const s1 = addSeg2(a, n3, p.x, p.y, s.t, s.k, more), s2 = addSeg2(n3, b, q.x, q.y, s.t, s.k, { ...more, ld: s.ld.slice() });
@@ -8637,14 +10894,14 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         return n3;
       }
       function shapeOf2(s) {
-        const a = net2.n.get(s.a), b = net2.n.get(s.b), key2 = `${a.x},${a.y},${s.cx},${s.cy},${b.x},${b.y}`;
-        if (s.key !== key2) {
-          s.key = key2;
+        const a = net2.n.get(s.a), b = net2.n.get(s.b), key22 = `${a.x},${a.y},${s.cx},${s.cy},${b.x},${b.y}`;
+        if (s.key !== key22) {
+          s.key = key22;
           s.g = curveTable2(a, { x: s.cx, y: s.cy }, b);
         }
         return s.g;
       }
-      var turnTo2 = (a, b) => {
+      var turnTo3 = (a, b) => {
         let d = b - a;
         while (d > PI2) d -= 2 * PI2;
         while (d < -PI2) d += 2 * PI2;
@@ -8717,7 +10974,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
               if (th2 <= 0) th2 += 2 * PI2;
               if (th2 < 0.75) n3.slips++;
               for (let e = q + 1; e < d; e++) {
-                const u = Math.abs(turnTo2(A2[q].ang + PI2, A2[e].ang)) - (A2[q].T.cls + A2[e].T.cls) * 0.03;
+                const u = Math.abs(turnTo3(A2[q].ang + PI2, A2[e].ang)) - (A2[q].T.cls + A2[e].T.cls) * 0.03;
                 if (u < off) {
                   off = u;
                   main = [A2[q], A2[e]];
@@ -8738,7 +10995,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
           n3.ring = A2.some((p) => p.s.ring);
           n3.bend = 0;
           if (d === 2) {
-            n3.bend = Math.abs(turnTo2(A2[0].ang + PI2, A2[1].ang));
+            n3.bend = Math.abs(turnTo3(A2[0].ang + PI2, A2[1].ang));
             const same = A2[0].s.t === A2[1].s.t;
             n3.kind = n3.bend < 0.05 && same ? "run" : same ? "bend" : "join";
             for (const p of A2) {
@@ -8787,7 +11044,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
             for (const p of A2) if (p.sg < 0) {
               let q = null, b = 0.75;
               for (const r of A2) if (r !== p && r.sg < 0) {
-                const e = Math.abs(turnTo2(p.ang + PI2, r.ang));
+                const e = Math.abs(turnTo3(p.ang + PI2, r.ang));
                 if (e < b) {
                   b = e;
                   q = r;
@@ -8813,16 +11070,16 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
       function control2(n3) {
         if (n3.kind !== "cross") return 0;
         if (n3.ring) return 4;
-        const A2 = n3.arms, top2 = Math.max(...A2.map((p) => p.T.cls)), low = Math.min(...A2.map((p) => p.T.cls));
+        const A2 = n3.arms, top2 = Math.max(...A2.map((p) => p.T.cls)), low22 = Math.min(...A2.map((p) => p.T.cls));
         const ins = A2.filter((p) => p.T.b || p.end === 1).length, outs = A2.filter((p) => p.T.b || p.end === 0).length;
         if (ins < 2) return 0;
         if (outs < 2) return 2;
         if (n3.lt === 1) return 1;
         if (n3.slips && n3.lt !== 2 && A2.length === 3) return 2;
-        if (n3.lt === 2) return top2 > low ? 2 : 3;
+        if (n3.lt === 2) return top2 > low22 ? 2 : 3;
         if (top2 === 3) return 2;
         if (top2 === 2) return 1;
-        return top2 > low ? 2 : 3;
+        return top2 > low22 ? 2 : 3;
       }
       var onGrid2 = (s) => {
         if (!s.g.straight) return 0;
@@ -8860,6 +11117,14 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
           }
         }
         for (const o of net2.rb) for (let y = Math.floor(o.y - o.r); y <= o.y + o.r; y++) for (let x = Math.floor(o.x - o.r); x <= o.x + o.r; x++) if (inMap2(x, y) && Math.hypot(x + 0.5 - o.x, y + 0.5 - o.y) < o.r && !W2.road[idx2(x, y)]) W2.edge[idx2(x, y)] = 1;
+        wireTiles2();
+        for (const c of net2.cn) if (walled2(c)) {
+          const g = wayShape2(c), r = WAYS2[c.t].hw + 1.2, [x0, y0, x1, y1] = c.box;
+          for (let y = Math.max(0, Math.floor(y0 - r)); y <= Math.min(N2 - 1, y1 + r); y++) for (let x = Math.max(0, Math.floor(x0 - r)); x <= Math.min(N2 - 1, x1 + r); x++) {
+            const i = idx2(x, y);
+            if (!W2.road[i] && !W2.edge[i] && project2(g, x + 0.5, y + 0.5).d < WAYS2[c.t].hw + 1) W2.edge[i] = 2;
+          }
+        }
       }
       function refreshNet2() {
         derive2();
@@ -8869,7 +11134,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
       }
       function levelLand2(segs, touch22, cap2) {
         const want = /* @__PURE__ */ new Map();
-        const add = (x, y, h, w, q = w) => {
+        const add2 = (x, y, h, w, q = w) => {
           if (x < -M3 || y < -M3 || x > N2 + M3 || y > N2 + M3) return;
           const i = hi2(x, y), o = want.get(i);
           if (!o || w >= 1 && o.m < 1) want.set(i, { x, y, h: h * q * q, w: q * q, m: w, top: o ? o.top : 1e9 });
@@ -8897,8 +11162,8 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         const all = new Set(segs);
         for (const s of segs) for (let i = 0; i <= s.g.m; i++) for (const o of around2(s.g.X[i], s.g.Y[i], 3)) all.add(o);
         const mine = new Set(segs);
-        const near2 = /* @__PURE__ */ new Set();
-        for (const s of segs) if (s.k < 2) each(s, ROADS2[s.t].tw + 3, (x, y) => near2.add(hi2(x, y)));
+        const near22 = /* @__PURE__ */ new Set();
+        for (const s of segs) if (s.k < 2) each(s, ROADS2[s.t].tw + 3, (x, y) => near22.add(hi2(x, y)));
         const mouths = /* @__PURE__ */ new Map();
         for (const s of all) if (s.k === 0) for (const id of [s.a, s.b]) {
           const n22 = net2.n.get(id);
@@ -8910,14 +11175,14 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         for (const s of all) {
           const T2 = ROADS2[s.t], full2 = T2.tw + 0.78;
           if (s.k === 0) each(s, full2 + (mine.has(s) ? 2.4 : 0.1), (x, y, p) => {
-            if (!near2.has(hi2(x, y))) return;
+            if (!near22.has(hi2(x, y))) return;
             for (const a of mouths.get(s) || []) if ((x - a.x) * a.dx + (y - a.y) * a.dy > 0.02) return;
             const w = p.d <= full2 ? 1 : 1 - sstep2(full2, full2 + 2.4, p.d);
-            add(x, y, high2(s, p.s) - LIFT2, w, (p.s < 1e-3 || p.s > s.g.L - 1e-3 ? 0.1 : 1) * (w < 1 ? w : 1 / (0.12 + p.d)));
+            add2(x, y, high2(s, p.s) - LIFT2, w, (p.s < 1e-3 || p.s > s.g.L - 1e-3 ? 0.1 : 1) * (w < 1 ? w : 1 / (0.12 + p.d)));
           });
           else if (s.k === 1) each(s, T2.tw + 0.8, (x, y, p) => {
             const i = hi2(x, y), t3 = high2(s, p.s) - 0.16;
-            if (near2.has(i) && W2.H[i] > t3) {
+            if (near22.has(i) && W2.H[i] > t3) {
               const o = want.get(i);
               if (o) o.top = Math.min(o.top, t3);
               else want.set(i, { x, y, h: t3, w: 1, m: 1, top: t3 });
@@ -8925,10 +11190,12 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
           });
         }
         for (const o of net2.rb) if (o.fresh) {
-          for (let y = Math.ceil(o.y - o.r); y <= o.y + o.r; y++) for (let x = Math.ceil(o.x - o.r); x <= o.x + o.r; x++) if (Math.hypot(x - o.x, y - o.y) < o.r) add(x, y, o.h - LIFT2 + 0.03, 1);
+          for (let y = Math.ceil(o.y - o.r); y <= o.y + o.r; y++) for (let x = Math.ceil(o.x - o.r); x <= o.x + o.r; x++) if (Math.hypot(x - o.x, y - o.y) < o.r) add2(x, y, o.h - LIFT2 + 0.03, 1);
         }
         let n3 = 0;
         for (const [i, o] of want) {
+          const ch = net2.cn.length && channel2(o.x, o.y, BED2);
+          if (ch && ch.f < (walled2(ch.way) ? BED2 : 0.3) && W2.H[i] < 0.1) continue;
           let h = lerp2(W2.H[i], o.h / o.w, Math.min(1, o.m));
           if (o.m < 1 && W2.H[i] < -0.06 && h > -0.06) h = W2.H[i];
           if (h > o.top) h = o.top;
@@ -8948,7 +11215,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         const p = {}, q = G4 + 1;
         let n3 = 0;
         for (let pass = 0; pass < 14; pass++) {
-          const low = /* @__PURE__ */ new Map();
+          const low22 = /* @__PURE__ */ new Map();
           for (const s of segs) if (s.k < 2) {
             const T2 = ROADS2[s.t], L2 = s.g.L, m = Math.max(1, Math.ceil(L2 / 0.25)), room = s.k ? 0.13 : ROOM2;
             for (let i = 0; i <= m; i++) {
@@ -8965,26 +11232,26 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
                 if (e < 2e-3) continue;
                 for (const [j, w] of V2) if (w > 0.02) {
                   const d = e * w / w2 + 2e-3;
-                  if (d > (low.get(j) || 0)) low.set(j, d);
+                  if (d > (low22.get(j) || 0)) low22.set(j, d);
                 }
               }
             }
           }
-          if (!low.size) break;
-          for (const [j, d] of low) touch22(j, Math.floor((W2.H[j] - d) * 100) / 100);
-          n3 += low.size;
+          if (!low22.size) break;
+          for (const [j, d] of low22) touch22(j, Math.floor((W2.H[j] - d) * 100) / 100);
+          n3 += low22.size;
         }
         return n3;
       }
       function round2() {
         for (const n3 of net2.n.values()) {
-          n3.x = r32(n3.x);
-          n3.y = r32(n3.y);
-          n3.h = r32(n3.h);
+          n3.x = r33(n3.x);
+          n3.y = r33(n3.y);
+          n3.h = r33(n3.h);
         }
         for (const s of net2.s.values()) {
-          s.cx = r32(s.cx);
-          s.cy = r32(s.cy);
+          s.cx = r33(s.cx);
+          s.cy = r33(s.cy);
         }
       }
       function settle2(touch22) {
@@ -8999,7 +11266,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         const [p, q] = n3.arms, S1 = p.s, S22 = q.s, T2 = p.T.tw <= q.T.tw ? p.T : q.T, W22 = Math.max(p.T.tw, q.T.tw);
         if (n3.arms.length !== 2 || n3.out || S1 === S22 || S1.ring || S22.ring || S1.hwy || S22.hwy || S1.k === 2 !== (S22.k === 2)) return null;
         if (!p.T.b !== !q.T.b || !p.T.b && p.end === q.end) return null;
-        const bend = Math.abs(turnTo2(p.ang + PI2, q.ang));
+        const bend = Math.abs(turnTo3(p.ang + PI2, q.ang));
         if (bend < 0.05 || bend > 2.5) return null;
         const tan = Math.tan(bend / 2), t3 = Math.min((W22 + 1.6) * tan, S1.g.L - 0.3, S22.g.L - 0.3);
         if (t3 < 0.12 || t3 / tan < W22 + 0.2 || !ok(n3.x, n3.y, W22 + 1)) return null;
@@ -9095,17 +11362,17 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         const next2 = () => {
           for (const n3 of net2.n.values()) if (n3.slips && !n3.ring) {
             for (const p of n3.arms) if (p.slip) {
-              const q = n3.arms[(n3.arms.indexOf(p) + 1) % n3.arms.length], key2 = n3.id + (p.dx * 7 + q.dx).toFixed(2);
-              if (tried.has(key2)) continue;
-              tried.add(key2);
+              const q = n3.arms[(n3.arms.indexOf(p) + 1) % n3.arms.length], key22 = n3.id + (p.dx * 7 + q.dx).toFixed(2);
+              if (tried.has(key22)) continue;
+              tried.add(key22);
               return [n3, p, q];
             }
           }
         };
         for (let guard = 0; guard < 80; guard++) {
-          const at2 = next2();
-          if (!at2) break;
-          const [n3, p, q] = at2, [x, y] = !q.s.hwy && (p.s.hwy || !p.main && q.main === false && q.s.id > p.s.id || p.main && !q.main) ? [q, p] : [p, q], before2 = packNet2(), was = tight(), done = [];
+          const at22 = next2();
+          if (!at22) break;
+          const [n3, p, q] = at22, [x, y] = !q.s.hwy && (p.s.hwy || !p.main && q.main === false && q.s.id > p.s.id || p.main && !q.main) ? [q, p] : [p, q], before2 = packNet2(), was = tight(), done = [];
           if (x.s.hwy || x.s.ring) continue;
           let arm = x, good2 = false;
           for (let k = 0; k < 6; k++) {
@@ -9123,12 +11390,12 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
             }
             if (end.h < 0.2 && s.k === 1) break;
             if (s.k === 2) {
-              let sea = 0;
+              let sea2 = 0;
               for (let d = 0; d <= L2; d += 0.5) {
                 const c = along2(s.g, d);
-                if (land2(c.x, c.y) < 0.15) sea++;
+                if (land2(c.x, c.y) < 0.15) sea2++;
               }
-              if (sea) break;
+              if (sea2) break;
             }
             const deep = s.k === 2, m = splitSeg2(s, arm.end ? L2 - t3 : t3, want), far2 = [...net2.s.values()].find((z) => (z.a === m.id || z.b === m.id) && z.a !== n3.id && z.b !== n3.id);
             for (const z of net2.s.values()) if (z.a === m.id || z.b === m.id) {
@@ -9174,50 +11441,50 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
       }
       function fromTiles2(road, hwy) {
         clearNet2();
-        const R3 = (x, y) => inMap2(x, y) ? road[idx2(x, y)] : 0, D = [[0, 1], [1, 0], [0, -1], [-1, 0]];
+        const R32 = (x, y) => inMap2(x, y) ? road[idx2(x, y)] : 0, D = [[0, 1], [1, 0], [0, -1], [-1, 0]];
         const H = (x, y) => {
           const a = (corner3(x, y) + corner3(x + 1, y) + corner3(x, y + 1) + corner3(x + 1, y + 1)) / 4, lo = Math.min(corner3(x, y), corner3(x + 1, y), corner3(x, y + 1), corner3(x + 1, y + 1));
           return lo < -0.06 ? Math.max(a + LIFT2, OVERWATER2) : a + LIFT2;
         };
-        const wet2 = (x, y) => !!W2.water[idx2(x, y)];
-        const key2 = /* @__PURE__ */ new Map(), node = (x, y) => {
+        const wet22 = (x, y) => !!W2.water[idx2(x, y)];
+        const key22 = /* @__PURE__ */ new Map(), node = (x, y) => {
           const i = idx2(x, y);
-          let n3 = key2.get(i);
-          if (!n3) key2.set(i, n3 = addNode2(x + 0.5, y + 0.5, H(x, y)));
+          let n3 = key22.get(i);
+          if (!n3) key22.set(i, n3 = addNode2(x + 0.5, y + 0.5, H(x, y)));
           return n3;
         };
-        const arms = (x, y) => D.filter(([a, b]) => R3(x + a, y + b)).length;
+        const arms = (x, y) => D.filter(([a, b]) => R32(x + a, y + b)).length;
         const stop = (x, y) => {
-          const t3 = R3(x, y), m = D.map(([a, b]) => R3(x + a, y + b)), n3 = m.filter(Boolean).length;
+          const t3 = R32(x, y), m = D.map(([a, b]) => R32(x + a, y + b)), n3 = m.filter(Boolean).length;
           if (n3 !== 2) return true;
           if (!(m[0] && m[2] || m[1] && m[3])) return true;
           const nb = D.filter((d, k) => m[k]);
-          return nb.some(([a, b]) => R3(x + a, y + b) !== t3 && R3(x + a, y + b) < t3 && arms(x + a, y + b) < 3 || hwy[idx2(x + a, y + b)] !== hwy[idx2(x, y)] || !wet2(x, y) && wet2(x + a, y + b));
+          return nb.some(([a, b]) => R32(x + a, y + b) !== t3 && R32(x + a, y + b) < t3 && arms(x + a, y + b) < 3 || hwy[idx2(x + a, y + b)] !== hwy[idx2(x, y)] || !wet22(x, y) && wet22(x + a, y + b));
         };
         const done = /* @__PURE__ */ new Set();
         for (let y = 0; y < N2; y++) for (let x = 0; x < N2; x++) {
-          if (!R3(x, y) || !stop(x, y)) continue;
+          if (!R32(x, y) || !stop(x, y)) continue;
           for (const [a, b] of D) {
-            let X = x, Y = y, from = node(x, y), run2 = 0, water = wet2(x, y), t3 = 0, hw = 0;
-            if (!R3(x + a, y + b)) continue;
+            let X = x, Y = y, from = node(x, y), run2 = 0, water = wet22(x, y), t3 = 0, hw = 0;
+            if (!R32(x + a, y + b)) continue;
             if (done.has(idx2(x, y) * 8 + D.indexOf(D.find((d) => d[0] === a && d[1] === b)))) continue;
             const path = [[x, y]];
-            while (R3(X + a, Y + b)) {
+            while (R32(X + a, Y + b)) {
               X += a;
               Y += b;
               path.push([X, Y]);
               if (stop(X, Y)) break;
             }
             done.add(idx2(X, Y) * 8 + D.findIndex((d) => d[0] === -a && d[1] === -b));
-            const types = path.slice(1, -1).map(([p, q]) => R3(p, q));
-            t3 = types.length ? types[0] : arms(x, y) > 2 && arms(X, Y) < 3 ? R3(X, Y) : arms(X, Y) > 2 && arms(x, y) < 3 ? R3(x, y) : Math.min(R3(x, y), R3(X, Y));
+            const types = path.slice(1, -1).map(([p, q]) => R32(p, q));
+            t3 = types.length ? types[0] : arms(x, y) > 2 && arms(X, Y) < 3 ? R32(X, Y) : arms(X, Y) > 2 && arms(x, y) < 3 ? R32(x, y) : Math.min(R32(x, y), R32(X, Y));
             hw = path.every(([p, q]) => hwy[idx2(p, q)]) ? 1 : 0;
             let px2 = x, py3 = y;
             for (let i = 1; i < path.length; i++) {
               const [cx, cy] = path[i];
               run2++;
-              water ||= wet2(cx, cy);
-              const end = i === path.length - 1, nextWet = !end && !wet2(cx, cy) && (wet2(...path[i + 1]) || wet2(...path[i - 1]));
+              water ||= wet22(cx, cy);
+              const end = i === path.length - 1, nextWet = !end && !wet22(cx, cy) && (wet22(...path[i + 1]) || wet22(...path[i - 1]));
               if (!end && run2 < 5 && !nextWet) continue;
               const to = node(cx, cy);
               addSeg2(from, to, (px2 + cx + 1) / 2, (py3 + cy + 1) / 2, t3, water ? 1 : 0, hw ? { hwy: 1 } : 0);
@@ -9225,19 +11492,20 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
               px2 = cx;
               py3 = cy;
               run2 = 0;
-              water = wet2(cx, cy);
+              water = wet22(cx, cy);
             }
           }
         }
-        return outside2(key2.get(idx2(0, 64)));
+        return outside2(key22.get(idx2(0, HALF2)));
       }
       function outside2(n3) {
         if (!n3) return;
+        const Y = HALF2 + 0.5;
         let prev22 = n3;
         for (let x = -7.5; x >= -56; x -= 8) {
-          const u = Math.max(-56, x), w = land2(u, 64.5), wetMid = Math.min(land2((prev22.x + u) / 2, 64.5), land2((prev22.x + u) / 2 + 2, 64.5), land2((prev22.x + u) / 2 - 2, 64.5), w, land2(prev22.x, 64.5)) < -0.02;
-          const q = addNode2(u, 64.5, Math.max(softLand2(u, 64.5) + LIFT2, w < 0.1 ? OVERWATER2 : 0.1));
-          addSeg2(q, prev22, (prev22.x + u) / 2, 64.5, 3, wetMid ? 1 : 0, { hwy: 1 });
+          const u = Math.max(-56, x), w = land2(u, Y), wetMid = Math.min(land2((prev22.x + u) / 2, Y), land2((prev22.x + u) / 2 + 2, Y), land2((prev22.x + u) / 2 - 2, Y), w, land2(prev22.x, Y)) < -0.02;
+          const q = addNode2(u, Y, Math.max(softLand2(u, Y) + LIFT2, w < 0.1 ? OVERWATER2 : 0.1));
+          addSeg2(q, prev22, (prev22.x + u) / 2, Y, 3, wetMid ? 1 : 0, { hwy: 1 });
           prev22 = q;
         }
         prev22.out = 1;
@@ -9246,14 +11514,16 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         for (const n3 of net2.n.values()) if (n3.out) return n3;
         return null;
       };
-      var r32 = (v) => Math.round(v * 1e3) / 1e3;
-      var packNet2 = () => ({ v: 2, i: net2.nid, n: [...net2.n.values()].map((n3) => [n3.id, r32(n3.x), r32(n3.y), r32(n3.h), n3.lt || 0, n3.out || 0]), s: [...net2.s.values()].map((s) => [s.id, s.a, s.b, r32(s.cx), r32(s.cy), s.t, s.k, (s.hwy ? 1 : 0) + (s.ring ? 2 : 0), ...s.nm ? [s.nm] : []]), r: net2.rb.map((o) => [r32(o.x), r32(o.y), r32(o.r), r32(o.h)]) });
+      var r33 = (v) => Math.round(v * 1e3) / 1e3;
+      var packNet2 = () => ({ v: 2, i: net2.nid, n: [...net2.n.values()].map((n3) => [n3.id, r33(n3.x), r33(n3.y), r33(n3.h), n3.lt || 0, n3.out || 0]), s: [...net2.s.values()].map((s) => [s.id, s.a, s.b, r33(s.cx), r33(s.cy), s.t, s.k, (s.hwy ? 1 : 0) + (s.ring ? 2 : 0), ...s.nm ? [s.nm] : []]), r: net2.rb.map((o) => [r33(o.x), r33(o.y), r33(o.r), r33(o.h)]), ...net2.cn.length ? { c: net2.cn.map((c) => [c.id, c.t, r33(c.x0), r33(c.y0), r33(c.cx), r33(c.cy), r33(c.x1), r33(c.y1)]) } : {}, ...net2.li.length ? { l: net2.li.map((l) => [l.id, l.t, r33(l.x0), r33(l.y0), r33(l.x1), r33(l.y1)]) } : {} });
       function unpackNet2(o) {
         const old = new Map([...net2.s].map(([k, s]) => [k, s.ld]));
         clearNet2();
-        for (const [id, x, y, h, lt, out] of o.n) net2.n.set(id, { id, x, y, h, ...lt ? { lt } : 0, ...out ? { out } : 0 });
+        for (const [id, x, y, h, lt, out2] of o.n) net2.n.set(id, { id, x, y, h, ...lt ? { lt } : 0, ...out2 ? { out: out2 } : 0 });
         for (const [id, a, b, cx, cy, t3, k, f22, nm] of o.s) if (net2.n.has(a) && net2.n.has(b) && ROADS2[t3]) net2.s.set(id, { id, a, b, cx, cy, t: t3, k, ld: old.get(id) || [0, 0], ...f22 & 1 ? { hwy: 1 } : 0, ...f22 & 2 ? { ring: 1 } : 0, ...nm ? { nm } : 0 });
         net2.rb = (o.r || []).map(([x, y, r, h]) => ({ x, y, r, h }));
+        net2.cn = (o.c || []).map(([id, t3, x0, y0, cx, cy, x1, y1]) => ({ id, t: t3, x0, y0, cx, cy, x1, y1 }));
+        net2.li = (o.l || []).filter((l) => LINES2[l[1]]).map(([id, t3, x0, y0, x1, y1]) => ({ id, t: t3, x0, y0, x1, y1 }));
         let m = (o.i || 1) - 1;
         for (const k of net2.n.keys()) if (k > m) m = k;
         for (const k of net2.s.keys()) if (k > m) m = k;
@@ -9377,6 +11647,187 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         }
         return null;
       }
+      var SHIP2 = [null, { need: 1, under: 0, beam: 0.1, len: 0.3 }, { need: 2, under: 0.6, beam: 0.24, len: 0.85 }, { need: 3, under: 1.25, beam: 0.42, len: 2.3 }];
+      var cell2 = (u, v) => clamp2(Math.floor(v + M3), 0, G4 - 1) * G4 + clamp2(Math.floor(u + M3), 0, G4 - 1);
+      var FAR2 = 1e9;
+      var MOVES2 = [[1, 0, 10], [-1, 0, 10], [0, 1, 10], [0, -1, 10], [1, 1, 14], [1, -1, 14], [-1, 1, 14], [-1, -1, 14]];
+      var key3 = "";
+      var wide2;
+      var low2;
+      var seas2 = {};
+      var total2 = 0;
+      var navKey2 = () => W2.ver.terrain + "," + net2.ver + "," + G4 + "," + W2.rigs;
+      function survey2() {
+        const k = navKey2();
+        if (k === key3) return;
+        key3 = k;
+        seas2 = {};
+        total2 = 0;
+        const H = W2.H, Q22 = G4 + 1;
+        wide2 = new Float32Array(G4 * G4);
+        low2 = new Float32Array(G4 * G4).fill(99);
+        for (let y = 0; y < G4; y++) for (let x = 0; x < G4; x++) {
+          const a = y * Q22 + x;
+          if (H[a] < -0.45 && H[a + 1] < -0.45 && H[a + Q22] < -0.45 && H[a + Q22 + 1] < -0.45) {
+            wide2[y * G4 + x] = 9;
+            total2++;
+          }
+        }
+        for (const b of C22.b.values()) if (b.s && S2[b.s].rig) for (let y = b.y; y < b.y + b.d; y++) for (let x = b.x; x < b.x + b.w; x++) wide2[(y + M3) * G4 + x + M3] = 0;
+        const at22 = (x, y) => x < 0 || y < 0 || x >= G4 || y >= G4 ? 9 : wide2[y * G4 + x];
+        for (let y = 0; y < G4; y++) for (let x = 0; x < G4; x++) {
+          const i = y * G4 + x;
+          if (wide2[i]) wide2[i] = Math.min(wide2[i], at22(x - 1, y) + 1, at22(x, y - 1) + 1, at22(x - 1, y - 1) + 1.4, at22(x + 1, y - 1) + 1.4);
+        }
+        for (let y = G4 - 1; y >= 0; y--) for (let x = G4 - 1; x >= 0; x--) {
+          const i = y * G4 + x;
+          if (wide2[i]) wide2[i] = Math.min(wide2[i], at22(x + 1, y) + 1, at22(x, y + 1) + 1, at22(x + 1, y + 1) + 1.4, at22(x - 1, y + 1) + 1.4);
+        }
+        const p = {};
+        for (const s of list3) if (s.k === 1) {
+          const r = ROADS2[s.t].tw + 0.5;
+          for (let d = 0; d <= s.g.L; d += 0.5) {
+            along2(s.g, d, p);
+            const h = high2(s, d) - 0.17;
+            for (let y = Math.floor(p.y - r); y <= p.y + r; y++) for (let x = Math.floor(p.x - r); x <= p.x + r; x++) {
+              const i = cell2(x, y);
+              if (Math.hypot(x + 0.5 - p.x, y + 0.5 - p.y) < r + 0.3 && h < low2[i]) low2[i] = h;
+            }
+          }
+        }
+      }
+      var fitsAt2 = (i, c, any) => wide2[i] >= SHIP2[c].need - 0.35 && (any || low2[i] >= SHIP2[c].under);
+      function field2(src, c, { any = false, most = FAR2 } = {}) {
+        survey2();
+        const D = new Float32Array(G4 * G4).fill(FAR2), B = Array.from({ length: 48 }, () => []);
+        let n3 = 0;
+        for (const i of src) if (fitsAt2(i, c, any)) {
+          D[i] = 0;
+          B[0].push(i);
+          n3++;
+        }
+        for (let d = 0, idle = 0; n3 > 0 && d < most && idle < 48; d++) {
+          const q = B[d % 48];
+          if (!q.length) {
+            idle++;
+            continue;
+          }
+          idle = 0;
+          B[d % 48] = [];
+          for (const i of q) {
+            n3--;
+            if (D[i] !== d) continue;
+            const x = i % G4, y = i / G4 | 0;
+            for (const [a, b, w] of MOVES2) {
+              const u = x + a, v = y + b;
+              if (u < 0 || v < 0 || u >= G4 || v >= G4) continue;
+              const j = v * G4 + u;
+              if (!fitsAt2(j, c, any)) continue;
+              const room = wide2[j] - SHIP2[c].need, e = d + w + (room < 1 ? 12 : room < 2.5 ? 4 : 0);
+              if (e < D[j]) {
+                D[j] = e;
+                B[e % 48].push(j);
+                n3++;
+              }
+            }
+          }
+        }
+        return D;
+      }
+      function seaway2(c, any) {
+        survey2();
+        const k = c + (any ? "x" : "");
+        if (!seas2[k]) {
+          const src = [];
+          for (let i = 0; i < G4; i++) for (const a of [i, (G4 - 1) * G4 + i, i * G4, i * G4 + G4 - 1]) if (wide2[a] > SHIP2[c].need) src.push(a);
+          seas2[k] = field2(src, c, { any });
+        }
+        return seas2[k];
+      }
+      var waters2 = () => (survey2(), total2);
+      var OUT2 = [[0, 1], [1, 0], [0, -1], [-1, 0]];
+      var inWater2 = (x, y) => net2.cn.length && (channel2(x, y, 0, walled2)?.f ?? 1) < 0 || land2(x, y) < -0.5;
+      function berth2(x, y, w, d, k, c, me = 0) {
+        survey2();
+        const [nx, ny] = OUT2[k], half = k % 2 ? d / 2 : w / 2, cx = x + w / 2 + nx * w / 2, cy = y + d / 2 + ny * d / 2, reach22 = (e) => {
+          for (let t22 = 0.1; t22 < 3.7; t22 += 0.1) {
+            const u = cx - ny * e + nx * t22, v = cy + nx * e + ny * t22, i = inMap2(Math.floor(u), Math.floor(v)) ? idx2(Math.floor(u), Math.floor(v)) : -1;
+            if (i < 0 || W2.road[i] || W2.over[i] || W2.bid[i] && W2.bid[i] !== me) return 99;
+            if (inWater2(u, v)) return t22;
+          }
+          return 99;
+        };
+        const T2 = [-0.85, -0.4, 0, 0.4, 0.85].map((e) => reach22(e * half)), t3 = Math.max(...T2);
+        if (t3 > 4) return null;
+        const s = SHIP2[c], q = t3 + s.beam + 0.07, o = { k, nx, ny, t: t3, x: cx + nx * q, y: cy + ny * q, hx: -ny, hy: nx, half };
+        for (let e = q; e < 9; e += 0.4) {
+          const i = cell2(cx + nx * e, cy + ny * e);
+          if (fitsAt2(i, c, true)) {
+            o.i = i;
+            o.gx = cx + nx * e;
+            o.gy = cy + ny * e;
+            return o;
+          }
+        }
+        return o;
+      }
+      var small2 = /* @__PURE__ */ new Map();
+      function pond2(i, n3) {
+        if (small2.key !== key3) {
+          small2 = /* @__PURE__ */ new Map();
+          small2.key = key3;
+        }
+        if (small2.has(i)) return small2.get(i);
+        const seen = /* @__PURE__ */ new Set([i]);
+        for (const a of seen) {
+          if (seen.size >= n3) break;
+          for (const b of [a - 1, a + 1, a - G4, a + G4]) if (b >= 0 && b < G4 * G4 && wide2[b] > 0) seen.add(b);
+        }
+        const v = seen.size < n3;
+        for (const a of v ? seen : [i]) small2.set(a, v);
+        return v;
+      }
+      function dockAt2(s, x, y, w, d, k, me) {
+        const c = S2[s], o = berth2(x, y, w, d, k, c.dock, me);
+        if (!o) return "Its back must stand on open waterfront";
+        if (o.i === void 0) return c.dock > 2 ? "The water here is too narrow or shallow for big ships" : "The water here is too narrow or shallow";
+        if (c.sea && seaway2(c.dock)[o.i] >= FAR2) return seaway2(c.dock, true)[o.i] < FAR2 ? "A bridge is too low for ships to pass. Raise it to a High flyover." : "There is no way to the open sea from here";
+        if (s === "fishery" && pond2(o.i, 220)) return "There is not enough open water for fish here";
+        return o;
+      }
+      var sideOf2 = (rot) => (Math.round(rot) + 2) % 4;
+      var kept2 = /* @__PURE__ */ new Map();
+      function berthOf2(b) {
+        survey2();
+        let o = kept2.get(b.id);
+        if (!o || o.key !== key3 || o.x0 !== b.x || o.s !== b.s) {
+          const r = dockAt2(b.s, b.x, b.y, b.w, b.d, sideOf2(b.rot), b.id);
+          o = { key: key3, s: b.s, x0: b.x, ok: typeof r !== "string", why: typeof r === "string" ? r : "", at: typeof r === "string" ? null : r };
+          kept2.set(b.id, o);
+          if (kept2.size > 200) kept2.clear();
+        }
+        return o;
+      }
+      var lines2 = [];
+      var linesK2 = "";
+      function ferryLines2(B) {
+        const L2 = B.filter((b) => b.s === "ferry" && berthOf2(b).ok), k = navKey2() + L2.map((b) => b.id).join();
+        if (k === linesK2) return lines2;
+        linesK2 = k;
+        lines2 = [];
+        const seen = /* @__PURE__ */ new Set();
+        for (const a of L2) {
+          const D = field2([berthOf2(a).at.i], 2, { most: 2200 }), to = L2.filter((b) => b !== a).map((b) => [b, D[berthOf2(b).at.i]]).filter((q) => q[1] < FAR2 && q[1] > 40).sort((p, q) => p[1] - q[1]).slice(0, 2);
+          for (const [b, d] of to) {
+            const id = Math.min(a.id, b.id) + "-" + Math.max(a.id, b.id);
+            if (!seen.has(id)) {
+              seen.add(id);
+              lines2.push({ id, a, b, d: d / 10 });
+            }
+          }
+        }
+        return lines2;
+      }
       var hook2 = { cmd: null, id: null };
       var tell2 = (...a) => hook2.cmd?.(a);
       var F322 = () => new Float32Array(N2 * N2);
@@ -9385,17 +11836,22 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
       var call2 = (k, ...a) => ev2[k] && ev2[k](...a);
       var FIELDS2 = ["fire", "police", "health", "edu1", "edu2", "edu3", "transit", "park", "pol", "noise", "crime", "value", "traffic", "load"];
       var f2 = {};
-      for (const k of FIELDS2) f2[k] = F322();
+      onSize2(() => {
+        for (const k of FIELDS2) f2[k] = F322();
+      });
       function reset2(o = {}) {
-        Object.assign(C22, { name: "New Brightwater", day: 0, money: 7e4, sandbox: false, hard: 1, b: /* @__PURE__ */ new Map(), nid: 1, pop: 0, jobs: 0, workers: 0, employed: 0, happy: 60, lvl: 1, edu: 0, tax: { R: 9, C: 9, I: 9, O: 9 }, fund: { safety: 100, health: 100, school: 100, parks: 100, transit: 100, roads: 100 }, pol: {}, loans: [], dem: { R: 60, C: 20, I: 30, O: 0 }, util: { pw: [0, 0], wa: [0, 0], se: [0, 0], tr: [0, 0] }, hist: [], inc: {}, month: {}, tour: 0, flow: 100, disasters: false, goal: 0, areas: 2, stats: { built: 0, fires: 0, best: 0 }, seed: 1 }, o);
+        Object.assign(C22, { name: "New Brightwater", day: 0, money: 7e4, sandbox: false, hard: 1, b: /* @__PURE__ */ new Map(), nid: 1, pop: 0, jobs: 0, workers: 0, employed: 0, happy: 60, lvl: 1, edu: 0, tax: { R: 9, C: 9, I: 9, O: 9 }, fund: { safety: 100, health: 100, school: 100, parks: 100, transit: 100, roads: 100 }, pol: {}, loans: [], dem: { R: 60, C: 20, I: 30, O: 0 }, util: { pw: [0, 0], wa: [0, 0], se: [0, 0], tr: [0, 0] }, hist: [], inc: {}, month: {}, tour: 0, flow: 100, disasters: false, goal: 0, areas: 2, stats: { built: 0, fires: 0, best: 0 }, seed: 1, eco: newEco2(), deal: newDeal2(), grid: {} }, o);
         for (const k of FIELDS2) f2[k].fill(0);
         frees2.clear();
         dirty2.net = dirty2.cov = dirty2.lots = true;
         warned2 = {};
         call2("reseed");
       }
+      var newEco2 = () => ({ paid: { R: 9, C: 9, I: 9, O: 9 }, felt: { R: 9, C: 9, I: 9, O: 9 }, fund: { safety: 100, health: 100, school: 100, parks: 100, transit: 100, roads: 100 }, pol: {}, in: 1, cyc: 1, wage: 1, rent: 1, burden: 1, com: 20, sick: 0.03, prod: 1, spend: 1, cust: 1, goods: 1, local: 0, tour: 0, fish: 1, port: 0, shipped: 0, oil: {}, charm: 1, sights: 0, beds: 0, toll: 0, park: 0, cars: 0, credit: 70, imp: 0, px: {}, ph: {}, mood: {}, sold: {}, stock: {}, made: {}, dug: {}, done: {}, flow: {}, lines: {}, offers: [], deals: [], rep: {}, oid: 1, fair: 90, hist: [] });
+      var newDeal2 = () => ({ hold: {}, toll: 0, park: 0, sellP: 1, sellW: 1 });
       var warned2 = {};
       var dirty2 = { net: true, cov: true, lots: true };
+      var at3 = (x, y) => inMap2(x = Math.floor(x), y = Math.floor(y)) ? C22.b.get(W2.bid[idx2(x, y)]) : void 0;
       function pay2(n3, why = "Building") {
         if (!C22.sandbox) C22.money -= n3;
         C22.month[why] = (C22.month[why] || 0) - n3;
@@ -9423,8 +11879,10 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
           const k = idx2(i, j);
           if (W2.water[k]) return "That is water";
           if (!W2.build[k]) return "Too steep to build";
+          if (W2.edge[k] === 2) return "A canal is in the way";
           if (W2.road[k] || W2.edge[k]) return "A road is in the way";
           if (W2.over[k]) return "A bridge is in the way";
+          if (W2.wire[k]) return "A power line is in the way";
           if (W2.bid[k] || W2.brim[k]) return "Something is already here";
         }
         return "";
@@ -9447,6 +11905,28 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
           }
         }
         return best;
+      }
+      function deposit2(x, y, kinds) {
+        let other = "";
+        for (let i = 0; i < W2.dep.length; i++) {
+          const d = W2.dep[i];
+          if (Math.hypot(d.x - x, d.y - y) > d.r) continue;
+          const name = GOODS2[d.k].n.toLowerCase();
+          if (!kinds.includes(d.k)) other = d.k === "stone" ? "This is stone. Build a quarry here" : `This is ${name}. Build a mine here`;
+          else if ((C22.eco.dug[i] || 0) >= d.amt) other = `The ${name} here is used up`;
+          else return { ...d, i, left: d.amt - (C22.eco.dug[i] || 0) };
+        }
+        return other || "Must stand on a mineral deposit";
+      }
+      function poolAt2(x, y, k) {
+        let used = false;
+        for (let i = 0; i < W2.pools.length; i++) {
+          const p = W2.pools[i];
+          if (p.k !== k || Math.hypot(p.x - x, p.y - y) > p.r) continue;
+          if ((C22.eco.oil[i] || 0) >= p.amt) used = true;
+          else return { i, p, left: p.amt - (C22.eco.oil[i] || 0) };
+        }
+        return { why: used ? "The oil here is used up" : "No oil here. Look for the dark areas." };
       }
       var frees2 = /* @__PURE__ */ new Set();
       var box3 = (b) => {
@@ -9483,6 +11963,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         return b.cells = a;
       };
       var baseOf2 = (b) => {
+        if (b.s && S2[b.s].rig) return 0;
         if (!b.o) return lotHeight2(b.x, b.y, b.w, b.d);
         const q = box3(b);
         let m = -9;
@@ -9522,6 +12003,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
           if (!W2.build[i]) return "Too steep to build";
           if (W2.road[i] && W2.road[i] < 4) return "A road is in the way";
           if (W2.over[i]) return "A bridge is in the way";
+          if (W2.wire[i]) return "A power line is in the way";
           if (W2.bid[i]) return "Something is already here";
           if (z && W2.zone[i] !== z) return "zone";
         }
@@ -9562,6 +12044,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
           }
         }
         C22.b.set(b.id, b);
+        if (b.s && S2[b.s].rig) W2.rigs++;
         if (!show2) return b;
         W2.ver.tree++;
         dirty2.net = dirty2.lots = true;
@@ -9576,12 +12059,14 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         tell2("put", record2(b));
         return setB2(b, true);
       }
+      var KINDS3 = ["stone", "coal", "iron", "rare"];
       function place2(s, x, y, rot, free2, o = 0) {
         const c = S2[s], [w, d] = !o && rot % 2 ? [c.d, c.w] : [c.w, c.d];
         if (!free2) pay2(c.cost, "Construction");
         C22.stats.built++;
         tell2("built");
-        return put22({ s, x, y, w, d, fw: c.w, fd: c.d, rot, o, lv: 1, v: 0, pop: 0, job: 0, bt: free2 ? 1 : 0, pw: 1, wa: 1 });
+        const ore = c.ore && deposit2(x + w / 2, y + d / 2, c.ore);
+        return put22({ s, x, y, w, d, fw: c.w, fd: c.d, rot, o, lv: 1, v: ore?.k ? KINDS3.indexOf(ore.k) : 0, pop: 0, job: 0, bt: free2 ? 1 : 0, pw: 1, wa: 1 });
       }
       function removeB2(b, burn) {
         for (const k of cells2(b)) {
@@ -9590,6 +12075,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         }
         if (frees2.delete(b)) for (const k of b.brush) W2.brim[k]--;
         C22.b.delete(b.id);
+        if (b.s && S2[b.s].rig) W2.rigs++;
         tell2("del", b.id, burn ? 1 : 0);
         dirty2.net = dirty2.lots = true;
         if (b.s) dirty2.cov = true;
@@ -9635,24 +12121,35 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         for (const i of b.cells || cells2(b)) s += a[i];
         return s / b.cells.length;
       };
-      function monthly2() {
-        const o = { R: 0, C: 0, I: 0, O: 0, power: 0, water: 0, waste: 0, safety: 0, health: 0, school: 0, parks: 0, transit: 0, marks: 0, roads: 0, policy: 0, staff: 0, loans: 0, visitors: 0 };
+      function monthly2(ahead) {
+        const e = C22.eco, set = ahead ? C22.tax : e.paid, tax = {}, fund = ahead ? C22.fund : e.fund, pol = (k) => ahead ? C22.pol[k] ? 1 : 0 : e.pol[k] || 0;
+        const o = { R: 0, C: 0, I: 0, O: 0, visitors: 0, sales: 0, grid: 0, duty: 0, data: 0, fees: 0, buy: 0, power: 0, water: 0, waste: 0, safety: 0, health: 0, school: 0, parks: 0, transit: 0, trade: 0, port: 0, marks: 0, roads: 0, policy: 0, staff: 0, loans: 0 };
+        for (const k in set) tax[k] = set[k] * (1 - Math.max(0, set[k] - 9) * 0.028);
+        const g = (v, k = 1) => 1 + (v - 1) * k * e.in, inR = g(e.wage, 0.6), inC = g(e.cust, 0.45) * g(e.prod, 0.4) * g(e.cyc, 0.5), inI = g(e.prod, 0.8) * g(e.cyc, 0.8) * (1 + e.local * 0.05), inO = g(e.prod, 0.8) * g(e.cyc, 0.6);
         for (const b of C22.b.values()) {
           if (b.bt < 1 || b.ab) continue;
           if (b.s) {
             const c = S2[b.s];
-            o[c.c] -= c.up * (C22.fund[c.c] ?? 100) / 100;
-            if (c.home) o.R += b.pop * C22.tax.R * 0.17;
-          } else if (b.z <= 2) o.R += b.pop * C22.tax.R * (0.132 + b.lv * 0.016);
-          else if (b.z <= 4) o.C += b.job * C22.tax.C * (0.2 + b.lv * 0.028) * (0.55 + b.hap / 160) * (C22.pol.shops ? 1.12 : 1);
-          else if (b.z === 5) o.I += b.job * C22.tax.I * (0.19 + b.lv * 0.02) * (C22.pol.green ? 0.9 : 1);
-          else o.O += b.job * C22.tax.O * (0.23 + b.lv * 0.032);
+            o[c.c] -= c.up * (fund[c.c] ?? 100) / 100;
+            if (c.home) o.R += b.pop * tax.R * 0.17 * inR;
+          } else if (b.z <= 2) o.R += b.pop * tax.R * (0.132 + b.lv * 0.016) * inR;
+          else if (b.z <= 4) o.C += b.job * tax.C * (0.2 + b.lv * 0.028) * (0.55 + b.hap / 160) * (1 + pol("shops") * 0.12) * inC;
+          else if (b.z === 5) o.I += b.job * tax.I * (0.19 + b.lv * 0.02) * (1 - pol("green") * 0.1) * inI;
+          else o.O += b.job * tax.O * (0.23 + b.lv * 0.032) * inO;
         }
-        for (const s of list3) if (!s.hwy) o.roads -= ROADS2[s.t].up * s.g.L * [1, 2.5, 3.5][s.k] * C22.fund.roads / 100;
-        for (const k in C22.pol) if (C22.pol[k]) o.policy -= C22.pop * POLICIES2[k].per;
+        for (const s of list3) if (!s.hwy) o.roads -= ROADS2[s.t].up * s.g.L * [1, 2.5, 3.5][s.k] * fund.roads / 100;
+        for (const c of net2.cn) if (walled2(c)) o.port -= wayShape2(c).L * WAYS2[c.t].cost * 6e-3;
+        for (const l of net2.li) o[{ power: "power", water: "water", sewer: "water", oil: "trade" }[LINES2[l.t].m]] -= Math.hypot(l.x1 - l.x0, l.y1 - l.y0) * LINES2[l.t].up;
+        for (const k in POLICIES2) o.policy -= C22.pop * POLICIES2[k].per * pol(k);
         for (const l of C22.loans) o.loans -= l.pay;
-        o.staff = -C22.pop * (0.1 + C22.pop / 6e4);
-        o.visitors = C22.tour * 0.9 * clamp2(C22.happy / 70, 0.4, 1.2);
+        o.staff = -C22.pop * (0.1 + C22.pop / lerp2(6e4, 46e3, e.in)) * g(e.wage, 0.7);
+        o.visitors = C22.tour * 0.9 * clamp2(C22.happy / 70, 0.4, 1.2) * (1 + Math.min(4, e.beds) * 0.12);
+        o.sales = (e.flow.sale || 0) + (e.flow.deal || 0);
+        o.buy = -(e.flow.buy || 0);
+        o.grid = e.flow.grid || 0;
+        o.duty = e.flow.duty || 0;
+        o.data = e.flow.data || 0;
+        o.fees = (e.flow.toll || 0) + (e.flow.parking || 0);
         const diff = C22.hard === 1 ? 1 : C22.hard > 1 ? 0.86 : 1.2;
         for (const k of ["R", "C", "I", "O"]) o[k] *= diff;
         o.net = 0;
@@ -9665,6 +12162,11 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         C22.loans.push({ ...l });
         C22.money += l.sum;
         tell2("loan", i);
+      }
+      function bond2(sum, rate) {
+        C22.loans.push({ sum, pay: Math.round(sum * rate / 1200), left: 60, end: sum, rate });
+        C22.money += sum;
+        tell2("bond", sum, rate);
       }
       function ignite2(b) {
         if (b.fire || b.bt < 1) return;
@@ -9682,29 +12184,422 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
       };
       var text2 = (s) => hash32([...s].map((c) => c.charCodeAt(0) / 1e3));
       var sums2 = () => ({ road: hash32(W2.road), edge: hash32(W2.edge), over: hash32(W2.over), brim: hash32(W2.brim), net: text2(JSON.stringify(packNet2())), zone: hash32(W2.zone), bid: hash32(W2.bid), water: hash32(W2.water), H: hash32(W2.H), own: hash32(W2.own), burnt: hash32(W2.burnt), n: C22.b.size, money: Math.round(C22.money), day: C22.day, tax: JSON.stringify(C22.tax), loans: C22.loans.length, goal: C22.goal, areas: C22.areas, built: hash32([...C22.b.values()].sort((a, b) => a.id - b.id).flatMap((b) => [b.id, b.x, b.y, b.w, b.d, b.lv, b.v, Math.round(b.rot * 100), b.o ? 1 : 0, b.ab ? 1 : 0, b.fire ? 1 : 0, b.z || 9])) });
-      var R2 = rng2(1);
+      var R3 = rng2(3);
+      var reseed = () => {
+        R3 = rng2(C22.seed + 11 + C22.day);
+        sums22 = null;
+      };
+      var go = (a, b, t3) => {
+        const v = a + (b - a) * 2 / t3;
+        return Math.abs(b - v) < 1e-4 ? b : v;
+      };
+      var sums22 = null;
+      var out = () => gate2()?.arms[0].s.cm;
+      function settleIn(old) {
+        const e = C22.eco;
+        for (const k in C22.tax) e.paid[k] = e.felt[k] = C22.tax[k];
+        for (const k in C22.fund) e.fund[k] = C22.fund[k];
+        for (const k in C22.pol) e.pol[k] = C22.pol[k] ? 1 : 0;
+        if (old) {
+          e.in = 0;
+          e.tour = C22.tour || 0;
+        }
+      }
+      function follow() {
+        const e = C22.eco, D = C22.deal;
+        for (const k in C22.tax) {
+          e.paid[k] = go(e.paid[k], C22.tax[k], 75);
+          e.felt[k] = go(e.felt[k], C22.tax[k], 110);
+        }
+        let moved = 0;
+        for (const k in C22.fund) {
+          const v = go(e.fund[k], C22.fund[k], 60);
+          moved = Math.max(moved, Math.abs(v - e.fund[k]));
+          e.fund[k] = v;
+        }
+        if (moved > 0.02 && C22.day % 6 === 0) dirty2.cov = true;
+        for (const k in C22.pol) e.pol[k] = go(e.pol[k] || 0, C22.pol[k] ? 1 : 0, 70);
+        e.toll = go(e.toll, D.toll || 0, 60);
+        e.park = go(e.park, D.park || 0, 60);
+        e.in = Math.min(1, e.in + 1 / 360);
+      }
+      var cycle = (d) => {
+        const x = d / 560 + C22.seed % 97;
+        return clamp2(1 + fbm2(x, 0.5, 71, 2) * 0.28, 0.8, 1.2);
+      };
+      function average(homes2) {
+        let p = 0, val = 0, pol = 0, crime = 0, park = 0, noise2 = 0, trash = 0;
+        for (const b of homes2) {
+          const n3 = b.pop;
+          p += n3;
+          val += avg2(b, "value") * n3;
+          pol += avg2(b, "pol") * n3;
+          crime += avg2(b, "crime") * n3;
+          park += avg2(b, "park") * n3;
+          noise2 += avg2(b, "noise") * n3;
+          trash += (b.trash || 0) * n3;
+        }
+        p ||= 1;
+        sums22 = { val: val / p, pol: pol / p, crime: crime / p, park: park / p, noise: noise2 / p, trash: trash / p };
+      }
+      function society(homes2) {
+        const e = C22.eco, small22 = clamp2(C22.pop / 900, 0, 1);
+        if (!sums22 || C22.day % 5 === 2) average(homes2);
+        const a = sums22, tight = C22.workers ? clamp2(C22.jobs / C22.workers, 0.4, 1.6) : 1, free2 = C22.homes ? clamp2(1 - C22.pop / C22.homes, 0, 1) : 0.2;
+        const was = e.cyc;
+        e.cyc = lerp2(1, cycle(C22.day), small22);
+        if (C22.pop > 600) {
+          for (const [l, up, text22, tone2] of [[1.08, 1, "The region is booming. Prices, wages and demand are on the rise.", "good"], [0.92, 0, "A slump has hit the region. Trade and tax income will dip for a while.", "warn"]]) if (up ? was < l && e.cyc >= l : was > l && e.cyc <= l) call2("notify", text22, tone2, "cycle");
+        }
+        e.wage = go(e.wage, clamp2(1 + ((tight - 1) * 0.42 + (C22.edu - 0.33) * 0.4 + (e.cyc - 1) * 0.6) * small22, 0.6, 1.8), 150);
+        e.rent = go(e.rent, clamp2(1 + ((a.val - 0.5) * 0.9 + clamp2((0.14 - free2) * 2, -0.3, 0.4) + (e.wage - 1) * 0.5) * small22, 0.45, 2), 160);
+        const cs = C22.capf?.health || 0;
+        e.sick = go(e.sick, clamp2(0.02 + (a.pol * 0.42 + (1 - cs) * 0.045 + a.trash * 4e-3 + clamp2(C22.sew - 1, 0, 1) * 0.05 + clamp2(e.com - 35, 0, 40) * 8e-4) * small22, 0.01, 0.35), 90);
+        e.burden = e.rent * (0.62 + a.val * 0.76) / e.wage;
+        e.prod = go(e.prod, clamp2(1 + ((24 - e.com) * 6e-3 - (e.sick - 0.035) * 1.1 + (C22.edu - 0.33) * 0.25 + (C22.happy - 60) * 25e-4) * small22, 0.55, 1.35), 60);
+        const emp = C22.workers ? C22.employed / C22.workers : 1;
+        e.spend = go(e.spend, clamp2(e.wage * (0.4 + emp * 0.6) * (1.32 - 0.32 * e.burden) * (1.09 - e.paid.R * 0.01) * (0.7 + 0.3 * e.cyc), 0.35, 1.9), 70);
+        const needC = C22.jobsBy?.C || 0, buyers = C22.workers * 0.36 * e.spend + C22.tour * 0.25 + 8;
+        e.cust = go(e.cust, clamp2(buyers / Math.max(12, needC), 0.4, 1.6), 45);
+        const charm = clamp2(0.72 + a.park * 0.4 + (C22.happy - 50) * 8e-3 - a.pol * 1.3 - a.crime * 0.7 - clamp2(80 - C22.flow, 0, 60) * 4e-3 - e.toll * 0.03, 0.2, 1.4);
+        e.charm = charm;
+        e.tour = go(e.tour, (e.sights || 0) * lerp2(1, charm, e.in) * lerp2(1, e.cyc, 0.5), 130);
+        C22.tour = e.tour;
+      }
+      function commuted(b, m) {
+        const e = C22.eco;
+        b.com = lerp2(b.com ?? e.com, m, 0.4);
+        e.com = lerp2(e.com, m, 1 / 220);
+      }
+      var season = (d) => [0.25, 0.25, 0.4, 0.7, 1, 1.2, 1.5, 1.9, 2, 1.5, 0.8, 0.4][Math.floor((d + 90) / 30) % 12] / 0.992;
+      function yieldOf2(b) {
+        const c = S2[b.s];
+        if (c.wood) {
+          let n3 = 0;
+          const cx = b.x + b.w / 2, cy = b.y + b.d / 2;
+          for (let y = -8; y <= 8; y++) for (let x = -8; x <= 8; x++) {
+            const u = Math.floor(cx + x), v = Math.floor(cy + y);
+            if (x * x + y * y < 66 && inMap2(u, v)) n3 += W2.tree[idx2(u, v)];
+          }
+          return clamp2(n3 / 190, 0, 1.25);
+        }
+        if (c.crop) return clamp2(1.08 - avg2(b, "pol") * 2.4, 0.1, 1.08);
+        return 1;
+      }
+      function add(g, n3) {
+        const e = C22.eco;
+        e.stock[g] = (e.stock[g] || 0) + n3;
+      }
+      var price2 = (g) => GOODS2[g].p * (C22.eco.px[g] ?? 1);
+      function trade() {
+        const e = C22.eco, D = C22.deal, way = out(), T2 = e.today = { sale: 0, buy: 0, duty: 0, grid: 0, data: 0 };
+        const plants = [], has = {};
+        let store2 = 0;
+        let mined = 0, caught = 0, gone = 0;
+        for (const b of C22.b.values()) if (b.s && live2(b)) {
+          const c = S2[b.s];
+          has[b.s] = (has[b.s] || 0) + 1;
+          if (c.make || c.earn) plants.push([b, c]);
+          store2 += c.store || 0;
+        }
+        const depot = has.depot, cap2 = 300 + (depot || 0) * 900 + (has.harbour || 0) * 1500, made2 = {}, wants = {}, due = new Set(e.deals.map((o) => o.g));
+        const ports = /* @__PURE__ */ new Set();
+        let big = 0;
+        for (const b of C22.b.values()) if (b.s === "harbour" && live2(b) && b.net && berthOf2(b).ok) {
+          const n3 = clamp2(b.job / S2.harbour.jobs, 0, 1) * (b.pw && b.wa ? 1 : 0.15);
+          b.out = 0;
+          b.eff = n3;
+          big += n3;
+          if (n3 > 0.05) ports.add(b.net);
+        }
+        const pipes = links2("oil"), gang = pipes.E.length ? groups2(pipes.E) : /* @__PURE__ */ new Map(), exits = /* @__PURE__ */ new Set();
+        for (const [k, g] of gang) if (k[0] === "r" && (+k.slice(1) === way || ports.has(+k.slice(1)))) exits.add(g);
+        const roomFor = (g) => cap2 + (g === "oil" || g === "fuel" || g === "plastics" ? store2 : 0);
+        const ship = Math.min(1, big), open2 = way || ports.size, full2 = depot || ship > 0.3;
+        e.ports = big;
+        e.port = go(e.port || 0, ship, 30);
+        plants.sort((p, q) => (p[1].use ? 1 : 0) - (q[1].use ? 1 : 0) || (p[1].late ? 1 : 0) - (q[1].late ? 1 : 0));
+        const way2 = (b, c) => {
+          const g = gang.get("b" + b.id), out2 = g !== void 0 && exits.has(g);
+          if (c.rig) return (b.piped = out2 ? 1 : ports.size ? 2 : 0) ? b.piped > 1 ? 0.85 : 1 : 0;
+          b.piped = out2 ? 1 : 0;
+          return b.net && (b.net === way || ports.has(b.net)) ? c.pool && out2 ? 1.1 : 1 : 0;
+        };
+        for (const [b, c] of plants) {
+          const staff = c.jobs ? clamp2(b.job / c.jobs, 0, 1) : 1, eff = staff * (b.pw && b.wa ? 1 : 0.15) * way2(b, c) * lerp2(1, e.prod, 0.8);
+          if (c.earn) {
+            T2.data += b.out = c.earn * eff * (0.55 + C22.edu) * lerp2(1, e.cyc, 0.6);
+            continue;
+          }
+          const good2 = c.ore ? MINERALS[b.v] : c.make[0];
+          let n3 = (c.ore ? GOODS2[good2].dig : c.make[1]) * eff;
+          if (c.wood || c.crop) {
+            if (b.yield === void 0 || (C22.day + b.id) % 20 === 0) b.yield = yieldOf2(b);
+            n3 *= b.yield * (c.crop ? season(C22.day) : 1);
+          }
+          if (good2 === "fish") {
+            const s = e.fish ?? 1, sea2 = waters2() * 0.25;
+            n3 *= berthOf2(b).ok ? Math.min(1, s * 1.5) : 0;
+            caught += n3;
+            b.sea = sea2;
+          }
+          if (c.ore) {
+            const d = W2.dep[b.dep ??= under3(b)];
+            const left = d ? d.amt - (e.dug[b.dep] || 0) : 0;
+            if (left <= 0) {
+              if (n3 > 0 && !e.done[b.id]) {
+                e.done[b.id] = 1;
+                call2("notify", `The ${GOODS2[good2].n.toLowerCase()} has run out at one of your mines. Bulldoze it and dig elsewhere.`, "warn", "dug");
+              }
+              n3 = 0;
+            }
+            n3 = Math.min(n3, left * 30);
+            e.dug[b.dep] = (e.dug[b.dep] || 0) + n3 / 30;
+            mined += n3;
+          }
+          if (c.pool === "oil") {
+            const i = b.pl ??= poolAt2(b.x + b.w / 2, b.y + b.d / 2, "oil").i ?? -1, left = i < 0 ? 0 : W2.pools[i].amt - (e.oil[i] || 0);
+            if (left <= 0) {
+              if (n3 > 0 && !e.done[b.id]) {
+                e.done[b.id] = 1;
+                call2("notify", `The oil has run out under one of your ${c.rig ? "rigs" : "wells"}. Bulldoze it and drill elsewhere.`, "warn", "dug");
+              }
+              n3 = 0;
+            } else {
+              n3 = Math.min(n3 * clamp2(left / W2.pools[i].amt * 5, 0.3, 1), left * 30);
+              e.oil[i] = (e.oil[i] || 0) + n3 / 30;
+            }
+          }
+          for (const g in c.use) {
+            const need = c.use[g] * eff / 30, alt = c.alt?.[g], own2 = due.has(g) ? 0 : Math.min(need, e.stock[g] || 0), two = alt && !due.has(alt) ? Math.min(need - own2, e.stock[alt] || 0) : 0;
+            e.stock[g] = (e.stock[g] || 0) - own2;
+            if (two) e.stock[alt] -= two;
+            if (alt) wants[alt] = (wants[alt] || 0) + c.use[g] * eff * 0.5;
+            T2.buy += (need - own2 - two) * 30 * price2(g) * (1.2 - 0.16 * e.port);
+            wants[g] = (wants[g] || 0) + c.use[g] * eff;
+          }
+          b.out = n3;
+          made2[good2] = (made2[good2] || 0) + n3;
+          add(good2, n3 / 30);
+        }
+        e.made = made2;
+        if (caught || (e.fish ?? 1) < 1) sea(caught);
+        for (const o of e.deals) if (o.g !== "power") {
+          const n3 = Math.min(e.stock[o.g] || 0, o.qty - o.done);
+          if (n3 > 0) {
+            o.done += n3;
+            e.stock[o.g] -= n3;
+            T2.deal = (T2.deal || 0) + n3 * o.price * 30;
+          }
+        }
+        for (const g in GOODS2) {
+          if (!GOODS2[g].dig && !made2[g] && !e.stock[g]) continue;
+          const have = e.stock[g] || 0, most = roomFor(g), keep = D.hold[g] ? most : Math.min(most, wants[g] || 0), n3 = open2 ? Math.max(0, have - keep) : 0;
+          if (n3 > 0) {
+            const all = have - keep > 60 && !D.hold[g] ? Math.max(have / 25, (made2[g] || 0) / 30 * 1.5) : n3, q = Math.min(n3, all);
+            e.stock[g] = have - q;
+            T2.sale += q * 30 * price2(g) * (full2 ? 1 : 0.7) * (1 + 0.15 * e.port);
+            gone += q * 30;
+            e.sold[g] = lerp2(e.sold[g] || 0, q * 30, 0.06);
+          } else e.sold[g] = lerp2(e.sold[g] || 0, 0, 0.06);
+          if (e.stock[g] > most + 60) e.stock[g] = most + 60;
+        }
+        const J = C22.jobsBy || {}, mk = (J.I || 0) * 0.5 * e.prod, use2 = (J.C || 0) * 0.42 * Math.max(0.5, e.cust) + 1;
+        e.goods = go(e.goods, clamp2(mk / use2 + 0.25 * e.port, 0, 2), 60);
+        e.shipped = go(e.shipped || 0, ship ? (gone + Math.max(0, mk - use2)) * (0.5 + 0.5 * ship) : 0, 30);
+        if (big) {
+          for (const b of C22.b.values()) if (b.s === "harbour" && b.eff) b.out = e.shipped * b.eff / big;
+        }
+        if (open2) T2.duty = Math.max(0, mk - use2) * price2("goods") * 0.03 * (full2 ? 1.4 : 1) * (1 + 0.8 * e.port);
+        e.local = go(e.local, clamp2(mined / Math.max(60, (J.I || 0) * 0.5), 0, 1), 90);
+        power(has, T2);
+        fees(T2);
+        for (const k of ["sale", "buy", "duty", "grid", "data", "toll", "parking", "deal"]) e.flow[k] = go(e.flow[k] || 0, T2[k] || 0, 10);
+      }
+      function sea(n3) {
+        const e = C22.eco, was = e.fish ?? 1, all = Math.max(200, waters2() * 0.25);
+        e.fish = clamp2(was + (0.3 * was * (1 - was) + 4e-3 - n3 / all) / 30, 0.04, 1);
+        if (was >= 0.35 && e.fish < 0.35) call2("notify", "The sea is being overfished and catches are falling. Close a fishing harbour for a while, or let fewer boats out.", "warn", "fish");
+        if (was < 0.6 && e.fish >= 0.6) call2("notify", "The fish are back. Nets are full again.", "good", "fish");
+      }
+      var MINERALS = ["stone", "coal", "iron", "rare"];
+      function under3(b) {
+        const x = b.x + b.w / 2, y = b.y + b.d / 2;
+        let best = -1, bd = 1e9;
+        W2.dep.forEach((d, i) => {
+          const r = Math.hypot(d.x - x, d.y - y) / d.r;
+          if (r < bd) {
+            bd = r;
+            best = i;
+          }
+        });
+        return best;
+      }
+      function power(has, T2) {
+        const e = C22.eco, D = C22.deal, U2 = C22.util;
+        const line = (s, u, per, g) => {
+          const n3 = has[s] || 0, spare2 = Math.max(0, u[1] - u[0] * 1.06 - (g === "power" ? owed() : 0));
+          const sell = n3 && D[g === "power" ? "sellP" : "sellW"] !== 0 ? Math.min(spare2, n3 * per) : 0;
+          e.lines[g] = go(e.lines[g] || 0, sell, 20);
+          T2.grid += e.lines[g] * price2(g);
+          e.sold[g] = lerp2(e.sold[g] || 0, e.lines[g], 0.06);
+        };
+        line("gridlink", U2.pw, 300, "power");
+        line("waterlink", U2.wa, 1500, "water");
+        T2.buyP = (e.imp || 0) * price2("power") * 1.7;
+        T2.grid -= T2.buyP;
+        for (const o of e.deals) if (o.g === "power") {
+          const ok = has.gridlink && U2.pw[1] - U2.pw[0] >= o.qty;
+          if (ok) {
+            T2.grid += o.qty * o.price;
+            o.done++;
+          } else o.miss = (o.miss || 0) + 1;
+        }
+      }
+      var owed = () => C22.eco.deals.reduce((s, o) => s + (o.g === "power" ? o.qty : 0), 0);
+      function fees(T2) {
+        const e = C22.eco;
+        let cars3 = 0;
+        for (const s of list3) if (s.hwy) cars3 = Math.max(cars3, s.ld[0] + s.ld[1]);
+        e.cars = go(e.cars, cars3, 60);
+        T2.toll = e.cars * e.toll * 0.55 * (1 - e.toll * 0.045);
+        let seats = 0;
+        for (const b of C22.b.values()) if (b.z === 4 || b.z === 6) seats += b.job;
+        T2.parking = seats * e.park * 0.14 * (1 - e.park * 0.05);
+      }
+      function market() {
+        const e = C22.eco;
+        for (const g in GOODS2) {
+          const to = e.cyc * (1 - 0.45 * clamp2((e.sold[g] || 0) / (MARKET2(g) * (1 + 0.9 * Math.min(2, e.ports || 0))), 0, 1)) * (1 - e.toll * 0.01);
+          e.mood[g] = clamp2((e.mood[g] || 0) * 0.994 + (R3() - 0.5) * 0.02, -0.3, 0.3);
+          e.px[g] = go(e.px[g] ?? 1, to + e.mood[g], 60);
+        }
+      }
+      function offers() {
+        const e = C22.eco, d = C22.day;
+        e.offers = e.offers.filter((o2) => o2.until > d);
+        const done = (o2, ok) => {
+          e.deals = e.deals.filter((q) => q !== o2);
+          const t3 = TOWNS2[o2.town], name = GOODS2[o2.g].n.toLowerCase();
+          e.rep[o2.town] = clamp2((e.rep[o2.town] ?? 50) + (ok ? 12 : -18), 0, 100);
+          if (ok) {
+            earn2(o2.bonus, "deal");
+            call2("notify", `Contract done: ${name} for ${t3}. Bonus of §${o2.bonus.toLocaleString("en-US")} paid.`, "good", "deal" + o2.id);
+          } else {
+            earn2(-o2.fine, "deal");
+            call2("notify", `You missed the contract with ${t3} for ${name}. Penalty of §${o2.fine.toLocaleString("en-US")}.`, "bad", "deal" + o2.id);
+          }
+        };
+        for (const o2 of [...e.deals]) {
+          if (o2.g === "power") {
+            if ((o2.miss || 0) > 20) done(o2, false);
+            else if (d >= o2.end) done(o2, true);
+          } else if (o2.done >= o2.qty - 0.5) done(o2, true);
+          else if (d >= o2.end) done(o2, false);
+          else if (o2.end - d === 30 && o2.done < o2.qty * 0.7) call2("notify", `One month left on your ${GOODS2[o2.g].n.toLowerCase()} contract with ${TOWNS2[o2.town]}: ${Math.round(o2.done / o2.qty * 100)}% delivered.`, "warn", "deal" + o2.id);
+        }
+        if (d % 30 !== 12 || e.offers.length >= 3 || C22.pop < 250) return;
+        const got = Object.keys(e.made || {}).filter((g2) => e.made[g2] > 3), spare2 = C22.util.pw[1] - C22.util.pw[0] - owed(), B = [...C22.b.values()].filter((b) => b.s && live2(b)).map((b) => b.s);
+        const trader = B.includes("depot") || e.ports > 0.3;
+        if (!trader && !B.includes("gridlink")) return;
+        const pool4 = trader ? [...got, ...got, ...got] : [];
+        if (B.includes("gridlink") && spare2 > 14) pool4.push("power", "power");
+        if (trader && C22.lvl > 2 && R3() < 0.25) pool4.push(R3.pick(["stone", "coal", "iron", "timber", "crops"]));
+        if (!pool4.length || R3() < 0.5) return;
+        const g = R3.pick(pool4), town = R3.i(0, TOWNS2.length - 1), like = (e.rep[town] ?? 50) / 100, o = { id: e.oid++, g, town, until: d + 60 };
+        if (g === "power") {
+          o.qty = Math.max(5, Math.round(spare2 * R3.r(0.3, 0.75) / 5) * 5);
+          o.days = 30 * R3.i(5, 12);
+          o.price = +(price2(g) * R3.r(1.12, 1.35 + like * 0.2)).toFixed(2);
+          o.bonus = Math.round(o.qty * o.price * 0.8 / 50) * 50;
+        } else {
+          const rate = e.made[g] || GOODS2[g].dig || 60, m = R3.r(2.5, 6);
+          o.qty = Math.max(10, Math.round(rate * m * (1 + 0.3 * e.port) / 10) * 10);
+          o.days = Math.round(m * 30 * R3.r(0.95, 1.6) / 10) * 10 + (e.made[g] ? 0 : 150);
+          o.price = +(price2(g) * R3.r(1.1, 1.3 + like * 0.25)).toFixed(2);
+          o.bonus = Math.max(200, Math.round(o.qty * o.price * R3.r(0.08, 0.18) / 100) * 100);
+        }
+        if (o.qty * o.price < 250) return;
+        o.fine = Math.max(50, Math.round((g === "power" ? o.qty * o.price * 2 : o.qty * o.price * 0.2) / 50) * 50);
+        e.offers.push(o);
+        call2("notify", `${TOWNS2[town]} wants ${GOODS2[g].n.toLowerCase()}. See Contracts in the Economy panel.`, "", "offer");
+      }
+      function answer2(id, yes) {
+        const e = C22.eco, o = e.offers.find((q) => q.id === id);
+        if (!o) return false;
+        e.offers = e.offers.filter((q) => q !== o);
+        if (yes) e.deals = [...e.deals, { ...o, end: C22.day + o.days, done: 0, miss: 0 }];
+        return true;
+      }
+      var EVENTS = [
+        [["iron", "steel"], 0.3, "Shipyards up the coast are short of metal. Iron and steel prices are climbing.", "good"],
+        [["crops", "food"], 0.3, "A poor harvest elsewhere has pushed up food prices.", "good"],
+        [["coal"], -0.3, "Cheap coal from abroad is flooding the market. Prices are falling.", "warn"],
+        [["timber", "furniture"], 0.28, "A building boom next door needs timber and furniture.", "good"],
+        [["electronics", "rare"], 0.3, "The world is short of chips. Electronics and rare metals are in demand.", "good"],
+        [["oil", "fuel", "plastics"], 0.35, "A pipeline abroad is shut. Oil, fuel and plastics are in short supply, and prices are jumping.", "good"],
+        [["oil", "fuel"], -0.3, "New oil fields have opened overseas. Oil and fuel are cheap for now.", "warn"],
+        [["power"], 0.3, "A neighbour's power station is down for repairs. Electricity sells high.", "good"]
+      ];
+      function fairs() {
+        const e = C22.eco;
+        if (C22.day < e.fair) return;
+        const halls = [...C22.b.values()].filter((b) => b.s === "convention" && live2(b) && b.pw && b.wa);
+        e.fair = C22.day + R3.i(70, 130);
+        if (!halls.length) return;
+        const n3 = Math.round((3500 + C22.tour * 2.2 + C22.pop * 0.05) * e.charm * R3.r(0.7, 1.5) / 100) * 100, what = R3.pick(["A book fair", "A food festival", "A car show", "A medical congress", "A games expo", "A farm show", "A film week"]);
+        earn2(n3, "fair");
+        call2("notify", `${what} filled the convention centre and brought in §${n3.toLocaleString("en-US")}.`, "good", "fair");
+      }
+      function month() {
+        const e = C22.eco, m = C22.inc || {}, inn = Object.values(m).reduce((s, v) => s + Math.max(0, v), 0) / 2 + 1, debt = C22.loans.reduce((s, l) => s + (l.end ? l.end : l.pay * l.left), 0);
+        e.credit = go(e.credit, clamp2(62 + clamp2((m.net || 0) / inn * 70, -40, 26) - debt / (inn * 12) * 34 + clamp2(C22.money / (inn * 4), -0.6, 1) * 18, 0, 100), 8);
+        for (const g in GOODS2) {
+          const h = e.ph[g] ||= [];
+          h.push(Math.round((e.px[g] ?? 1) * 1e3) / 1e3);
+          if (h.length > 24) h.shift();
+        }
+        e.hist.push([e.wage, e.rent, e.com, e.sick * 100, e.spend, e.cyc].map((v) => Math.round(v * 100) / 100));
+        if (e.hist.length > 24) e.hist.shift();
+        if (C22.pop > 800 && R3() < 0.05) {
+          const [G22, by, text22, tone2] = R3.pick(EVENTS);
+          for (const g of G22) e.mood[g] = by;
+          if (G22.some((g) => e.made?.[g] > 0 || e.lines[g] > 0)) call2("notify", text22, tone2, "market");
+        }
+      }
+      function economy(homes2) {
+        follow();
+        society(homes2);
+        trade();
+        market();
+        offers();
+        fairs();
+        if (C22.day % 30 === 0) month();
+      }
+      var R22 = rng2(1);
       ev2.reseed = () => {
-        R2 = rng2(C22.seed + 5);
+        R22 = rng2(C22.seed + 5);
+        reseed();
         nAcc = 0;
       };
       var fresh2 = /* @__PURE__ */ new Set();
       var touch3 = (...k) => k.forEach((q) => fresh2.add(q));
       function grow(z, x, y, w, d, rot, lv = 1, o = 0) {
         const k = ZONES2[z].k, odd = !o && rot % 2;
-        return put22({ z, x, y, w, d, fw: odd ? d : w, fd: odd ? w : d, rot, o, lv, v: R2.i(0, k === "R1" ? 5 : 2), pop: 0, job: 0, bt: 0, pw: 1, wa: 1 });
+        return put22({ z, x, y, w, d, fw: odd ? d : w, fd: odd ? w : d, rot, o, lv, v: R22.i(0, k === "R1" ? 5 : 2), pop: 0, job: 0, bt: 0, pw: 1, wa: 1 });
       }
       function network() {
-        const walk2 = (key2, ok) => {
+        const walk2 = (key22, ok) => {
           let n3 = 0;
-          for (const s of list3) s[key2] = 0;
+          for (const s of list3) s[key22] = 0;
           for (const s0 of list3) {
-            if (s0[key2] || !ok(s0)) continue;
-            s0[key2] = ++n3;
+            if (s0[key22] || !ok(s0)) continue;
+            s0[key22] = ++n3;
             const st = [s0];
             while (st.length) {
               const s = st.pop();
-              for (const id of [s.a, s.b]) for (const a of net2.n.get(id).arms) if (!a.s[key2] && ok(a.s)) {
-                a.s[key2] = n3;
+              for (const id of [s.a, s.b]) for (const a of net2.n.get(id).arms) if (!a.s[key22] && ok(a.s)) {
+                a.s[key22] = n3;
                 st.push(a.s);
               }
             }
@@ -9719,29 +12614,40 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         }
         dirty2.net = false;
       }
-      var dist = F322();
+      var dist;
+      var tmpA;
+      var tmpB;
+      var wet2;
+      var wetV;
+      onSize2(() => {
+        dist = F322();
+        tmpA = F322();
+        tmpB = F322();
+        wet2 = F322();
+        wetV = -1;
+      });
       var PACE = [1.1, 1, 0.72, 0.5];
-      function roadSpread(out, src, range, str) {
-        const D = /* @__PURE__ */ new Map(), q = [], pace = (s) => PACE[ROADS2[s.t].cls], at2 = /* @__PURE__ */ new Map();
-        const put = (id, d) => {
+      function roadSpread(out2, src, range, str) {
+        const D = /* @__PURE__ */ new Map(), q = [], pace = (s) => PACE[ROADS2[s.t].cls], at22 = /* @__PURE__ */ new Map();
+        const put3 = (id, d) => {
           if (d < range && d < (D.get(id) ?? 1e9) - 1e-4) {
             D.set(id, d);
             q.push(id);
           }
         };
         for (const r of src) if (r) {
-          at2.has(r.s) ? at2.get(r.s).push(r.p) : at2.set(r.s, [r.p]);
-          put(r.s.a, r.p * pace(r.s));
-          put(r.s.b, (r.s.g.L - r.p) * pace(r.s));
+          at22.has(r.s) ? at22.get(r.s).push(r.p) : at22.set(r.s, [r.p]);
+          put3(r.s.a, r.p * pace(r.s));
+          put3(r.s.b, (r.s.g.L - r.p) * pace(r.s));
         }
         for (let i = 0; i < q.length; i++) {
           const n3 = net2.n.get(q[i]), d = D.get(q[i]);
-          for (const a of n3.arms) put(a.end ? a.s.a : a.s.b, d + a.s.g.L * pace(a.s));
+          for (const a of n3.arms) put3(a.end ? a.s.a : a.s.b, d + a.s.g.L * pace(a.s));
         }
         dist.fill(1e9);
         const o = {};
         for (const s of list3) {
-          const da = D.get(s.a) ?? 1e9, db = D.get(s.b) ?? 1e9, own2 = at2.get(s), c = pace(s), L2 = s.g.L;
+          const da = D.get(s.a) ?? 1e9, db = D.get(s.b) ?? 1e9, own2 = at22.get(s), c = pace(s), L2 = s.g.L;
           if (da > range && db > range && !own2 || s.k === 2) continue;
           for (let i = 0, n3 = Math.max(1, Math.round(L2)); i <= n3; i++) {
             const p = L2 * i / n3;
@@ -9760,25 +12666,36 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
             const m = Math.max(Math.abs(a), Math.abs(b)), X = x + a, Y = y + b;
             if (inMap2(X, Y)) {
               const j = idx2(X, Y), w = v * (1 - m * 0.05);
-              if (w > out[j]) out[j] = w;
+              if (w > out2[j]) out2[j] = w;
             }
           }
         }
       }
-      function radial(out, cx, cy, r, v, add = true) {
+      function radial(out2, cx, cy, r, v, add2 = true) {
         for (let y = Math.max(0, Math.floor(cy - r)); y <= Math.min(N2 - 1, cy + r); y++) for (let x = Math.max(0, Math.floor(cx - r)); x <= Math.min(N2 - 1, cx + r); x++) {
           const d = Math.hypot(x + 0.5 - cx, y + 0.5 - cy) / r;
           if (d < 1) {
             const i = idx2(x, y), k = v * (1 - d * d);
-            out[i] = add ? Math.min(1, out[i] + k) : Math.max(out[i], k);
+            out2[i] = add2 ? Math.min(1, out2[i] + k) : Math.max(out2[i], k);
           }
         }
       }
+      var ferries = [];
+      function bySea(a, b) {
+        for (const l of ferries) for (const [p, q] of [[l.a, l.b], [l.b, l.a]]) if (p.net === a.net && q.net === b.net && live2(p) && live2(q)) {
+          const r1 = route2(a.rt, p.rt), r22 = route2(q.rt, b.rt);
+          if (r1 && r22) return { legs: [...r1, ...r22], mins: 6 + l.d * 0.35 };
+        }
+        return null;
+      }
       function coverage() {
         for (const k of ["fire", "police", "health", "edu1", "edu2", "edu3", "transit", "park"]) f2[k].fill(0);
-        const by = {};
+        const by = {}, sails = /* @__PURE__ */ new Set();
+        ferries = ferryLines2([...C22.b.values()].filter((b) => b.s === "ferry" && live2(b)));
+        for (const l of ferries) sails.add(l.a.id).add(l.b.id);
         for (const b of C22.b.values()) if (b.s && live2(b)) {
-          const c = S2[b.s], fund = (C22.fund[c.c] ?? 100) / 100, ok = b.pw && b.wa ? 1 : 0.35;
+          if (b.s === "ferry" && !sails.has(b.id)) continue;
+          const c = S2[b.s], fund = (C22.eco.fund[c.c] ?? 100) / 100, ok = b.pw && b.wa ? 1 : 0.35;
           if (c.cov) {
             const k = b.s;
             (by[k] ||= { c, fund, src: [] }).src.push([b.rt, ok]);
@@ -9796,12 +12713,10 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         touch3("fire", "police", "health", "edu1", "edu2", "edu3", "transit", "park");
         call2("cover");
       }
-      var tmpA = F322();
-      var tmpB = F322();
       function environment() {
         touch3("pol", "noise", "traffic", "load");
         const pol = tmpA.fill(0), noi = tmpB.fill(0);
-        const clean = C22.pol.green ? 0.65 : 1;
+        const P3 = C22.eco.pol, clean = 1 - 0.35 * (P3.green || 0);
         for (const b of C22.b.values()) {
           if (!live2(b)) continue;
           const cx = b.x + b.w / 2, cy = b.y + b.d / 2;
@@ -9813,7 +12728,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
             const t3 = tier2(b.lv);
             radial(pol, cx, cy, 3 + b.w, [0.42, 0.24, 0.05][t3] * clean * Math.sqrt(b.w * b.d) / 2);
             radial(noi, cx, cy, 4, [0.35, 0.25, 0.12][t3]);
-          } else if (b.z === 4) radial(noi, cx, cy, 3.5, 0.16 + (C22.pol.shops ? 0.08 : 0));
+          } else if (b.z === 4) radial(noi, cx, cy, 3.5, 0.16 + 0.08 * (P3.shops || 0));
           else if (b.z === 3) radial(noi, cx, cy, 2.5, 0.07);
         }
         const jam = dist.fill(0);
@@ -9837,20 +12752,18 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
           f2.noise[i] = lerp2(f2.noise[i], noi[i], 0.5);
         }
       }
-      var wet = F322();
-      var wetV = -1;
       function value() {
         touch3("crime", "value");
         if (wetV !== W2.ver.terrain) {
           wetV = W2.ver.terrain;
-          wet.fill(0);
+          wet2.fill(0);
           for (let y = 0; y < N2; y++) for (let x = 0; x < N2; x++) if (W2.water[idx2(x, y)]) {
             let edge2 = false;
             for (let k = 0; k < 4; k++) {
               const a = x + DX2[k], b = y + DY2[k];
               if (inMap2(a, b) && !W2.water[idx2(a, b)]) edge2 = true;
             }
-            if (edge2) radial(wet, x + 0.5, y + 0.5, 8, 0.9, false);
+            if (edge2) radial(wet2, x + 0.5, y + 0.5, 8, 0.9, false);
           }
         }
         const dens = tmpA.fill(0);
@@ -9858,16 +12771,17 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
           const p = b.pop + b.job;
           radial(dens, b.x + b.w / 2, b.y + b.d / 2, 5, clamp2(p / 600, 0, 0.3));
         }
-        const watch2 = C22.pol.watch ? 0.7 : 1, idle = clamp2(1 - C22.employed / Math.max(1, C22.workers), 0, 0.5);
+        const watch2 = 1 - 0.3 * (C22.eco.pol.watch || 0), poor = clamp2(C22.eco.burden - 1.1, 0, 0.6) * C22.eco.in, idle = clamp2(1 - C22.employed / Math.max(1, C22.workers), 0, 0.5);
         for (let i = 0; i < N2 * N2; i++) {
           const sv = (f2.police[i] + f2.health[i] + f2.edu1[i] + f2.edu2[i] * 0.7 + f2.edu3[i] * 0.6 + f2.transit[i] * 0.6 + f2.fire[i] * 0.5) / 5.4;
-          f2.crime[i] = lerp2(f2.crime[i], clamp2((dens[i] * 0.75 + 0.1 * (dens[i] > 0 ? 1 : 0) + idle * 0.4 * (dens[i] > 0.05 ? 1 : 0)) * (1 - f2.police[i] * 0.92) * watch2, 0, 1), 0.4);
-          f2.value[i] = lerp2(f2.value[i], clamp2(0.24 + f2.park[i] * 0.34 + wet[i] * 0.14 + sv * 0.42 + dens[i] * 0.16 + (W2.tree[i] ? 0.03 : 0) - f2.pol[i] * 0.55 - f2.noise[i] * 0.2 - f2.crime[i] * 0.25, 0, 1), 0.4);
+          f2.crime[i] = lerp2(f2.crime[i], clamp2((dens[i] * 0.75 + 0.1 * (dens[i] > 0 ? 1 : 0) + (idle * 0.4 + poor * 0.3) * (dens[i] > 0.05 ? 1 : 0)) * (1 - f2.police[i] * 0.92) * watch2, 0, 1), 0.4);
+          f2.value[i] = lerp2(f2.value[i], clamp2(0.24 + f2.park[i] * 0.34 + wet2[i] * 0.14 + sv * 0.42 + dens[i] * 0.16 + (W2.tree[i] ? 0.03 : 0) - f2.pol[i] * 0.55 - f2.noise[i] * 0.2 - f2.crime[i] * 0.25, 0, 1), 0.4);
         }
       }
       function utilities() {
         const net22 = {};
-        const U2 = { pw: [0, 0], wa: [0, 0], se: [0, 0], tr: [0, 0] }, G42 = (n3) => net22[n3] ||= { p: 0, w: 0, s: 0 };
+        const U2 = { pw: [0, 0], wa: [0, 0], se: [0, 0], tr: [0, 0] }, G42 = (n3) => net22[n3] ||= { p: 0, w: 0, s: 0, i: 0 };
+        let bought = 0;
         for (const b of C22.b.values()) if (b.s && live2(b) && b.un) {
           const c = S2[b.s], g = G42(b.un), fund = 1;
           if (c.power) {
@@ -9876,6 +12790,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
             U2.pw[1] += p;
             b.out = p;
           }
+          if (b.s === "gridlink" && C22.deal.buyP !== 0 && b.net === gate2()?.arms[0].s.cm) g.i += 120;
           if (c.water) {
             g.w += c.water;
             U2.wa[1] += c.water;
@@ -9889,9 +12804,9 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         let chg = false;
         for (const b of C22.b.values()) {
           const people = b.pop + b.job * 0.6, a = b.w * b.d, c = b.s && S2[b.s];
-          b.np = c ? c.power ? 0 : c.park ? a * 0.15 : a * 0.7 : a * 0.12 + people * (b.z === 5 ? 0.075 : 0.022);
-          b.nw = c ? c.water || c.power ? 0 : a * 2 : people * 0.34 + a * 0.5;
-          b.nt = c ? a * 0.4 : people * 0.085 * (C22.pol.recycle ? 0.75 : 1);
+          b.np = c ? c.draw ? c.draw : c.power || c.rig ? 0 : c.park ? a * 0.15 : a * 0.7 : a * 0.12 + people * (b.z === 5 ? 0.075 : 0.022);
+          b.nw = c ? c.wash ? c.wash : c.water || c.power || c.rig ? 0 : a * 2 : people * 0.34 + a * 0.5;
+          b.nt = c ? a * 0.4 : people * 0.085 * (1 - 0.25 * (C22.eco.pol.recycle || 0));
           if (b.ab || b.bt < 1) continue;
           U2.pw[0] += b.np;
           U2.wa[0] += b.nw;
@@ -9903,12 +12818,16 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
             if (g.p >= b.np || !b.np) {
               g.p -= b.np;
               pw = 1;
+            } else if (g.i >= b.np) {
+              g.i -= b.np;
+              bought += b.np;
+              pw = 1;
             }
             if (g.w >= b.nw || !b.nw) {
               g.w -= b.nw;
               wa = 1;
             }
-          }
+          } else if (b.s && S2[b.s].rig) pw = wa = 1;
           if (pw !== b.pw || wa !== b.wa) {
             b.pw = pw;
             b.wa = wa;
@@ -9917,6 +12836,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
             call2("changed", b);
           }
         }
+        C22.eco.imp = bought;
         C22.util = U2;
         C22.sew = U2.se[1] ? clamp2(U2.se[0] / U2.se[1], 0, 3) : U2.se[0] > 40 ? 3 : 0;
       }
@@ -9944,7 +12864,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         }
         dirty2.lots = false;
       }
-      var SIZES = { R1: [[1, 1, 5], [1, 2, 6], [2, 2, 1.6]], R2: [[3, 3, 2], [2, 2, 5], [1, 2, 2], [1, 1, 0.6]], C1: [[2, 2, 3], [1, 2, 4], [1, 1, 3]], C2: [[3, 3, 3], [2, 2, 5], [1, 2, 1.5], [1, 1, 0.6]], IN: [[3, 3, 5], [2, 2, 5], [2, 3, 3]], OF: [[3, 3, 3], [2, 2, 5], [1, 2, 1.5], [1, 1, 0.6]] };
+      var SIZES22 = { R1: [[1, 1, 5], [1, 2, 6], [2, 2, 1.6]], R2: [[3, 3, 2], [2, 2, 5], [1, 2, 2], [1, 1, 0.6]], C1: [[2, 2, 3], [1, 2, 4], [1, 1, 3]], C2: [[3, 3, 3], [2, 2, 5], [1, 2, 1.5], [1, 1, 0.6]], IN: [[3, 3, 5], [2, 2, 5], [2, 3, 3]], OF: [[3, 3, 3], [2, 2, 5], [1, 2, 1.5], [1, 1, 0.6]] };
       var okLot = (x, y, w, d, z) => {
         for (let j = y; j < y + d; j++) for (let i = x; i < x + w; i++) {
           if (!inMap2(i, j)) return false;
@@ -9956,10 +12876,10 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
       function tryGrow(z) {
         const L2 = lots[z];
         if (!L2.length) return false;
-        const i = L2[R2() * L2.length | 0], x = i % N2, y = i / N2 | 0;
+        const i = L2[R22() * L2.length | 0], x = i % N2, y = i / N2 | 0;
         if (i < 0) return growFree(z, -i - 1);
         if (W2.bid[i] || W2.zone[i] !== z) return false;
-        const key2 = ZONES2[z].k;
+        const key22 = ZONES2[z].k;
         const dirs = [0, 1, 2, 3].filter((k2) => {
           const a = x + DX2[k2], b = y + DY2[k2];
           if (!inMap2(a, b)) return false;
@@ -9967,9 +12887,9 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
           return r && r < 3;
         });
         if (!dirs.length) return false;
-        const k = R2.pick(dirs), opts = SIZES[key2].map((s) => [s, s[2] * (0.3 + R2())]).sort((a, b) => b[1] - a[1]);
+        const k = R22.pick(dirs), opts = SIZES22[key22].map((s) => [s, s[2] * (0.3 + R22())]).sort((a, b) => b[1] - a[1]);
         for (const [[w, d]] of opts) {
-          const sh = R2.i(0, w - 1);
+          const sh = R22.i(0, w - 1);
           for (let q = 0; q < w; q++) {
             const s = (sh + q) % w;
             let X, Y, WW = w, D = d;
@@ -9996,14 +12916,14 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
             return true;
           }
         }
-        if (key2 === "IN" && okLot(x, y, 1, 1, z)) return false;
+        if (key22 === "IN" && okLot(x, y, 1, 1, z)) return false;
         return false;
       }
       function growFree(z, i) {
         if (W2.bid[i] || W2.zone[i] !== z) return false;
         const hit = nearest2(i % N2 + 0.5, (i / N2 | 0) + 0.5, 2.2, curved2);
         if (!hit) return false;
-        const L2 = hit.seg.g.L, opts = SIZES[ZONES2[z].k].map((s) => [s, s[2] * (0.3 + R2())]).sort((a, b) => b[1] - a[1]);
+        const L2 = hit.seg.g.L, opts = SIZES22[ZONES2[z].k].map((s) => [s, s[2] * (0.3 + R22())]).sort((a, b) => b[1] - a[1]);
         for (const [[w, d]] of opts) {
           const fit = (s2) => {
             const t3 = hit.seg.trim;
@@ -10027,15 +12947,18 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
       }
       var nAcc = 0;
       var homes = [];
+      var digs = [];
+      var quays2 = [];
+      var abroad = (OUT22) => quays2.length && R22() < 0.66 * C22.eco.port ? quays2[R22() * quays2.length | 0] : { rt: OUT22 };
       var works = [];
       var shops = [];
       var inds = [];
-      var wpick = (L2, key2) => {
+      var wpick = (L2, key22) => {
         if (!L2.length) return null;
         let best = null;
         for (let i = 0; i < 2; i++) {
-          const b = L2[R2() * L2.length | 0];
-          if (!best || b[key2] > best[key2] && R2() < 0.7) best = b;
+          const b = L2[R22() * L2.length | 0];
+          if (!best || b[key22] > best[key22] && R22() < 0.7) best = b;
         }
         return best;
       };
@@ -10048,9 +12971,9 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         traffic();
       }
       function traffic() {
-        const n3 = C22.fast ? 4 : 14, OUT = out_();
+        const n3 = C22.fast ? 4 : 14, OUT22 = out_();
         for (let q = 0; q < n3; q++) {
-          let a, b, kind = "car", p = R2();
+          let a, b, kind = "car", p = R22();
           if (p < 0.5) {
             a = wpick(homes, "pop");
             b = wpick(works, "job");
@@ -10058,29 +12981,46 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
             a = wpick(homes, "pop");
             b = wpick(shops, "job");
           } else if (p < 0.9) {
-            a = wpick(inds, "job");
-            b = R2() < 0.5 ? wpick(shops, "job") : { rt: OUT };
+            a = wpick(digs.length && R22() < 0.4 ? digs : inds, "job");
+            b = R22() < 0.5 ? wpick(shops, "job") : abroad(OUT22);
             kind = "truck";
           } else {
-            a = { rt: OUT };
-            b = wpick(R2() < 0.5 ? shops : works, "job");
+            a = { rt: OUT22 };
+            b = wpick(R22() < 0.5 ? shops : works, "job");
           }
           if (!a || !b) continue;
-          if (a.id && b.id && R2() < 0.5) {
+          if (a.id && b.id && R22() < 0.5) {
             const b2 = p < 0.5 ? wpick(works, "job") : wpick(shops, "job");
             if (b2 && Math.hypot(b2.x - a.x, b2.y - a.y) < Math.hypot(b.x - a.x, b.y - a.y)) b = b2;
           }
           nAcc++;
-          if (a.id && kind === "car" && R2() < avg2(a, "transit") * (C22.pol.transit ? 0.6 : 0.45)) continue;
-          if (R2() < 0.5) [a, b] = [b, a];
-          const r = route2(a.rt, b.rt);
+          if (a.id && kind === "car" && R22() < avg2(a, "transit") * (0.45 + 0.15 * (C22.eco.pol.transit || 0))) {
+            if (p < 0.5) commuted(a, 6 + 0.5 * (Math.abs(b.x - a.x) + Math.abs(b.y - a.y)));
+            continue;
+          }
+          if (b.z === 4 || b.z === 6) {
+            if (R22() < C22.eco.park * 0.045) continue;
+          }
+          const from = p < 0.5 ? a : null;
+          if (R22() < 0.5) [a, b] = [b, a];
+          let r = route2(a.rt, b.rt), mins = 3, sea2 = false;
+          if (!r && a.id && b.id && a.net !== b.net && ferries.length) {
+            const w = bySea(a, b);
+            if (w) {
+              r = w.legs;
+              mins = w.mins;
+              sea2 = true;
+            }
+          }
           if (!r) continue;
           for (const c of r) {
             const s = list3[c >> 1];
+            mins += s.g.L / ROADS2[s.t].sp * 0.62 * (1 + 2.4 * clamp2(busy2(s) - 0.5, 0, 1.6));
             s.acc ||= [0, 0];
             s.acc[c & 1]++;
           }
-          call2("path", a.id || 0, b.id || 0, kind);
+          if (from) commuted(from, mins);
+          if (!sea2) call2("path", a.id || 0, b.id || 0, kind);
         }
         if (nAcc >= 168) {
           const trips = C22.pop * 0.42 + C22.jobs * 0.25 + C22.tour * 0.4, k = trips / nAcc * 1.3;
@@ -10100,6 +13040,8 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
           fresh2.add("ld");
         }
       }
+      var burdenOf = (p) => p > 9 ? 9 - p - (p - 9) ** 2 * 0.1 : 9 - p;
+      var util0 = (b) => !b.pw || !b.wa || !b.net;
       function dayTick() {
         C22.day++;
         const d = C22.day;
@@ -10114,17 +13056,24 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         works = [];
         shops = [];
         inds = [];
-        let tour = 0, trashOver = C22.util.tr[1] < C22.util.tr[0] ? 1 - C22.util.tr[1] / C22.util.tr[0] : 0;
+        let tour = 0, beds = 0, trashOver = C22.util.tr[1] < C22.util.tr[0] ? 1 - C22.util.tr[1] / C22.util.tr[0] : 0;
         for (const b of C22.b.values()) if (b.s && live2(b)) {
           const c = S2[b.s];
-          if (c.cap) hc[c.cov[0]] += c.cap * (C22.fund[c.c] || 100) / 100;
-          if (c.tour) tour += c.tour;
+          if (c.cap) hc[c.cov[0]] += c.cap * (C22.eco.fund[c.c] || 100) / 100;
+          if (c.tour && !(c.dock && !berthOf2(b).ok)) tour += c.tour;
+          if (c.beds) beds++;
         }
-        C22.tour = tour;
+        const E2 = C22.eco, soft = E2.in;
+        E2.sights = tour;
+        E2.beds = beds;
+        digs = [];
+        quays2 = [];
+        for (const b of C22.b.values()) if (b.s === "harbour" && live2(b) && b.eff > 0.2 && b.rt) quays2.push(b);
         const capf = (k) => hc[k] ? clamp2(hc[k] / Math.max(1, C22.pop * (k === "health" ? 0.9 : k === "edu1" ? 0.55 : k === "edu2" ? 0.5 : 0.6)), 0, 1) : 0;
         C22.capf = { health: capf("health"), edu1: capf("edu1"), edu2: capf("edu2"), edu3: capf("edu3") };
         const unemp = C22.workers ? clamp2(1 - C22.employed / C22.workers, 0, 1) : 0, emp = C22.jobs ? clamp2(C22.workers / C22.jobs, 0, 1) : 0;
         let eduSum = 0, worst = {};
+        const far2 = gate2()?.arms[0].s.cm;
         for (const b of C22.b.values()) {
           if (b.fire) continue;
           if (b.bt < 1) {
@@ -10134,10 +13083,29 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
               dirty2.cov ||= !!b.s;
             } else continue;
           }
-          if (b.s && !S2[b.s].home) continue;
+          if (b.s && !S2[b.s].home) {
+            const n3 = S2[b.s].jobs;
+            if (n3) {
+              b.job += clamp2((b.pw && b.wa ? n3 : n3 * 0.3) * clamp2(emp * 1.15, 0.15, 1) - b.job, -n3 * 0.02, n3 * 0.03);
+              jobs.I += b.job;
+              if ((d + b.id) % 4 === 0) {
+                const pr = S2[b.s].rig ? b.piped ? b.job < n3 * 0.4 && b.age > 40 ? "workers" : "" : "pipe" : !b.net || S2[b.s].make && b.net !== far2 && !quays2.some((q) => q.net === b.net) ? "road" : S2[b.s].dock && !berthOf2(b).ok ? "sea" : !b.pw ? "power" : !b.wa ? "water" : b.job < n3 * 0.4 && b.age > 40 ? "workers" : "";
+                b.age = (b.age || 0) + 1;
+                if (pr !== b.prob) {
+                  b.prob = pr;
+                  call2("changed", b);
+                }
+              }
+              if (b.rt) {
+                works.push(b);
+                if (S2[b.s].make || b.s === "depot") digs.push(b);
+              }
+            }
+            continue;
+          }
           const cp = capOf2(b);
           if (b.ab) {
-            if (R2() < 0.012) {
+            if (R22() < 0.012) {
               removeB2(b);
             }
             continue;
@@ -10161,14 +13129,25 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
               t3.Garbage = -b.trash * 0.5;
               t3.Sewage = sew;
               t3.Utilities = util;
-              t3.Taxes = (9 - C22.tax.R) * 2.4;
+              const rise = Math.max(0, C22.tax.R - E2.felt.R);
+              t3.Taxes = burdenOf(E2.felt.R) * 2.4;
+              t3["Tax rise"] = -Math.min(9, rise * 1.5);
+              t3.Rent = clamp2((1.08 - E2.rent * (0.62 + (b.val ?? 0.5) * 0.76) / (E2.wage * (0.9 + b.lv * 0.04))) * 20, -16, 6) * soft;
+              t3.Wages = clamp2((E2.wage - 1) * 14, -8, 8) * soft;
+              t3.Commute = clamp2((24 - (b.com ?? E2.com)) * 0.4, -14, 4) * soft;
+              t3.Illness = -clamp2((E2.sick - 0.04) * 60, 0, 12) * soft;
               t3.Jobs = -unemp * 34 + (unemp < 0.06 ? 4 : 0);
-              t3.Traffic = (C22.flow - 86) * 0.22;
+              t3.Traffic = (C22.flow - 86) * (0.22 - 0.08 * soft);
               h = 52;
               for (const k in t3) h += t3[k];
             } else {
-              const tx3 = { C: C22.tax.C, I: C22.tax.I, O: C22.tax.O }[b.z <= 4 ? "C" : b.z === 5 ? "I" : "O"];
-              t3.Taxes = (9 - tx3) * 2.6;
+              const zk = b.z <= 4 ? "C" : b.z === 5 ? "I" : "O";
+              t3.Taxes = burdenOf(E2.felt[zk]) * 2.6;
+              t3["Tax rise"] = -Math.min(9, Math.max(0, C22.tax[zk] - E2.felt[zk]) * 1.5);
+              t3.Wages = clamp2((1 - E2.wage) * 14, -9, 7) * soft;
+              t3.Economy = (E2.cyc - 1) * 50 * soft;
+              t3.Staff = clamp2((E2.prod - 1) * 26, -9, 7) * soft;
+              if (b.z !== 5) t3.Rent = clamp2((1.05 - E2.rent * (0.7 + (b.val ?? 0.5) * 0.6)) * 10, -9, 4) * soft;
               t3.Utilities = util;
               t3.Workers = (emp - 0.75) * 50;
               t3.Traffic = (C22.flow - 84) * 0.3;
@@ -10178,9 +13157,15 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
               if (b.z <= 4) {
                 t3.Location = avg2(b, "value") * 22 - 5;
                 t3.Visitors = Math.min(10, C22.tour / 90);
+                t3.Customers = clamp2((E2.cust - 1) * 16, -12, 9) * soft;
+                t3.Supplies = clamp2((Math.min(1.15, E2.goods) - 0.75) * 14, -8, 4) * soft;
+                if (b.z === 4) t3.Parking = -E2.park * 1.1;
                 t3.Noise = 0;
-              } else if (b.z === 5) t3.Skills = C22.edu * 14;
-              else {
+              } else if (b.z === 5) {
+                t3.Skills = C22.edu * 14;
+                t3.Materials = E2.local * 7;
+                t3.Tolls = -E2.toll * 0.7;
+              } else {
                 t3.Skills = C22.edu * 26 - 8;
                 t3.Location = avg2(b, "value") * 18 - 5;
               }
@@ -10188,7 +13173,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
               h = 56;
               for (const k in t3) h += t3[k];
             }
-            b.hap = lerp2(b.hap, clamp2(h + (C22.hBonus || 0), 0, 100), 0.5);
+            b.hap = lerp2(b.hap, clamp2(h + (C22.hBonus || 0), 0, 100), util < 0 ? 0.25 : 0.13);
             b.t = t3;
             b.val = avg2(b, "value");
             if (util < 0 || b.hap < 16) b.bad += 1;
@@ -10210,19 +13195,19 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
             b.sc = sc;
             b.need = b.lv < 5 ? lvlNeed : 0;
             const full2 = (b.z <= 2 ? b.pop : b.job) > cp * 0.62;
-            if (b.z && b.lv < 5 && sc > lvlNeed && full2 && b.hap > 42 && R2() < 0.12) {
+            if (b.z && b.lv < 5 && sc > lvlNeed && full2 && b.hap > 42 && R22() < 0.12) {
               const t0 = tier2(b.lv);
               b.lv++;
               call2(tier2(b.lv) !== t0 ? "remodel" : "changed", b, 1);
-            } else if (b.z && b.lv > 1 && sc < lvlNeed - 30 && R2() < 0.02) {
+            } else if (b.z && b.lv > 1 && sc < lvlNeed - 30 && R22() < 0.02) {
               const t0 = tier2(b.lv);
               b.lv--;
               call2(tier2(b.lv) !== t0 ? "remodel" : "changed", b, -1);
             }
           }
           if (b.z <= 2 || b.s) {
-            const want = cp * clamp2(0.25 + b.hap / 70, 0, 1) * (C22.dem.R > -20 ? 1 : 0.85);
-            b.pop += clamp2(want - b.pop, -cp * 0.04, cp * 0.05);
+            const want = cp * clamp2(lerp2(0.25 + b.hap / 70, 0.22 + b.hap / 80, soft), 0, 1) * (C22.dem.R > -20 ? 1 : 0.85);
+            b.pop += clamp2(want - b.pop, -cp * (util0(b) ? 0.02 : 8e-3), cp * (b.pop < cp * 0.35 ? 0.05 : 0.02));
             if (b.pop < 0) b.pop = 0;
             pop22 += b.pop;
             hap += b.hap * b.pop;
@@ -10230,7 +13215,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
             if (b.rt) homes.push(b);
             cap2 += cp;
           } else {
-            b.job += clamp2(cp * clamp2(0.3 + b.hap / 75, 0, 1) - b.job, -cp * 0.05, cp * 0.1);
+            b.job += clamp2(cp * clamp2(0.3 + b.hap / 75, 0, 1) - b.job, -cp * (util0(b) ? 0.03 : 9e-3), cp * (b.job < cp * 0.35 ? 0.1 : 0.025));
             jobs[b.z <= 4 ? "C" : b.z === 5 ? "I" : "O"] += b.job;
             if (b.rt) {
               works.push(b);
@@ -10238,19 +13223,20 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
               if (b.z === 5) inds.push(b);
             }
           }
-          const risk = (b.z === 5 ? 2.2 : 1) * (1 - avg2(b, "fire") * 0.85) * (C22.pol.smoke ? 0.5 : 1) * Math.sqrt(b.w * b.d);
-          if (C22.pop > 260 && d > 150 && R2() < 135e-7 * risk * (C22.hard || 1)) ignite2(b);
+          const risk = (b.z === 5 ? 2.2 : 1) * (1 - avg2(b, "fire") * 0.85) * (1 - 0.5 * (E2.pol.smoke || 0)) * Math.sqrt(b.w * b.d);
+          if (C22.pop > 260 && d > 150 && R22() < 135e-7 * risk * (C22.hard || 1)) ignite2(b);
         }
         C22.pop = Math.round(pop22);
         C22.jobsBy = jobs;
         C22.jobs = Math.round(jobs.C + jobs.I + jobs.O);
-        C22.workers = Math.round(pop22 * 0.52);
+        C22.workers = Math.round(pop22 * 0.52 * (1 - clamp2(E2.sick - 0.03, 0, 0.3) * soft));
         C22.employed = Math.min(C22.workers, C22.jobs);
         C22.happy = pop22 ? hap / pop22 : 60;
         C22.edu = lerp2(C22.edu, pop22 ? eduSum / pop22 : 0, 0.05);
         C22.worst = worst;
         C22.homes = cap2;
         C22.stats.best = Math.max(C22.stats.best, C22.pop);
+        economy(homes);
         demand(jobs);
         const spd = 1 + Math.sqrt(C22.pop) / 26;
         for (const [z, k] of [[1, "R"], [2, "R"], [3, "C"], [4, "C"], [5, "I"], [6, "O"]]) {
@@ -10258,7 +13244,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
           if (D <= 4) continue;
           let n3 = D / 100 * spd * (C22.pop < 120 ? 1.5 : 0.6);
           while (n3 > 0) {
-            if (R2() < n3) tryGrow(z);
+            if (R22() < n3) tryGrow(z);
             n3--;
           }
         }
@@ -10275,23 +13261,28 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         return v * 0.42 + C22.edu * 46 + a("transit") * 10 + a("fire") * 5 + a("police") * 5;
       }
       function demand(j) {
-        const w = C22.workers, D = C22.dem, tj = C22.jobs, oShare = clamp2(C22.edu * 0.75 - 0.05, 0, 0.42), cT = w * 0.36 + C22.tour * 0.25 + 8, oT = w * oShare, iT = w * (0.66 - oShare * 0.9) + 12;
-        const tx3 = (k, m) => (9 - C22.tax[k]) * m;
-        const s = (a, b) => D[a] = lerp2(D[a], clamp2(b, -100, 100), 0.12);
-        s("R", 62 * Math.exp(-C22.pop / 260) + 105 * (tj * 1 - w) / (w + 60) + (C22.happy - 48) * 0.75 + 12 + tx3("R", 5) - (C22.homes > C22.pop * 1.25 + 60 ? 30 : 0));
-        s("C", 115 * (cT - j.C) / (cT * 0.45 + 10) + tx3("C", 5));
-        s("I", 115 * (iT - j.I) / (iT * 0.45 + 12) + tx3("I", 5));
-        s("O", C22.lvl < 5 ? 0 : 115 * (oT - j.O) / (oT * 0.45 + 14) + tx3("O", 5));
+        const w = C22.workers, D = C22.dem, tj = C22.jobs, oShare = clamp2(C22.edu * 0.75 - 0.05, 0, 0.42), E2 = C22.eco, k1 = (v, m) => (v - 1) * m * E2.in, cT = w * 0.36 * (1 + k1(E2.spend, 0.8)) + C22.tour * 0.25 + 8, oT = w * oShare, iT = w * (0.66 - oShare * 0.9) + 12;
+        const tx3 = (k, m) => (9 - E2.felt[k] - Math.max(0, C22.tax[k] - E2.felt[k]) * 0.3) * m;
+        const s = (a, b) => D[a] = lerp2(D[a], clamp2(b, -100, 100), C22.pop < 300 ? 0.12 : 0.04);
+        s("R", 62 * Math.exp(-C22.pop / 260) + 105 * (tj * 1 - w) / (w + 60) + (C22.happy - 48) * 0.75 + 12 + tx3("R", 5) - (C22.homes > C22.pop * 1.25 + 60 ? 30 : 0) + k1(E2.wage, 40) - k1(E2.rent, 30));
+        s("C", 115 * (cT - j.C) / (cT * 0.45 + 10) + tx3("C", 5) + k1(E2.cyc, 60));
+        s("I", 115 * (iT - j.I) / (iT * 0.45 + 12) + tx3("I", 5) + k1(E2.cyc, 100) - k1(E2.wage, 25) - E2.toll * 1.5);
+        s("O", C22.lvl < 5 ? 0 : 115 * (oT - j.O) / (oT * 0.45 + 14) + tx3("O", 5) + k1(E2.cyc, 80));
       }
       function budget() {
-        if (C22.day % 5) return;
         const m = monthly2();
         C22.inc = m;
-        const k = 1 / 6;
+        const k = 1 / 30;
         for (const a in m) if (a !== "net" && m[a]) earn2(m[a] * k, a);
       }
       function monthEnd() {
-        for (const l of C22.loans) l.left--;
+        for (const l of C22.loans) {
+          l.left--;
+          if (l.left <= 0 && l.end) {
+            earn2(-l.end, "loans");
+            call2("notify", `A city bond has come due. §${l.end.toLocaleString("en-US")} paid back.`, "", "bond");
+          } else if (l.left === 6 && l.end) call2("notify", `A bond of §${l.end.toLocaleString("en-US")} comes due in six months. Have the money ready.`, "warn", "bond");
+        }
         C22.loans = C22.loans.filter((l) => l.left > 0);
         C22.hist.push([C22.day, C22.pop, Math.round(C22.money), Math.round(C22.happy), Math.round(C22.inc.net || 0), C22.flow]);
         if (C22.hist.length > 240) C22.hist.shift();
@@ -10301,7 +13292,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         if (C22.money < -5e3 && !C22.sandbox && C22.loans.length < 3) warn("broke", "The treasury is empty. Take a loan or cut spending in the Budget panel.", "bad");
         C22.hBonus = 0;
         for (const b of C22.b.values()) if (b.s && S2[b.s].happy && live2(b)) C22.hBonus += S2[b.s].happy;
-        if (C22.disasters && C22.pop > 2500 && R2() < 0.03) call2("disaster", R2.pick(["tornado", "meteor", "quake"]));
+        if (C22.disasters && C22.pop > 2500 && R22() < 0.03) call2("disaster", R22.pick(["tornado", "meteor", "quake"]));
       }
       function warn(k, text22, tone2) {
         if (warned2[k] && C22.day - warned2[k] < 240) return;
@@ -10317,6 +13308,12 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         if (C22.flow < 70) warn("tf", "Drivers are stuck in jams. Upgrade the busiest roads, add a roundabout or a flyover, or build transit.", "bad");
         if (C22.workers > 80 && C22.employed < C22.workers * 0.82) warn("jb", "Unemployment is rising. Zone more shops, industry or offices.", "bad");
         if ((C22.inc.net || 0) < 0 && C22.day > 90) warn("mn", "The city is losing money each month. Check the Budget panel.", "bad");
+        const E2 = C22.eco;
+        if (C22.pop > 900 && E2.in > 0.4) {
+          if (E2.com > 38) warn("cm", `The average trip to work takes ${Math.round(E2.com)} minutes. Bring jobs closer to homes, or speed up the roads.`, "warn");
+          if (E2.burden > 1.35) warn("rn", "Rents are eating up people's pay. Zone more homes to bring them down.", "warn");
+          if (E2.sick > 0.11) warn("sk", "Many people are off sick. Look at smoke, garbage and health care.", "bad");
+        }
         if (C22.pop > 900 && avgPop("pol") > 0.16) warn("po", "Smoke is drifting over homes. Plant trees or move industry away.", "bad");
       }
       var avgPop = (k) => {
@@ -10378,40 +13375,40 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
           k += u[i];
         }
       };
-      var KEYS22 = ["name", "day", "money", "sandbox", "hard", "nid", "happy", "lvl", "edu", "tax", "fund", "pol", "loans", "dem", "hist", "disasters", "goal", "areas", "stats", "seed", "pop", "jobs", "tour"];
+      var KEYS22 = ["name", "day", "money", "sandbox", "hard", "nid", "happy", "lvl", "edu", "tax", "fund", "pol", "loans", "dem", "hist", "disasters", "goal", "areas", "stats", "seed", "pop", "jobs", "tour", "eco", "deal"];
       var edits2 = /* @__PURE__ */ new Map();
       function planTown(size) {
         const big = size > 1;
         if (big) {
           W2.own.fill(1);
-          C22.areas = 16;
+          C22.areas = AN2 * AN2;
         }
-        const cx = 48, cy = 64, x0 = big ? 21 : 37, x1 = big ? 116 : 60, y0 = big ? 22 : 49, y1 = big ? 106 : 80, step3 = big ? 7 : 6;
+        const cx = 48, cy = HALF2, x0 = big ? 21 : 37, x1 = big ? 116 : 60, y0 = OY2 + (big ? 22 : 49), y1 = OY2 + (big ? 106 : 80), step3 = big ? 7 : 6;
         W2.ver.own++;
         const free2 = (x, y) => owned2(x, y) && !W2.hwy[idx2(x, y)] && !roadOk2(x, y, 1) && !W2.water[idx2(x, y)];
-        const lay = (x, y, t3) => {
+        const lay2 = (x, y, t3) => {
           if (free2(x, y) && W2.road[idx2(x, y)] < t3) setRoad2(x, y, t3);
         };
-        const col = [], row = [];
+        const col = [], row2 = [];
         for (let x = cx; x >= x0; x -= step3) col.push(x);
         for (let x = cx + step3; x <= x1; x += step3) col.push(x);
-        for (let y = cy; y >= y0; y -= step3) row.push(y);
-        for (let y = cy + step3; y <= y1; y += step3) row.push(y);
+        for (let y = cy; y >= y0; y -= step3) row2.push(y);
+        for (let y = cy + step3; y <= y1; y += step3) row2.push(y);
         const main = big ? [cy, cy - step3 * 3, cy + step3 * 3] : [cy], mainX = big ? [cx, cx + step3 * 3, cx - step3 * 2, cx + step3 * 7] : [cx];
         const bridge = (x, y, t3) => {
           if (owned2(x, y) && !W2.hwy[idx2(x, y)]) setRoad2(x, y, t3);
         };
-        const xs = [Math.min(...col), Math.max(...col)], ys = [Math.min(...row), Math.max(...row)];
-        for (const y of row) for (let x = xs[0]; x <= xs[1]; x++) {
+        const xs = [Math.min(...col), Math.max(...col)], ys = [Math.min(...row2), Math.max(...row2)];
+        for (const y of row2) for (let x = xs[0]; x <= xs[1]; x++) {
           const m = main.includes(y);
           if (m && big) {
             if (!roadOk2(x, y, 2) || W2.water[idx2(x, y)]) {
               if (corner3(x, y) > -2.2) bridge(x, y, 2);
             }
-          } else lay(x, y, m ? 2 : 1);
+          } else lay2(x, y, m ? 2 : 1);
         }
-        for (const x of col) for (let y = ys[0]; y <= ys[1]; y++) lay(x, y, mainX.includes(x) ? 2 : 1);
-        if (!big) for (let x = 41; x < 48; x++) lay(x, 64, 2);
+        for (const x of col) for (let y = ys[0]; y <= ys[1]; y++) lay2(x, y, mainX.includes(x) ? 2 : 1);
+        if (!big) for (let x = 41; x < 48; x++) lay2(x, HALF2, 2);
         trimRoads();
         const tiles = W2.road.slice();
         W2.road.fill(0);
@@ -10422,7 +13419,8 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
           edits2.set(i, h);
         });
         refreshTiles2();
-        const P3 = (s, px2, py22, rmax = 26) => {
+        const P3 = (s, px2, py3, rmax = 26) => {
+          const py22 = py3 + OY2;
           let best = null, bd = 1e9;
           const c = S2[s];
           for (let y = Math.max(0, py22 - rmax); y < Math.min(N2, py22 + rmax); y++) for (let x = Math.max(0, px2 - rmax); x < Math.min(N2, px2 + rmax); x++) {
@@ -10445,7 +13443,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         if (big) {
           [["spire", 62, 58], ["wheel", 70, 80], ["stadium", 36, 88], ["cityhall", 50, 60], ["museum", 60, 74], ["university", 34, 42], ["hospital", 44, 74], ["garden", 56, 50], ["policehq", 55, 68], ["firehq", 40, 58], ["high", 60, 90], ["high", 40, 34], ["park2", 52, 78], ["park2", 66, 64], ["park2", 38, 70], ["sports", 30, 58], ["school", 34, 80], ["school", 56, 36], ["school", 100, 66], ["clinic", 98, 54], ["fire", 100, 74], ["police", 96, 62], ["park2", 96, 70], ["metro", 49, 66], ["metro", 63, 66], ["metro", 49, 46], ["bus", 46, 84], ["plaza", 54, 62], ["plaza", 58, 66], ["plaza", 47, 57], ["park1", 60, 60], ["park1", 44, 66], ["park1", 70, 70], ["nuclear", 20, 100, 40], ["pump", 74, 94], ["pump", 74, 34], ["pump", 74, 50], ["pump", 74, 60], ["sewage", 24, 92], ["sewage", 27, 98], ["sewage", 22, 84], ["recycle", 26, 70], ["recycle", 24, 76], ["incinerator", 22, 62], ["wind", 90, 22], ["wind", 94, 24], ["wind", 98, 22], ["wind", 102, 25], ["solar", 106, 90]].forEach((a) => P3(...a));
         } else [["coal", 37, 50], ["watertower", 60, 50], ["watertower", 59, 79], ["watertower", 37, 79], ["watertower", 60, 66], ["watertower", 37, 70], ["wind", 60, 56], ["wind", 60, 72], ["wind", 37, 58], ["sewage", 38, 78], ["landfill", 42, 50], ["fire", 50, 67], ["police", 46, 67], ["clinic", 52, 58], ["school", 46, 73], ["park2", 50, 60], ["park1", 55, 69], ["play", 43, 73], ["plaza", 49, 63]].forEach((a) => P3(...a));
-        const dist2 = (x, y) => Math.min(Math.hypot(x - 54, y - 63), big ? Math.hypot(x - 98, y - 64) * 1.7 + 6 : 99);
+        const dist2 = (x, y) => Math.min(Math.hypot(x - 54, y - 63 - OY2), big ? Math.hypot(x - 98, y - HALF2) * 1.7 + 6 : 99);
         for (let y = y0 - 3; y <= y1 + 3; y++) for (let x = x0 - 3; x <= x1 + 3; x++) {
           if (!owned2(x, y)) continue;
           const i = idx2(x, y);
@@ -10453,7 +13451,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
           let z;
           const d = dist2(x, y), n3 = hash22(Math.floor((x - cx + 70) / step3), Math.floor((y - cy + 70) / step3), 4);
           if (big) z = x < 31 && y > 52 ? 5 : d < 11 ? n3 < 0.5 ? 6 : 4 : d < 19 ? n3 < 0.3 ? 4 : n3 < 0.5 ? 6 : 2 : d < 29 ? n3 < 0.16 ? 3 : 2 : n3 < 0.12 ? 3 : 1;
-          else z = y < 55 ? 5 : y < 61 ? n3 < 0.75 ? 3 : 0 : n3 < 0.14 && d < 14 ? 3 : 1;
+          else z = y < 55 + OY2 ? 5 : y < 61 + OY2 ? n3 < 0.75 ? 3 : 0 : n3 < 0.14 && d < 14 ? 3 : 1;
           W2.zone[i] = z;
         }
         W2.ver.zone++;
@@ -10477,7 +13475,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         W2.ver.tree++;
       }
       function trimRoads() {
-        const seen3 = new Uint8Array(N2 * N2), st = [idx2(40, 64)];
+        const seen3 = new Uint8Array(N2 * N2), st = [idx2(40, HALF2)];
         seen3[st[0]] = 1;
         while (st.length) {
           const c = st.pop(), x = c % N2, y = c / N2 | 0;
@@ -10506,13 +13504,21 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         W2.H[i] = h;
         edits2.set(i, h);
       };
-      function unpack(s, add) {
-        generate2(s.map);
+      function unpack(s, add2) {
+        setSize2(s.gen && SIZES2[s.n] ? s.n : 128);
+        generate2(s.map, s.gen);
         reset2();
         edits2.clear();
         for (const k of KEYS22) if (s.c[k] !== void 0) C22[k] = s.c[k];
+        C22.eco = { ...newEco2(), ...s.c.eco };
+        C22.deal = { ...newDeal2(), ...s.c.deal };
+        if (!s.c.eco) settleIn(true);
         unrle2(s.zone, W2.zone);
-        unrle2(s.tree, W2.tree);
+        if (s.gen) {
+          const d = new Uint8Array(W2.tree.length);
+          unrle2(s.tree, d);
+          for (let i = 0; i < d.length; i++) if (d[i]) W2.tree[i] = d[i] - 1;
+        } else unrle2(s.tree, W2.tree);
         if (s.burnt) unrle2(s.burnt, W2.burnt);
         W2.own.set(s.own);
         for (let i = 0; i < s.h.length; i += 2) {
@@ -10535,8 +13541,9 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         for (const k in W2.ver) W2.ver[k]++;
         if (s.b) for (const r of s.b.split(";")) {
           const p = r.split(","), q = p.map(Number), svc = isNaN(q[1]);
+          if (svc && !S2[p[1]]) continue;
           const free2 = q[14] === 1 || q[2] % 1 !== 0 || q[3] % 1 !== 0, odd = !free2 && q[4] % 2;
-          add({ id: q[0], ...svc ? { s: p[1] } : { z: q[1] }, x: q[2], y: q[3], rot: q[4], lv: q[5], v: q[6], pop: q[7], job: q[8], hap: q[9], ab: q[10], bt: q[11], w: q[12], d: q[13], o: free2 ? 1 : 0, fw: odd ? q[13] : q[12], fd: odd ? q[12] : q[13] });
+          add2({ id: q[0], ...svc ? { s: p[1] } : { z: q[1] }, x: q[2], y: q[3], rot: q[4], lv: q[5], v: q[6], pop: q[7], job: q[8], hap: q[9], ab: q[10], bt: q[11], w: q[12], d: q[13], o: free2 ? 1 : 0, fw: odd ? q[13] : q[12], fd: odd ? q[12] : q[13] });
         }
         dirty2.net = dirty2.cov = dirty2.lots = true;
         prime();
@@ -10549,17 +13556,17 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         settle2(raise);
       }
       var IDS = 512;
-      var OWN2 = ["name", "sandbox", "hard", "tax", "fund", "pol", "disasters", "goal", "areas"];
-      var SEND = ["day", "money", "pop", "jobs", "jobsBy", "workers", "employed", "happy", "lvl", "edu", "loans", "dem", "util", "inc", "month", "last", "tour", "flow", "stats", "capf", "worst", "homes", "hBonus", "sew", "nid"];
+      var OWN2 = ["name", "sandbox", "hard", "tax", "fund", "pol", "disasters", "goal", "areas", "deal"];
+      var SEND = ["day", "money", "pop", "jobs", "jobsBy", "workers", "employed", "happy", "lvl", "edu", "loans", "dem", "util", "inc", "month", "last", "tour", "flow", "stats", "capf", "worst", "homes", "hBonus", "sew", "nid", "eco", "grid"];
       var log = [];
-      var touched = /* @__PURE__ */ new Set();
-      var pick3 = 0;
+      var touched2 = /* @__PURE__ */ new Set();
+      var pick5 = 0;
       var quiet = true;
       var histN = -1;
       var say3 = (...a) => quiet || log.push(a);
       ev2.added = (b) => say3("add", record2(b));
       ev2.removed = (b, burn) => say3("rem", b.id, burn ? 1 : 0);
-      ev2.changed = (b) => quiet || touched.add(b);
+      ev2.changed = (b) => quiet || touched2.add(b);
       ev2.remodel = (b, up) => say3("mod", b.id, b.lv, up);
       ev2.path = (a, b, kind) => say3("path", a, b, kind);
       ev2.notify = (t3, tone2, k) => say3("note", t3, tone2, k);
@@ -10612,11 +13619,11 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
       };
       function full() {
         log = [];
-        touched.clear();
+        touched2.clear();
         histN = C22.hist.length;
         const c = {};
         for (const k in C22) if (k !== "b") c[k] = C22[k];
-        return { full: 1, map: W2.map, ids: ids(), c, H: W2.H.slice(), net: packNet2(), ld: loads2(), zone: W2.zone.slice(), tree: W2.tree.slice(), burnt: W2.burnt.slice(), own: W2.own.slice(), hwy: W2.hwy.slice(), edits: [...edits2], b: [...C22.b.values()].map(record2), f: maps2(true) };
+        return { full: 1, map: W2.map, size: N2, land: W2.gen, tree0: W2.tree0, ids: ids(), c, H: W2.H.slice(), net: packNet2(), ld: loads2(), zone: W2.zone.slice(), tree: W2.tree.slice(), burnt: W2.burnt.slice(), own: W2.own.slice(), hwy: W2.hwy.slice(), edits: [...edits2], b: [...C22.b.values()].map(record2), f: maps2(true) };
       }
       function load(s) {
         unpack(s, (b) => {
@@ -10630,16 +13637,18 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
       var doing = {
         new(o) {
           edits2.clear();
-          generate2(o.map);
+          setSize2(o.gen && SIZES2[o.n] ? o.n : 128);
+          generate2(o.map, o.gen);
           reset2({ name: o.name || "New Brightwater", sandbox: o.mode === "sandbox", hard: o.mode === "hard" ? 1.3 : o.mode === "easy" ? 0.6 : 1, money: o.mode === "easy" ? 12e4 : o.mode === "hard" ? 45e3 : 7e4, seed: Math.random() * 1e6 | 0 });
-          if (o.start === "town") {
-            planTown(1);
+          if (o.start === "town" || o.start === "big") {
+            planTown(o.start === "big" ? 2 : 1);
             C22.goal = 99;
           } else roads2();
           return full();
         },
         title() {
           edits2.clear();
+          setSize2(128);
           generate2("delta");
           reset2({ sandbox: true, seed: 4, lvl: 10, name: "Brightwater" });
           planTown(2);
@@ -10662,7 +13671,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
           refreshNet2();
           refreshTiles2();
           dirty2.net = dirty2.cov = dirty2.lots = true;
-          for (const b of [...C22.b.values()]) if (clash2(b)) removeB2(b);
+          for (const b of [...C22.b.values()]) if (clash2(b) || b.z && cells2(b).some((i) => W2.wire[i])) removeB2(b);
         },
         height(a) {
           W2.H.set(a);
@@ -10672,7 +13681,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         },
         put(r) {
           const n3 = unrecord2(r);
-          for (const i of cells2(n3)) if (W2.bid[i]) drop(W2.bid[i]);
+          for (const i of cells2(n3)) if (W2.bid[i]) drop2(W2.bid[i]);
           if (n3.o) {
             for (const b of [...frees2]) if (boxesMeet2(box3(b), box3(n3))) removeB2(b);
           }
@@ -10699,6 +13708,12 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         loan(i) {
           loan2(i);
         },
+        bond(sum, rate) {
+          bond2(sum, rate);
+        },
+        answer(id, yes) {
+          answer2(id, yes);
+        },
         fire(id, on2) {
           const b = C22.b.get(id);
           if (!b) return;
@@ -10710,7 +13725,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
           for (const k of OWN2) C22[k] = o[k];
         },
         sel(id) {
-          pick3 = id;
+          pick5 = id;
         },
         // the page is missing these buildings (it skipped them during an edit that was then undone)
         need(list22) {
@@ -10729,18 +13744,18 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         settle2(raise2);
         refreshTiles2();
       }
-      var drop = (id) => {
+      var drop2 = (id) => {
         const b = C22.b.get(id);
         if (b) removeB2(b);
       };
       self.onmessage = (e) => {
-        const { seq: seq2, gen: gen2, cmds } = e.data;
-        let out = { ack: seq2, gen: gen2 }, days = 0;
+        const { seq: seq2, gen: gen3, cmds } = e.data;
+        let out2 = { ack: seq2, gen: gen3 }, days = 0;
         const t0 = performance.now();
         try {
           for (const [k, ...a] of cmds) {
             if (k === "ping") {
-              out.ready = 1;
+              out2.ready = 1;
               continue;
             }
             const whole = k === "new" || k === "load" || k === "title";
@@ -10748,38 +13763,38 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
             if (whole) C22.fast = false;
             const r = doing[k](...a);
             if (whole) {
-              out = { ...out, ...r };
+              out2 = { ...out2, ...r };
               quiet = false;
             }
             if (r === "days") days += a[0];
-            if (k === "ids") out.ids = ids();
-            if (k === "check") out.check = sums2();
+            if (k === "ids") out2.ids = ids();
+            if (k === "check") out2.check = sums2();
           }
-          if (!out.full && !out.ready) {
-            for (const b2 of touched) if (C22.b.has(b2.id)) log.push(["chg", b2.id, b2.pw, b2.wa, b2.ab ? 1 : 0, b2.lv, b2.prob]);
-            touched.clear();
-            out.ev = log;
+          if (!out2.full && !out2.ready) {
+            for (const b2 of touched2) if (C22.b.has(b2.id)) log.push(["chg", b2.id, b2.pw, b2.wa, b2.ab ? 1 : 0, b2.lv, b2.prob]);
+            touched2.clear();
+            out2.ev = log;
             log = [];
-            out.c = scalars(SEND);
-            out.days = days;
-            if (days) out.n = numbers();
-            if (fresh2.delete("ld")) out.ld = loads2();
-            if (fresh2.size) out.f = maps2();
+            out2.c = scalars(SEND);
+            out2.days = days;
+            if (days) out2.n = numbers();
+            if (fresh2.delete("ld")) out2.ld = loads2();
+            if (fresh2.size) out2.f = maps2();
             const last4 = C22.hist[C22.hist.length - 1];
             if (days && last4 && last4[0] !== histN) {
               histN = last4[0];
-              out.hist = C22.hist;
+              out2.hist = C22.hist;
             }
-            const b = pick3 && C22.b.get(pick3);
-            if (b) out.sel = { id: b.id, t: b.t, val: b.val, sc: b.sc, need: b.need, out: b.out };
+            const b = pick5 && C22.b.get(pick5);
+            if (b) out2.sel = { id: b.id, t: b.t, val: b.val, sc: b.sc, need: b.need, out: b.out, com: b.com, net: b.net, yield: b.yield, piped: b.piped };
           }
         } catch (err) {
-          out = { ack: seq2, gen: gen2, err: String(err && err.stack || err) };
+          out2 = { ack: seq2, gen: gen3, err: String(err && err.stack || err) };
         }
-        out.ms = performance.now() - t0;
+        out2.ms = performance.now() - t0;
         const mv2 = [];
-        for (const v of [out.n, out.H, ...Object.values(out.f || {})]) if (v) mv2.push(v.buffer);
-        self.postMessage(out, mv2);
+        for (const v of [out2.n, out2.H, ...Object.values(out2.f || {})]) if (v) mv2.push(v.buffer);
+        self.postMessage(out2, mv2);
       };
       doing.ids = doing.check = () => {
       };
@@ -10796,7 +13811,9 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     list: () => list2,
     pack: () => pack,
     save: () => save,
-    unrle: () => unrle
+    unrle: () => unrle,
+    unzip: () => unzip,
+    zip: () => zip
   });
   var b64 = (u) => {
     let s = "";
@@ -10822,13 +13839,14 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
       k += u[i];
     }
   };
-  var KEYS2 = ["name", "day", "money", "sandbox", "hard", "nid", "happy", "lvl", "edu", "tax", "fund", "pol", "loans", "dem", "hist", "disasters", "goal", "areas", "stats", "seed", "pop", "jobs", "tour"];
+  var KEYS2 = ["name", "day", "money", "sandbox", "hard", "nid", "happy", "lvl", "edu", "tax", "fund", "pol", "loans", "dem", "hist", "disasters", "goal", "areas", "stats", "seed", "pop", "jobs", "tour", "eco", "deal"];
   var edits = /* @__PURE__ */ new Map();
   function pack() {
     const c = {};
     for (const k of KEYS2) c[k] = C2[k];
-    const r1 = (n3) => Math.round(n3 * 10) / 10, r32 = (n3) => Math.round(n3 * 1e4) / 1e4;
-    return { v: 1, map: W.map, at: Date.now(), c, net: packNet(), zone: rle(W.zone), tree: rle(W.tree), burnt: rle(W.burnt), own: [...W.own], h: [...edits].flatMap(([k, v]) => [k, Math.round(v * 100) / 100]), b: [...C2.b.values()].map((b) => [b.id, b.s || b.z, b.o ? r32(b.x) : b.x, b.o ? r32(b.y) : b.y, b.o ? r32(b.rot) : b.rot, b.lv, b.v, r1(b.pop), r1(b.job), r1(b.hap), b.ab ? 1 : 0, r1(b.bt), b.w, b.d, ...b.o ? [1] : []].join()).join(";") };
+    const r1 = (n3) => Math.round(n3 * 10) / 10, r33 = (n3) => Math.round(n3 * 1e4) / 1e4;
+    const wood = W.gen && W.tree0 ? W.tree.map((v, i) => v === W.tree0[i] ? 0 : v + 1) : W.tree;
+    return { v: 1, map: W.map, ...W.gen ? { n: N, gen: W.gen } : {}, at: Date.now(), c, net: packNet(), zone: rle(W.zone), tree: rle(wood), burnt: rle(W.burnt), own: [...W.own], h: [...edits].flatMap(([k, v]) => [k, Math.round(v * 100) / 100]), b: [...C2.b.values()].map((b) => [b.id, b.s || b.z, b.o ? r33(b.x) : b.x, b.o ? r33(b.y) : b.y, b.o ? r33(b.rot) : b.rot, b.lv, b.v, r1(b.pop), r1(b.job), r1(b.hap), b.ab ? 1 : 0, r1(b.bt), b.w, b.d, ...b.o ? [1] : []].join()).join(";") };
   }
   var PRE = "brightwater.save.";
   var cloud = null;
@@ -10849,6 +13867,10 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     return false;
   }
   var busy = {};
+  var LIMIT = 25e4;
+  var through = async (bytes, s) => new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(s)).arrayBuffer());
+  var zip = async (t3) => "gz:" + b64(await through(new TextEncoder().encode(t3), new CompressionStream("gzip")));
+  var unzip = async (t3) => t3.startsWith("gz:") ? new TextDecoder().decode(await through(ub64(t3.slice(3)), new DecompressionStream("gzip"))) : t3;
   async function save(slot, s = pack()) {
     let ok = false;
     const txt = JSON.stringify(s);
@@ -10857,11 +13879,14 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
       ok = true;
     } catch {
     }
-    if (cloud && !busy[slot] && txt.length < 25e4) {
+    if (cloud && !busy[slot]) {
       busy[slot] = 1;
       try {
-        await cloud.collection(base).doc("slot-" + slot).set({ ...meta(s), data: txt });
-        ok = true;
+        const data = txt.length < LIMIT ? txt : await zip(txt);
+        if (data.length < LIMIT) {
+          await cloud.collection(base).doc("slot-" + slot).set({ ...meta(s), data });
+          ok = true;
+        }
       } catch {
       }
       busy[slot] = 0;
@@ -10884,7 +13909,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
       const q = await Promise.race([cloud.collection(base).get(), new Promise((_, r) => setTimeout(r, 6e3))]);
       for (const d of q.docs) {
         const m = d.data(), k = d.id.replace("slot-", "");
-        if (SLOTS.includes(k) && (!out[k] || out[k].at < m.at)) out[k] = { name: m.name, pop: m.pop, day: m.day, at: m.at, map: m.map, get: () => JSON.parse(m.data) };
+        if (SLOTS.includes(k) && (!out[k] || out[k].at < m.at)) out[k] = { name: m.name, pop: m.pop, day: m.day, at: m.at, map: m.map, get: async () => JSON.parse(await unzip(m.data)) };
       }
     } catch {
     }
@@ -10901,7 +13926,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
   var sums = () => ({ road: hash3(W.road), edge: hash3(W.edge), over: hash3(W.over), brim: hash3(W.brim), net: text(JSON.stringify(packNet())), zone: hash3(W.zone), bid: hash3(W.bid), water: hash3(W.water), H: hash3(W.H), own: hash3(W.own), burnt: hash3(W.burnt), n: C2.b.size, money: Math.round(C2.money), day: C2.day, tax: JSON.stringify(C2.tax), loans: C2.loans.length, goal: C2.goal, areas: C2.areas, built: hash3([...C2.b.values()].sort((a, b) => a.id - b.id).flatMap((b) => [b.id, b.x, b.y, b.w, b.d, b.lv, b.v, Math.round(b.rot * 100), b.o ? 1 : 0, b.ab ? 1 : 0, b.fire ? 1 : 0, b.z || 9])) });
 
   // src/link.js
-  var OWN = ["name", "sandbox", "hard", "tax", "fund", "pol", "disasters", "goal", "areas"];
+  var OWN = ["name", "sandbox", "hard", "tax", "fund", "pol", "disasters", "goal", "areas", "deal"];
   var GRIDS = { zone: "zone", tree: "tree", burnt: "tree", own: "own" };
   var L = { mode: "", ms: 0, tick: 0, wait: 0, onDays: null };
   var port = null;
@@ -10911,7 +13936,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
   var owing = [];
   var sent = {};
   var own = "";
-  var pool2 = [];
+  var pool3 = [];
   var asked = null;
   var netSeq = 0;
   var askIds = false;
@@ -10972,7 +13997,10 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
   function adopt(s, add) {
     const cmd = hook.cmd;
     hook.cmd = null;
+    setSize(s.size);
     W.map = s.map;
+    W.gen = s.land;
+    W.tree0 = s.tree0;
     W.H.set(s.H);
     for (const k of ["zone", "tree", "burnt", "own", "hwy"]) W[k].set(s[k]);
     W.bid.fill(0);
@@ -10989,7 +14017,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     for (const r of s.b) add(unrecord(r));
     for (const k in W.ver) W.ver[k]++;
     maps(s.f);
-    pool2 = [s.ids];
+    pool3 = [s.ids];
     askIds = false;
     queue = [];
     owing = [];
@@ -11006,17 +14034,18 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
   hook.cmd = (c) => {
     if (hold) return;
     queue.push(c);
-    const n3 = c[0] === "pay" ? -c[1] : c[0] === "grant" ? c[1] : c[0] === "loan" ? LOANS[c[1]].sum : 0;
-    if (n3 && !(c[0] === "pay" && C2.sandbox)) owing.push({ seq: seq + 1, n: n3, loan: c[0] === "loan" });
+    const n3 = c[0] === "pay" ? -c[1] : c[0] === "grant" ? c[1] : c[0] === "loan" ? LOANS[c[1]].sum : c[0] === "bond" ? c[1] : 0;
+    if (n3 && !(c[0] === "pay" && C2.sandbox)) owing.push({ seq: seq + 1, n: n3, loan: c[0] === "loan" || c[0] === "bond" });
+    if (c[0] === "answer") owing.push({ seq: seq + 1, n: 0, eco: 1 });
   };
   hook.id = () => {
-    while (pool2.length && pool2[0][0] >= pool2[0][1]) pool2.shift();
-    const left = pool2.reduce((s, p) => s + p[1] - p[0], 0);
+    while (pool3.length && pool3[0][0] >= pool3[0][1]) pool3.shift();
+    const left = pool3.reduce((s, p) => s + p[1] - p[0], 0);
     if (left < 200 && !askIds) {
       askIds = true;
       queue.push(["ids"]);
     }
-    return pool2.length ? pool2[0][0]++ : 1e7 + (Math.random() * 6e6 | 0);
+    return pool3.length ? pool3[0][0]++ : 1e7 + (Math.random() * 6e6 | 0);
   };
   var compare = () => new Promise((ok) => {
     queue.push(["check"]);
@@ -11072,7 +14101,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     }
   }
   var free = (b) => {
-    for (const i of cells(b)) if (W.bid[i] || W.over[i] || !b.o && (W.road[i] || W.edge[i] || W.brim[i])) return false;
+    for (const i of cells(b)) if (W.bid[i] || W.over[i] || b.z && W.wire[i] || !b.o && (W.road[i] || W.edge[i] || W.brim[i])) return false;
     if (!b.o) return true;
     if (clash(b)) return false;
     const q = box(b);
@@ -11120,7 +14149,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     if (hold) return;
     if (m.check) L.check?.(m.check);
     if (m.ids) {
-      pool2.push(m.ids);
+      pool3.push(m.ids);
       askIds = false;
     }
     const cmd = hook.cmd;
@@ -11128,10 +14157,11 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     const lostIds = [];
     try {
       owing = owing.filter((o) => o.seq > ack);
-      const { money: money2, loans, ...c } = m.c;
+      const { money: money2, loans, eco: eco2, ...c } = m.c;
       Object.assign(C2, c);
       C2.money = money2 + owing.reduce((s, o) => s + o.n, 0);
       if (!owing.some((o) => o.loan)) C2.loans = loans;
+      if (!owing.some((o) => o.eco)) C2.eco = eco2;
       if (m.hist) C2.hist = m.hist;
       if (m.f) maps(m.f);
       if (m.ld && ack >= netSeq) loads(m.ld);
@@ -11195,7 +14225,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     }
   };
   var smooth = { on: read(), told: "" };
-  var clock = 0;
+  var clock2 = 0;
   var t = 0;
   var n = 0;
   var skip = 3;
@@ -11228,7 +14258,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
       t = n = 0;
       return;
     }
-    clock += real;
+    clock2 += real;
     t += real;
     n++;
     if (t < 1) return;
@@ -11243,18 +14273,18 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
       before = 0;
       if (useless > 1) {
         useless = 0;
-        rest = clock + 60;
+        rest = clock2 + 60;
         skip = 2;
         setScale(1);
         return;
       }
     }
-    if (clock > capEnd) cap = 1;
-    const can = smooth.on && clock > rest && s > FLOOR;
+    if (clock2 > capEnd) cap = 1;
+    const can = smooth.on && clock2 > rest && s > FLOOR;
     if (fps2 < LOW && can) {
-      if (clock - raised < 8) {
+      if (clock2 - raised < 8) {
         cap = s - 0.05;
-        capEnd = clock + 120;
+        capEnd = clock2 + 120;
       }
       before = fps2;
       good = 0;
@@ -11277,7 +14307,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     good = fps2 > 57 && s < cap - 0.01 ? good + 1 : 0;
     if (good >= 6) {
       good = 0;
-      raised = clock;
+      raised = clock2;
       skip = 1;
       setScale(Math.min(cap, s + 0.1));
     }
@@ -11382,24 +14412,34 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     applyNet: () => applyNet,
     arcTo: () => arcTo,
     buildCut: () => buildCut,
+    buildFill: () => buildFill,
+    buildLine: () => buildLine,
     buildRing: () => buildRing,
     buildRoad: () => buildRoad,
     buildUpgrade: () => buildUpgrade,
+    buildWay: () => buildWay,
+    cutLine: () => cutLine,
     heading: () => heading,
     lift: () => lift,
     planCut: () => planCut,
+    planFill: () => planFill,
+    planLine: () => planLine,
     planRing: () => planRing,
     planRoad: () => planRoad,
     planUpgrade: () => planUpgrade,
+    planWay: () => planWay,
     snap: () => snap,
+    snapLine: () => snapLine,
+    snapWay: () => snapWay,
     toggleLights: () => toggleLights,
-    undoNet: () => undoNet
+    undoNet: () => undoNet,
+    wayHeading: () => wayHeading
   });
   var GRADE = 0.2;
   var MAXG = 0.24;
   var lift = (l) => l < 0 ? l * DEEP : l * LEVEL;
   var PRICE = [1, 2.5, 4];
-  var SEA = 5;
+  var SEA2 = 5;
   function snap(u, v, t3, grid, y) {
     const T2 = ROADS[t3], level2 = (h) => y === void 0 || Math.abs(h - y) < 0.4;
     const n3 = nodeNear(u, v, 0.62, (q) => level2(q.h) && !q.out);
@@ -11410,7 +14450,7 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
       let d = e.s;
       const p = along(s.g, d);
       if (grid && s.grid && ROADS[s.t].tw <= 0.5) d = project(s.g, Math.abs(p.tx) > 0.5 ? Math.floor(u) + 0.5 : p.x, Math.abs(p.ty) > 0.5 ? Math.floor(v) + 0.5 : p.y).s;
-      for (const [id, at2] of [[s.a, 0], [s.b, s.g.L]]) if (Math.abs(d - at2) < 0.45) {
+      for (const [id, at3] of [[s.a, 0], [s.b, s.g.L]]) if (Math.abs(d - at3) < 0.45) {
         const q = net.n.get(id);
         if (!q.out) return { x: q.x, y: q.y, h: q.h, node: q };
       }
@@ -11458,7 +14498,7 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     }
     const res = [];
     for (const o of out.sort((p, q) => p.d - q.d)) {
-      for (const [id, at2] of [[o.s.a, 0], [o.s.b, o.s.g.L]]) if (Math.abs(o.sd - at2) < 0.5) {
+      for (const [id, at3] of [[o.s.a, 0], [o.s.b, o.s.g.L]]) if (Math.abs(o.sd - at3) < 0.5) {
         const n3 = net.n.get(id);
         Object.assign(o, { node: n3, x: n3.x, y: n3.y, h: n3.h });
       }
@@ -11521,12 +14561,12 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     for (let i = 1; i <= g.m && !g.straight; i++) if (Math.abs(turnTo(Math.atan2(g.TY[i - 1], g.TX[i - 1]), Math.atan2(g.TY[i], g.TX[i]))) / (L2 / g.m) > 1 / (T2.tw + 0.22)) bad2("That bend is too tight");
     const same = (e, q) => e.node && q.node ? e.node === q.node : e.seg && q.s === e.seg && Math.abs(q.sd - e.s) < 0.6 || e.node && (q.s.a === e.node.id || q.s.b === e.node.id) && Math.hypot(q.x - e.x, q.y - e.y) < 0.6 || e.seg && q.node && Math.hypot(q.x - e.x, q.y - e.y) < 0.5;
     let X = meets(g, (q) => same(a, q) || same(b, q) || (q.d < 0.35 || q.d > L2 - 0.35) && (a.h !== void 0 && q.d < 0.35 && Math.abs(a.h - q.h) < 0.3 || b.h !== void 0 && q.d > L2 - 0.35 && Math.abs(b.h - q.h) < 0.3));
-    const n3 = Math.max(2, Math.ceil(L2 / 0.4)), ds = L2 / n3, p = {}, base2 = [], wet = [], sea = [], gr = [];
+    const n3 = Math.max(2, Math.ceil(L2 / 0.4)), ds = L2 / n3, p = {}, base2 = [], wet2 = [], sea = [], gr = [];
     for (let i = 0; i <= n3; i++) {
       along(g, ds * i, p);
       const w = wetAt(p.x, p.y, T2.tw + 0.6), s = softLand(p.x, p.y) + LIFT;
       sea.push(w);
-      wet.push(w && lv >= 0);
+      wet2.push(w && lv >= 0);
       gr.push(land(p.x, p.y));
       base2.push(lv < 0 ? w ? clamp(s + lift(lv), -1.05, -0.68) : s + lift(lv) : Math.max(s, w ? OVERWATER : -9) + lift(lv));
     }
@@ -11563,7 +14603,7 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
         const m = h2.slice();
         for (let i = 0; i <= n3; i++) if (!F2.has(i)) {
           m[i] = 0.5 * h2[i] + 0.25 * ((h2[i - 1] ?? h2[i]) + (h2[i + 1] ?? h2[i]));
-          if (wet[i]) m[i] = Math.max(m[i], OVERWATER);
+          if (wet2[i]) m[i] = Math.max(m[i], OVERWATER);
           else if (sea[i]) m[i] = Math.min(m[i], -0.68);
         }
         h2 = m;
@@ -11597,17 +14637,17 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
       return h2;
     };
     let h = profile();
-    const joins = [];
+    const joins2 = [];
     for (const q of X) {
       const i = clamp(Math.round(q.d / ds), 1, n3 - 1), dh = h[i] - q.h;
       if (Math.abs(dh) < 0.28) {
-        joins.push(q);
+        joins2.push(q);
         fix.push({ i, h: q.h });
         if (joined(q)) for (const e of [1, -1]) fix.push(...hold2(i, e, q.h).filter((z) => !fix.some((y) => y.i === z.i)));
       } else if (Math.abs(dh) < 0.44) fix.push({ i, h: q.h + Math.sign(dh) * 0.45 });
     }
-    if (joins.length || fix.length) h = profile();
-    for (const q of X) if (!joins.includes(q) && Math.abs(h[clamp(Math.round(q.d / ds), 0, n3)] - q.h) < 0.4) bad2("Not enough room to pass over or under that road");
+    if (joins2.length || fix.length) h = profile();
+    for (const q of X) if (!joins2.includes(q) && Math.abs(h[clamp(Math.round(q.d / ds), 0, n3)] - q.h) < 0.4) bad2("Not enough room to pass over or under that road");
     const hAt = (d) => {
       const f2 = clamp(d / ds, 0, n3), i = Math.min(n3 - 1, f2 | 0);
       return lerp(h[i], h[i + 1], f2 - i);
@@ -11623,7 +14663,7 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
       along(g, ds * i, p);
       if (sea[i] || wetNear(p.x, p.y, T2.tw + 1.6)) bad2(FLOODED);
     } else if (r.k === 0 && sea[i]) bad2(FLOODED);
-    const cuts = [{ d: 0, at: a, h: h[0] }, ...joins.map((q) => ({ d: q.d, at: q, h: q.h, join: 1 })), { d: L2, at: b, h: h[n3] }];
+    const cuts = [{ d: 0, at: a, h: h[0] }, ...joins2.map((q) => ({ d: q.d, at: q, h: q.h, join: 1 })), { d: L2, at: b, h: h[n3] }];
     for (let i = 1; i < runs.length; i++) if (runs[i].k !== runs[i - 1].k) {
       const d = (runs[i].a - 0.5) * ds;
       if (!cuts.some((q) => Math.abs(q.d - d) < 0.5)) cuts.push({ d, h: hAt(d) });
@@ -11649,17 +14689,17 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
       return r[1] >= r[0] && r[1] >= r[2] && r[1] ? 1 : r[2] > r[0] ? 2 : 0;
     };
     for (let i = 1; i < all.length; i++) {
-      const p2 = all[i - 1], q = all[i], [, m] = piece(a, c, b, p2.t, q.t), P3 = p2.p, Q4 = q.p, C3 = g.straight ? { x: (P3.x + Q4.x) / 2, y: (P3.y + Q4.y) / 2 } : m, k = km(p2.d, q.d), s = { A: p2, B: q, cx: C3.x, cy: C3.y, t: t3, k, g: curveTable(P3, C3, Q4), ha: p2.h, hb: q.h, trim: [0, 0] }, len = s.g.L;
+      const p2 = all[i - 1], q = all[i], [, m] = piece(a, c, b, p2.t, q.t), P3 = p2.p, Q4 = q.p, C3 = g.straight ? { x: (P3.x + Q4.x) / 2, y: (P3.y + Q4.y) / 2 } : m, k = km(p2.d, q.d), s = { A: p2, B: q, cx: C3.x, cy: C3.y, t: t3, k, g: curveTable(P3, C3, Q4), ha: p2.h, hb: q.h, trim: [0, 0] }, len2 = s.g.L;
       const e = Math.max(0.1, ds), sl = (d) => (hAt(Math.min(L2, d + e)) - hAt(Math.max(0, d - e))) / (Math.min(L2, d + e) - Math.max(0, d - e));
       s.ma = sl(p2.d);
       s.mb = sl(q.d);
-      s.wet = k === 1 && wet[clamp(Math.round((p2.d + q.d) / 2 / ds), 0, n3)];
-      o.cost += len * T2.cost * (s.wet ? SEA : PRICE[k]);
+      s.wet = k === 1 && wet2[clamp(Math.round((p2.d + q.d) / 2 / ds), 0, n3)];
+      o.cost += len2 * T2.cost * (s.wet ? SEA2 : PRICE[k]);
       o.segs.push(s);
     }
     o.cost = Math.round(o.cost);
     const min = t3 === 8 ? 0.11 : T2.cls > 1 ? 0.18 : 0.36, away = [[a, g.TX[0], g.TY[0]], [b, -g.TX[g.m], -g.TY[g.m]]];
-    for (const q of joins) {
+    for (const q of joins2) {
       const e = along(g, q.d);
       away.push([q, e.tx, e.ty], [q, -e.tx, -e.ty]);
     }
@@ -11672,7 +14712,7 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
       if (arms && tooSharp(dx, dy, arms, min)) bad2("The roads meet at too sharp an angle");
       if (q.node?.ring && arms.length > 2) bad2("That part of the roundabout is taken");
     }
-    const J = [a, b, ...joins].filter((q) => q.h !== void 0);
+    const J = [a, b, ...joins2].filter((q) => q.h !== void 0);
     for (let d = 0; d <= L2; d += 0.4) {
       along(g, d, p);
       const hh = hAt(d);
@@ -11727,13 +14767,13 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     unpackNet(packNet());
     refreshNet();
     refreshTiles();
-    if (n3) W.ver.terrain++;
+    if (n3 || u.H.size) W.ver.terrain++;
     let gone = 0;
     for (const b of [...C2.b.values()]) if (clash(b)) {
       removeB(b);
       gone++;
     }
-    for (let i = 0; i < N * N; i++) if (W.road[i] || W.over[i]) W.zone[i] = W.tree[i] = 0;
+    for (let i = 0; i < N * N; i++) if (W.road[i] || W.over[i] || W.wire[i]) W.zone[i] = W.tree[i] = 0;
     W.ver.zone++;
     W.ver.tree++;
     dirty.net = dirty.cov = dirty.lots = true;
@@ -11761,15 +14801,15 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     return best ? splitSeg(best.s, best.d) : null;
   }
   function buildRoad(o) {
-    const u = keepUndo(), fresh2 = /* @__PURE__ */ new Set(), all = [o.segs[0].A, ...o.segs.map((s) => s.B)], at2 = /* @__PURE__ */ new Map();
+    const u = keepUndo(), fresh2 = /* @__PURE__ */ new Set(), all = [o.segs[0].A, ...o.segs.map((s) => s.B)], at3 = /* @__PURE__ */ new Map();
     let nm = o.segs[0].A.p.node?.arms?.find((a) => a.s.nm)?.s.nm;
     nm ||= 1 + (hash2(Math.round(o.segs[0].A.p.x * 10), Math.round(o.segs[0].A.p.y * 10), net.nid) * 9e5 | 0);
-    for (const q of all) at2.set(q, (q.p.h !== void 0 ? nodeAt(q.p) : null) || addNode(q.p.x, q.p.y, q.h));
+    for (const q of all) at3.set(q, (q.p.h !== void 0 ? nodeAt(q.p) : null) || addNode(q.p.x, q.p.y, q.h));
     for (const s of o.segs) {
-      const a = at2.get(s.A), b = at2.get(s.B);
+      const a = at3.get(s.A), b = at3.get(s.B);
       if (a !== b) fresh2.add(addSeg(a, b, s.cx, s.cy, s.t, s.k, { nm }).id);
     }
-    const ends = [at2.get(all[0]), at2.get(all[all.length - 1])];
+    const ends = [at3.get(all[0]), at3.get(all[all.length - 1])];
     for (const n3 of ends) {
       if (!net.n.has(n3.id)) continue;
       derive();
@@ -11783,30 +14823,30 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     return u;
   }
   var RING = [{ r: 1.5, t: 10 }, { r: 2.5, t: 11 }];
-  function planRing(at2, big) {
-    const { r, t: t3 } = RING[big ? 1 : 0], T2 = ROADS[t3], H = at2.h ?? softLand(at2.x, at2.y, 1.6) + LIFT, o = { ring: 1, x: at2.x, y: at2.y, r, h: H, t: t3, segs: [], raze: [], why: "", cost: Math.round(6.283 * r * T2.cost) }, bad2 = (w) => o.why ||= w;
-    for (let i = 0; i < 5; i++) o.segs.push({ ...arc(at2, r, -i * 1.2566, -(i + 1) * 1.2566), t: t3, k: 0, ha: H, hb: H, ma: 0, mb: 0, trim: [0, 0] });
-    for (const s of around(at2.x, at2.y, r + 1)) {
-      const q = project(s.g, at2.x, at2.y);
+  function planRing(at3, big) {
+    const { r, t: t3 } = RING[big ? 1 : 0], T2 = ROADS[t3], H = at3.h ?? softLand(at3.x, at3.y, 1.6) + LIFT, o = { ring: 1, x: at3.x, y: at3.y, r, h: H, t: t3, segs: [], raze: [], why: "", cost: Math.round(6.283 * r * T2.cost) }, bad2 = (w) => o.why ||= w;
+    for (let i = 0; i < 5; i++) o.segs.push({ ...arc(at3, r, -i * 1.2566, -(i + 1) * 1.2566), t: t3, k: 0, ha: H, hb: H, ma: 0, mb: 0, trim: [0, 0] });
+    for (const s of around(at3.x, at3.y, r + 1)) {
+      const q = project(s.g, at3.x, at3.y);
       if (q.d > r + T2.tw + ROADS[s.t].tw) continue;
       const dh = high(s, q.s) - H;
       if (Math.abs(dh) > 0.36) continue;
       if (s.k === 2 || s.k === 1) bad2("A roundabout needs level ground");
       if (s.ring) bad2("There is already a roundabout here");
       if (s.hwy) bad2("The regional highway stays");
-      if (q.d < r && q.d > r * 0.45 && ![s.a, s.b].some((i) => Math.hypot(net.n.get(i).x - at2.x, net.n.get(i).y - at2.y) < r * 0.9)) bad2("Centre it on the road");
+      if (q.d < r && q.d > r * 0.45 && ![s.a, s.b].some((i) => Math.hypot(net.n.get(i).x - at3.x, net.n.get(i).y - at3.y) < r * 0.9)) bad2("Centre it on the road");
       if (q.d >= r && q.d < r + T2.tw + ROADS[s.t].tw - 0.1) {
         const e = [net.n.get(s.a), net.n.get(s.b)];
-        if (!e.some((n3) => Math.hypot(n3.x - at2.x, n3.y - at2.y) < r + 0.8)) bad2("Too close to another road");
+        if (!e.some((n3) => Math.hypot(n3.x - at3.x, n3.y - at3.y) < r + 0.8)) bad2("Too close to another road");
       }
     }
-    if (wetAt(at2.x, at2.y, r + 0.6)) bad2("A roundabout needs dry land");
+    if (wetAt(at3.x, at3.y, r + 0.6)) bad2("A roundabout needs dry land");
     for (let i = 0; i < 16; i++) {
-      const x = at2.x + Math.cos(i * 0.3927) * (r + T2.tw), y = at2.y + Math.sin(i * 0.3927) * (r + T2.tw);
+      const x = at3.x + Math.cos(i * 0.3927) * (r + T2.tw), y = at3.y + Math.sin(i * 0.3927) * (r + T2.tw);
       if (!owned(Math.floor(x), Math.floor(y))) bad2("You do not own this land yet");
       if (Math.abs(land(x, y) - H) > 0.9) bad2("Too steep for a roundabout");
     }
-    inTheWay(o, (b) => boxDist(box(b), at2.x, at2.y) < r + T2.tw - 0.07);
+    inTheWay(o, (b) => boxDist(box(b), at3.x, at3.y) < r + T2.tw - 0.07);
     if (!o.why && !afford(o.cost)) bad2("Not enough money");
     return o;
   }
@@ -11871,8 +14911,8 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
       fresh2.add(addSeg(q.n, z.n, e.cx, e.cy, o.t, 0, { ring: 1 }).id);
     });
     for (const s of net.s.values()) if (ring2.some((q) => q.n.id === s.a || q.n.id === s.b) && s.k === 0) fresh2.add(s.id);
-    const r32 = (v) => Math.round(v * 1e3) / 1e3;
-    net.rb.push({ x: r32(x), y: r32(y), r: r32(r), h: r32(H), fresh: 1 });
+    const r33 = (v) => Math.round(v * 1e3) / 1e3;
+    net.rb.push({ x: r33(x), y: r33(y), r: r33(r), h: r33(H), fresh: 1 });
     u.gone = applyNet(u, fresh2);
     for (const b of [...C2.b.values()]) if (boxDist(box(b), x, y) < r + ROADS[o.t].tw - 0.07) {
       removeB(b);
@@ -11991,6 +15031,277 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     u.gone = applyNet(u, /* @__PURE__ */ new Set());
     return u;
   }
+  var r32 = (v) => Math.round(v * 1e3) / 1e3;
+  function snapWay(u, v, grid) {
+    let b = null, bd = 1.2;
+    for (const c2 of net.cn) for (const [x, y] of [[c2.x0, c2.y0], [c2.x1, c2.y1]]) {
+      const d = Math.hypot(x - u, y - v);
+      if (d < bd) {
+        bd = d;
+        b = { x, y, way: c2, end: 1 };
+      }
+    }
+    if (b) return b;
+    const c = channel(u, v, 0);
+    if (c) {
+      const p = along(wayShape(c.way), project(c.way.g, u, v).s);
+      return { x: p.x, y: p.y, way: c.way, tx: p.tx, ty: p.ty };
+    }
+    return grid ? { x: Math.round(u), y: Math.round(v) } : { x: u, y: v };
+  }
+  function wayHeading(a, b) {
+    if (!a.way) return null;
+    const g = wayShape(a.way);
+    if (!a.end) return null;
+    const last4 = Math.hypot(a.x - a.way.x1, a.y - a.way.y1) < 0.01, i = last4 ? g.m : 0, k = last4 ? 1 : -1, d = { x: g.TX[i] * k, y: g.TY[i] * k };
+    return d.x * (b.x - a.x) + d.y * (b.y - a.y) > 0 ? d : null;
+  }
+  var TOP = 3.2;
+  function planWay(a, c, b, t3) {
+    const T2 = WAYS[t3], o = { way: t3, cost: 0, why: "", raze: [], cross: [] }, bad2 = (w) => o.why ||= w;
+    c ||= { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    const C3 = o.c = { t: t3, x0: r32(a.x), y0: r32(a.y), cx: r32(c.x), cy: r32(c.y), x1: r32(b.x), y1: r32(b.y) }, g = o.g = wayShape(C3), L2 = g.L, p = {}, q = {};
+    if (L2 < 1.5) bad2("Too short");
+    for (let i = 1; i <= g.m && !g.straight; i++) if (Math.abs(turnTo(Math.atan2(g.TY[i - 1], g.TX[i - 1]), Math.atan2(g.TY[i], g.TX[i]))) / (L2 / g.m) > 1 / (T2.hw + 0.5)) bad2("That bend is too tight for this width");
+    let dug = 0, wet2 = 0, n3 = 0;
+    for (let d = 0; d <= L2; d += 0.5) {
+      along(g, d, p);
+      for (const k of [-1, -0.5, 0, 0.5, 1]) {
+        const x = p.x - p.ty * k * T2.hw, y = p.y + p.tx * k * T2.hw, h = land(x, y);
+        if (!owned(Math.floor(x), Math.floor(y))) bad2("You do not own this land yet");
+        if (h > (T2.wall ? TOP : TOP + 1.6)) bad2("The land is too high here. Keep to low ground.");
+        if (h < -0.4) wet2++;
+        n3++;
+        dug += Math.max(0, h + 1);
+      }
+    }
+    if (wet2 > n3 * 0.85) bad2("There is already water here");
+    o.cost = Math.round(L2 * T2.cost * (0.25 + 0.5 * dug / n3));
+    for (const s of list) {
+      const tw = ROADS[s.t].tw, m = Math.max(2, Math.ceil(s.g.L / 0.1));
+      if (s.g.X[0] < C3.box[0] - T2.hw - 12 || s.g.X[0] > C3.box[2] + T2.hw + 12 || s.g.Y[0] < C3.box[1] - T2.hw - 12 || s.g.Y[0] > C3.box[3] + T2.hw + 12) continue;
+      let from = -1, last4 = 0;
+      const end = () => {
+        const len2 = last4 - from;
+        if (len2 > (2 * (T2.hw + tw) + 2) * 2.2) bad2("A road runs along here");
+        if (s.k === 0) o.cross.push({ s, a: from, b: last4 });
+        from = -1;
+      };
+      for (let i = 0; i <= m; i++) {
+        const d = s.g.L * i / m;
+        along(s.g, d, q);
+        const f2 = project(g, q.x, q.y).d - T2.hw;
+        if (f2 < tw + (T2.wall ? 0.75 : 0.3)) {
+          if (from < 0) from = d;
+          last4 = d;
+          const h = high(s, d);
+          if (s.k === 2 && h > -0.6) bad2("A tunnel is in the way");
+          if (s.k < 2 && s.ring) bad2("A roundabout is in the way");
+          if (s.k === 0 && h < 0.22) bad2("The road here lies too low for a bridge");
+        } else if (from >= 0) end();
+      }
+      if (from >= 0) end();
+    }
+    for (const n22 of net.n.values()) if (n22.arms.length !== 2 && n22.arms.some((e) => e.s.k < 2) && project(g, n22.x, n22.y).d < T2.hw + 0.9) bad2(n22.arms.length > 2 ? "A junction is in the way" : "A road ends here. Clear it first.");
+    const hit = /* @__PURE__ */ new Set(), seen = /* @__PURE__ */ new Set(), R3 = Math.ceil(T2.hw + 1.5);
+    for (let d = 0; d <= L2; d += 0.7) {
+      along(g, d, p);
+      for (let y = Math.floor(p.y) - R3; y <= p.y + R3; y++) for (let x = Math.floor(p.x) - R3; x <= p.x + R3; x++) if (inMap(x, y) && W.bid[idx(x, y)]) seen.add(W.bid[idx(x, y)]);
+    }
+    for (const e of [...[...seen].map((i) => C2.b.get(i)), ...frees]) if (e && runsInto(g, T2.hw + (T2.wall ? 0.85 : 0.4), box(e))) hit.add(e);
+    o.raze = [...hit];
+    const keep = o.raze.find((e) => e.s);
+    if (keep) bad2(S[keep.s].n + " is in the way");
+    if (!o.why && !afford(o.cost)) bad2("Not enough money");
+    return o;
+  }
+  var touched = (x, y, A2) => {
+    for (let k = 0; k < 4; k++) {
+      const a = x - (k & 1), b = y - (k >> 1);
+      if (inMap(a, b) && (A2 === "bid" ? W.bid[idx(a, b)] : W.road[idx(a, b)] || W.edge[idx(a, b)] === 1)) return true;
+    }
+    return false;
+  };
+  var setH = (u, x, y, h) => {
+    const i = hi(x, y);
+    h = Math.round(h * 100) / 100;
+    if (Math.abs(W.H[i] - h) < 5e-3) return;
+    if (!u.H.has(i)) u.H.set(i, W.H[i]);
+    W.H[i] = h;
+    edits.set(i, h);
+  };
+  var eachCorner = (c, reach2, fn) => {
+    const g = wayShape(c), r = WAYS[c.t].hw + reach2, [x0, y0, x1, y1] = c.box;
+    for (let y = Math.max(0, Math.ceil(y0 - r)); y <= Math.min(N, y1 + r); y++) for (let x = Math.max(0, Math.ceil(x0 - r)); x <= Math.min(N, x1 + r); x++) {
+      const p = project(g, x, y), f2 = p.d - WAYS[c.t].hw;
+      if (f2 < reach2) fn(x, y, f2, p);
+    }
+  };
+  function buildWay(o) {
+    const u = keepUndo(), fresh2 = /* @__PURE__ */ new Set(), T2 = WAYS[o.way], c = { ...o.c, id: net.nid++ };
+    for (const b of o.raze) removeB(b);
+    u.razed = o.raze.length;
+    const by = /* @__PURE__ */ new Map();
+    for (const q of o.cross) by.has(q.s) ? by.get(q.s).push(q) : by.set(q.s, [q]);
+    for (const [s0, cuts] of by) {
+      let s = s0, off = 0;
+      for (const q of cuts.sort((m, n3) => m.a - n3.a)) {
+        const part = (d) => {
+          const b2 = s.b, n3 = splitSeg(s, d);
+          return [...net.s.values()].filter((z) => z.a === n3.id || z.b === n3.id).sort((z) => z.b === b2 && z.a === n3.id ? 1 : -1);
+        };
+        let a = q.a - off, b = q.b - off;
+        if (a > 0.35) {
+          const [x, y] = part(a);
+          fresh2.add(x.id);
+          s = y;
+          off += a;
+          b -= a;
+        }
+        if (s.g.L - b > 0.35) {
+          const [x, y] = part(b);
+          x.k = 1;
+          fresh2.add(x.id);
+          s = y;
+          off += b;
+        } else s.k = 1;
+        fresh2.add(s.id);
+      }
+    }
+    net.cn.push(c);
+    const old = /* @__PURE__ */ new Map();
+    eachCorner(c, 9, (x, y) => old.set(y * 1e3 + x, softLand(x, y, 2)));
+    eachCorner(c, 9, (x, y, f2) => {
+      const h = W.H[hi(x, y)], all = channel(x, y, BED)?.f ?? 9;
+      if (T2.wall) {
+        if (f2 < BED) return setH(u, x, y, Math.min(h, T2.bed));
+        if (all < BED || h < 0.02 || touched(x, y, "bid") || touched(x, y, "road")) return;
+        const w = clamp(old.get(y * 1e3 + x), 0.36, 1.25), far2 = Math.max(0, f2 - 2);
+        setH(u, x, y, clamp(h, w - far2 * 0.3, w + far2 * 0.5));
+      } else {
+        if (touched(x, y, "bid") || f2 > 0.2 && touched(x, y, "road")) return;
+        const dip = fbm(x * 0.2, y * 0.2, 5) * 0.5;
+        setH(u, x, y, Math.min(h, f2 < 0 ? Math.max(T2.bed, f2 * 0.95 - 0.05) : f2 < 1.2 ? f2 * 0.34 + dip * 0.2 : 0.4 + (f2 - 1.2) * (0.55 + dip)));
+      }
+    });
+    u.gone = applyNet(u, fresh2);
+    clearBanks();
+    return u;
+  }
+  function clearBanks() {
+    for (const c of net.cn) {
+      const g = wayShape(c), r = WAYS[c.t].hw + (walled(c) ? 1 : 0.5), [x0, y0, x1, y1] = c.box;
+      for (let y = Math.max(0, Math.floor(y0 - r)); y <= Math.min(N - 1, y1 + r); y++) for (let x = Math.max(0, Math.floor(x0 - r)); x <= Math.min(N - 1, x1 + r); x++) if (project(g, x + 0.5, y + 0.5).d < r) W.zone[idx(x, y)] = W.tree[idx(x, y)] = 0;
+    }
+  }
+  function planFill(c) {
+    const g = wayShape(c), o = { fill: c, g, raze: [], why: "", cost: Math.round(g.L * WAYS[c.t].cost * 0.2) };
+    for (const b of C2.b.values()) if (b.s && S[b.s].dock && boxNear(g, WAYS[c.t].hw + 1.5, box(b))) o.why = S[b.s].n + " needs this water";
+    if (!o.why && !afford(o.cost)) o.why = "Not enough money";
+    return o;
+  }
+  var boxNear = (g, r, b) => runsInto(g, r, b);
+  function buildFill(o) {
+    const u = keepUndo(), c = o.fill, g = wayShape(c), T2 = WAYS[c.t], p = {}, fresh2 = /* @__PURE__ */ new Set(), r = T2.hw + (T2.wall ? 1.6 : 2.2), to = [];
+    net.cn = net.cn.filter((q) => q !== c);
+    eachCorner(c, T2.wall ? BED : 1.4, (x, y, f2, q) => {
+      const e = channel(x, y, BED);
+      if (e && e.f < (walled(e.way) ? BED : 0.3)) return;
+      along(g, q.s, p);
+      const a = land(p.x - p.ty * r, p.y + p.tx * r), b = land(p.x + p.ty * r, p.y - p.tx * r), k = (q.side * q.d / r + 1) / 2;
+      if (Math.max(a, b) < 0) return;
+      to.push([x, y, lerp(a < 0 ? b * 0.5 : a, b < 0 ? a * 0.5 : b, a > 0 && b > 0 ? 1 - k : 0.5)]);
+    });
+    for (const [x, y, h] of to) if (h > W.H[hi(x, y)]) setH(u, x, y, h);
+    for (const s of list) if (s.k === 1 && !s.hwy) {
+      along(s.g, s.g.L / 2, p);
+      let dry = project(g, p.x, p.y).d < T2.hw + 2;
+      for (let i = 0; i <= 6 && dry; i++) {
+        along(s.g, s.g.L * i / 6, p);
+        if (Math.abs(high(s, s.g.L * i / 6) - land(p.x, p.y)) > 0.3 || land(p.x, p.y) < 0.05) dry = false;
+      }
+      if (dry) {
+        s.k = 0;
+        fresh2.add(s.id);
+      }
+    }
+    u.gone = applyNet(u, fresh2);
+    return u;
+  }
+  function snapLine(u, v, t3, grid) {
+    const m = LINES[t3].m, b = at(u, v);
+    if (b?.s && plugs(b.s, m)) return { x: b.x + b.w / 2, y: b.y + b.d / 2, b };
+    let best = null, bd = 1.1;
+    for (const l2 of net.li) if (LINES[l2.t].m === m) for (const [x, y] of [[l2.x0, l2.y0], [l2.x1, l2.y1]]) {
+      const d = Math.hypot(x - u, y - v);
+      if (d < bd) {
+        bd = d;
+        best = { x, y, li: l2, end: 1 };
+      }
+    }
+    if (best) return best;
+    for (const b2 of C2.b.values()) if (b2.s && plugs(b2.s, m)) {
+      const d = boxDist(box(b2), u, v);
+      if (d < bd) {
+        bd = d;
+        best = { x: b2.x + b2.w / 2, y: b2.y + b2.d / 2, b: b2 };
+      }
+    }
+    if (best) return best;
+    const l = net.li.length && lineAt(u, v, 0.8);
+    if (l && LINES[l.l.t].m === m) return { x: l.x, y: l.y, li: l.l };
+    if (m !== "power") {
+      const n3 = nearest(u, v, 1.6, (s) => s.k === 0 && (m === "oil" || ROADS[s.t].util));
+      if (n3) {
+        const p = along(n3.seg.g, n3.s);
+        return { x: p.x, y: p.y, s: n3.seg };
+      }
+    }
+    return grid ? { x: Math.floor(u) + 0.5, y: Math.floor(v) + 0.5 } : { x: u, y: v };
+  }
+  function planLine(a, b, t3) {
+    const T2 = LINES[t3], L2 = Math.hypot(b.x - a.x, b.y - a.y), o = { line: t3, a, b, L: L2, raze: [], why: "", cost: 0 }, bad2 = (w) => o.why ||= w;
+    if (L2 < 1) return bad2("Too short"), o;
+    o.g = curveTable(a, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, b);
+    const hit = /* @__PURE__ */ new Set();
+    let wet2 = 0, n3 = 0;
+    for (let d = 0; d <= L2; d += 0.25) {
+      const x = a.x + (b.x - a.x) * d / L2, y = a.y + (b.y - a.y) * d / L2;
+      if (!owned(Math.floor(x), Math.floor(y))) bad2("You do not own this land yet");
+      if (land(x, y) < -0.2) wet2++;
+      n3++;
+      if (T2.air) for (const [p, q] of [[-0.3, -0.3], [0.3, -0.3], [-0.3, 0.3], [0.3, 0.3]]) {
+        const e = at(x + p, y + q);
+        if (e && e !== a.b && e !== b.b) hit.add(e);
+      }
+    }
+    o.raze = [...hit];
+    const keep = o.raze.find((e) => e.s);
+    if (keep) bad2(`${S[keep.s].n} is in the way. Go round it, or bury a cable.`);
+    o.cost = Math.round(L2 * T2.cost * (1 + wet2 / n3 * (T2.air ? 0.5 : 1.2)));
+    if (!o.why && !afford(o.cost)) bad2("Not enough money");
+    return o;
+  }
+  function buildLine(o) {
+    const u = keepUndo(), make2 = (t3, x0, y0, x1, y1) => net.li.push({ id: net.nid++, t: t3, x0: r32(x0), y0: r32(y0), x1: r32(x1), y1: r32(y1) });
+    for (const b of o.raze) removeB(b);
+    for (const e of [o.a, o.b]) if (e.li && !e.end) {
+      const l = net.li.find((q) => q.id === e.li.id);
+      if (!l || Math.hypot(e.x - l.x0, e.y - l.y0) < 0.3 || Math.hypot(e.x - l.x1, e.y - l.y1) < 0.3) continue;
+      net.li = net.li.filter((q) => q !== l);
+      make2(l.t, l.x0, l.y0, e.x, e.y);
+      make2(l.t, e.x, e.y, l.x1, l.y1);
+    }
+    make2(o.line, o.a.x, o.a.y, o.b.x, o.b.y);
+    u.gone = applyNet(u, /* @__PURE__ */ new Set());
+    return u;
+  }
+  function cutLine(l) {
+    const u = keepUndo();
+    net.li = net.li.filter((q) => q !== l);
+    u.gone = applyNet(u, /* @__PURE__ */ new Set());
+    return u;
+  }
 
   // src/game.js
   var game_exports = {};
@@ -12012,7 +15323,7 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     leaveTitle: () => leaveTitle,
     loadCity: () => loadCity,
     newCity: () => newCity,
-    plan: () => plan2,
+    plan: () => plan3,
     roadDown: () => roadDown,
     roadHover: () => roadHover,
     roadPoint: () => roadPoint,
@@ -12027,17 +15338,133 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     setView: () => setView2,
     setView2: () => setView2,
     step: () => step22,
+    takeLine: () => takeLine,
     titleScene: () => titleScene,
     undoCount: () => undoCount,
     wipe: () => wipe
   });
+
+  // src/lines.js
+  var HUE = { 1: [1, 0.78, 0.12], 2: [1, 0.9, 0.45], 3: [1, 0.48, 0.1], 4: [0.16, 0.62, 1], 5: [0.62, 0.46, 0.16], 6: [0.62, 0.34, 0.86] };
+  var under2 = null;
+  var mat = null;
+  var keyA = "";
+  var keyU = "";
+  var wait = 0;
+  var ground2 = (x, y) => Math.max(W.quay(x, y) ?? land(x, y), 0);
+  function drop(m) {
+    if (!m) return null;
+    R.scene.remove(m);
+    if (R.noAO.includes(m)) R.noAO.splice(R.noAO.indexOf(m), 1);
+    m.geometry.dispose();
+    return null;
+  }
+  function below() {
+    under2 = drop(under2);
+    mat ||= new THREE.ShaderMaterial({
+      transparent: true,
+      depthTest: false,
+      depthWrite: false,
+      fog: false,
+      side: THREE.DoubleSide,
+      uniforms: { t: { value: 0 } },
+      vertexShader: "attribute vec3 hue; attribute vec3 run; varying vec3 c,r; void main(){c=hue;r=run;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}",
+      fragmentShader: "varying vec3 c,r; uniform float t; void main(){float a=1.-smoothstep(.7,1.,abs(r.y)); float p=r.z==0.?0.:smoothstep(.55,1.,sin((r.x-t*r.z)*2.4)); vec3 k=mix(c*.75,vec3(1.),p*.55)*(1.-.45*smoothstep(.35,.7,abs(r.y))); gl_FragColor=vec4(k*k,a*.95); \n#include <colorspace_fragment>\n}"
+    });
+    const P3 = [], H = [], Q4 = [], put3 = (x, y, h, c, a, b, s) => {
+      P3.push(x - HALF, h, y - HALF);
+      H.push(...c);
+      Q4.push(a, b, s);
+    };
+    const ends = /* @__PURE__ */ new Map();
+    for (const l of net.li) for (const [x, y] of [[l.x0, l.y0], [l.x1, l.y1]]) {
+      const k = LINES[l.t].m + Math.round(x * 20) + "," + Math.round(y * 20);
+      ends.set(k, (ends.get(k) || 0) + 1);
+    }
+    for (const l of net.li) {
+      const T2 = LINES[l.t], L2 = len(l), tx3 = (l.x1 - l.x0) / L2, ty = (l.y1 - l.y0) / L2, n3 = Math.ceil(L2), load = C2.grid?.[l.id] || 0, full = clamp(Math.abs(load) / T2.cap, 0, 1), c = full > 0.97 ? [1, 0.2, 0.12] : HUE[l.t], w = 0.15 + 0.06 * Math.min(1, T2.cap / 3e3), v = load ? Math.sign(load) * (0.8 + full * 1.4) : 0;
+      for (let i = 0; i < n3; i++) {
+        const q = [];
+        for (const d of [L2 * i / n3, L2 * (i + 1) / n3]) for (const s of [-1, 1]) {
+          const x = l.x0 + tx3 * d - ty * s * w, y = l.y0 + ty * d + tx3 * s * w;
+          q.push([x, y, ground2(x, y) + 0.08, c, d, s, v]);
+        }
+        for (const k of [0, 1, 2, 2, 1, 3]) put3(...q[k]);
+      }
+      for (const [x, y] of [[l.x0, l.y0], [l.x1, l.y1]]) {
+        const j = joint(x, y, T2.m), ok = j.b || j.s || ends.get(T2.m + Math.round(x * 20) + "," + Math.round(y * 20)) > 1, h = ground2(x, y) + 0.1;
+        for (const [r, hue] of [[0.36, ok ? [1, 1, 1] : [1, 0.15, 0.1]], [0.2, c]]) for (let i = 0; i < 14; i++) {
+          put3(x, y, h, hue, 0, 0, 0);
+          for (const e of [i, i + 1]) put3(x + Math.cos(e / 14 * 6.2832) * r, y + Math.sin(e / 14 * 6.2832) * r, h, hue, 0, 0, 0);
+        }
+      }
+    }
+    if (!P3.length) return;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(P3, 3));
+    g.setAttribute("hue", new THREE.Float32BufferAttribute(H, 3));
+    g.setAttribute("run", new THREE.Float32BufferAttribute(Q4, 3));
+    under2 = new THREE.Mesh(g, mat);
+    under2.renderOrder = 12;
+    under2.frustumCulled = false;
+    R.scene.add(under2);
+    R.noAO.push(under2);
+  }
+  function drawLines(dt, show2) {
+    if (mat) mat.uniforms.t.value += dt;
+    if (under2) under2.visible = show2;
+    wait -= dt;
+    if (wait > 0 && (!show2 || under2 || !net.li.length)) return;
+    wait = 0.5;
+    const plug = (x, y, m) => joint(x, y, m).b?.id || 0;
+    const a = net.li.map((l) => [l.id, l.t, plug(l.x0, l.y0, LINES[l.t].m), plug(l.x1, l.y1, LINES[l.t].m)].join(":")).join() + "|" + (net.li.length ? net.ver + "," + W.ver.terrain : 0);
+    if (a !== keyA) {
+      keyA = a;
+      keyU = "";
+    }
+    if (!show2) return;
+    const u = a + "|" + net.ver + net.li.map((l) => Math.round((C2.grid?.[l.id] || 0) / LINES[l.t].cap * 12) + Math.sign(C2.grid?.[l.id] || 0)).join();
+    if (u !== keyU) {
+      keyU = u;
+      below();
+    }
+  }
+  function clearLines() {
+    keyA = keyU = "";
+    wait = 0;
+  }
+
+  // src/econ.js
+  var R2 = rng(3);
+  function yieldOf(b) {
+    const c = S[b.s];
+    if (c.wood) {
+      let n3 = 0;
+      const cx = b.x + b.w / 2, cy = b.y + b.d / 2;
+      for (let y = -8; y <= 8; y++) for (let x = -8; x <= 8; x++) {
+        const u = Math.floor(cx + x), v = Math.floor(cy + y);
+        if (x * x + y * y < 66 && inMap(u, v)) n3 += W.tree[idx(u, v)];
+      }
+      return clamp(n3 / 190, 0, 1.25);
+    }
+    if (c.crop) return clamp(1.08 - avg(b, "pol") * 2.4, 0.1, 1.08);
+    return 1;
+  }
+  function answer(id, yes) {
+    const e = C2.eco, o = e.offers.find((q) => q.id === id);
+    if (!o) return false;
+    e.offers = e.offers.filter((q) => q !== o);
+    if (yes) e.deals = [...e.deals, { ...o, end: C2.day + o.days, done: 0, miss: 0 }];
+    return true;
+  }
+  var GRADES = [[85, "AAA", 4], [72, "AA", 5], [60, "A", 6.5], [48, "BBB", 8], [35, "BB", 10], [22, "B", 12.5], [0, "CCC", 16]];
 
   // src/ui.js
   var ui_exports = {};
   __export(ui_exports, {
     act: () => act,
     bname: () => bname,
-    build: () => build,
+    build: () => build2,
     closeAll: () => closeAll,
     closeSheets: () => closeSheets,
     confirmBar: () => confirmBar,
@@ -12060,7 +15487,242 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     undoState: () => undoState,
     viewState: () => viewState
   });
-  var $2 = (s) => document.querySelector(s);
+
+  // src/landui.js
+  var $2 = (q) => document.querySelector(q);
+  var KEYS3 = Object.keys(PRESET);
+  var HUES2 = { stone: "#d8d4cc", coal: "#22262b", iron: "#b5532c", rare: "#8f5bd6" };
+  var pick4 = { map: "delta", n: 128, seed: 0, ...PRESET };
+  var timer = 0;
+  var plain = () => MAPS[pick4.map] && pick4.n === 128 && !pick4.seed && KEYS3.every((k) => pick4[k] === PRESET[k]);
+  var gen2 = () => plain() ? null : { type: pick4.map, seed: pick4.seed || MAPS[pick4.map]?.seed || 7, ...Object.fromEntries(KEYS3.map((k) => [k, pick4[k]])) };
+  var landChoice = () => ({ map: pick4.map, n: pick4.n, gen: gen2() });
+  function setLand(k, v) {
+    pick4[k] = k === "map" ? v : +v;
+    words();
+    draw2(k === "map" || k === "n" ? 0 : 40);
+  }
+  function surprise() {
+    pick4.seed = 1 + (Math.random() * 99999 | 0);
+    for (const k of KEYS3) {
+      pick4[k] = Math.round((20 + Math.random() * 65) / 5) * 5;
+      $2("#g-" + k).value = pick4[k];
+    }
+    const all = Object.keys(LANDS).filter((k) => k !== pick4.map);
+    const b = $2(`[data-g=map][data-v=${all[Math.random() * all.length | 0]}]`);
+    document.querySelectorAll("[data-g=map]").forEach((e) => e.setAttribute("aria-pressed", e === b));
+    setLand("map", b.dataset.v);
+  }
+  function openLand() {
+    words();
+    draw2(0);
+  }
+  function words() {
+    $2("#map-t").textContent = LANDS[pick4.map].text;
+    const weak = R.quality === "low" || matchMedia("(pointer:coarse)").matches;
+    $2("#size-t").textContent = pick4.n === 128 ? "Runs well on any computer." : pick4.n === 256 ? "Room for several towns. " + (weak ? "Fine on this device until the city gets very big." : "A very big city needs a good computer.") : weak ? "This device may struggle once a city this size fills up. Large is the safer choice." : "Room for a whole region. A city that fills it needs a strong computer.";
+  }
+  function draw2(ms) {
+    clearTimeout(timer);
+    timer = setTimeout(paint, ms);
+  }
+  function paint() {
+    const cv = $2("#lmap"), P3 = cv.width, c = cv.getContext("2d"), g = gen2(), n3 = pick4.n, at3 = surface(pick4.map, g, n3), m = 10 * n3 / 128, k = (n3 + 2 * m) / P3, img = c.createImageData(P3, P3), row2 = new Float32Array(P3 + 1), old = new Float32Array(P3 + 1), dry = pick4.map === "desert", w = g || { type: pick4.map, seed: MAPS[pick4.map].seed, forest: 50 };
+    for (let j = 0; j < P3; j++) {
+      for (let i = 0; i <= P3; i++) row2[i] = at3(i * k - m, j * k - m);
+      for (let i = 0; i < P3; i++) {
+        const x = i * k - m, y = j * k - m, h = row2[i], o = (j * P3 + i) * 4, inside2 = x > 0 && y > 0 && x < n3 && y < n3;
+        let r, q, b;
+        if (h < 0) {
+          const s = clamp(1 + h / 2, 0, 1);
+          r = 24 + 60 * s;
+          q = 100 + 60 * s;
+          b = 138 + 40 * s;
+        } else {
+          const t3 = clamp((h - 2.2) / 8, 0, 1), f2 = inside2 && woods(w, x, y, h) > 0.45 ? 0.72 : 1, s = clamp(1 + (h - row2[i + 1] + (h - (j ? old[i] : h))) * 0.42 / k, 0.5, 1.4);
+          r = ((dry ? 208 : h < 0.16 ? 222 : 128) * (1 - t3) + 168 * t3) * f2 * s;
+          q = ((dry ? 178 : h < 0.16 ? 208 : 172) * (1 - t3) + 160 * t3) * f2 * s;
+          b = ((dry ? 126 : h < 0.16 ? 160 : 84) * (1 - t3) + 150 * t3) * f2 * s;
+        }
+        const d = inside2 ? 1 : 0.55;
+        img.data[o] = r * d;
+        img.data[o + 1] = q * d;
+        img.data[o + 2] = b * d;
+        img.data[o + 3] = 255;
+      }
+      old.set(row2);
+    }
+    c.putImageData(img, 0, 0);
+    const X = (x) => (x + m) / k;
+    for (const d of deposits(pick4.map, g, n3)) {
+      c.beginPath();
+      c.arc(X(d.x), X(d.y), Math.max(2.6, d.r / k * 0.55), 0, 7);
+      c.fillStyle = HUES2[d.k];
+      c.fill();
+      c.strokeStyle = "#fff";
+      c.lineWidth = 1.2;
+      c.stroke();
+    }
+    c.lineWidth = 3;
+    c.strokeStyle = "#fff";
+    c.beginPath();
+    c.moveTo(0, X(n3 / 2 + 0.5));
+    c.lineTo(X(41), X(n3 / 2 + 0.5));
+    c.stroke();
+    c.lineWidth = 2;
+    c.setLineDash([6, 4]);
+    c.strokeRect(X(32), X(n3 / 2 - 32), 32 / k, 64 / k);
+    c.setLineDash([]);
+    cv.setAttribute("aria-label", `Map of the land: ${LANDS[pick4.map].name}, ${SIZES[n3].toLowerCase()} size`);
+  }
+
+  // src/ecoui.js
+  var wage = (e = C2.eco) => Math.round(e.wage * 124) * 10;
+  var rentOf = (e = C2.eco) => Math.round(e.rent * 37) * 10;
+  var grade = () => GRADES.find((g) => C2.eco.credit >= g[0]) || GRADES[6];
+  var pct = (v) => Math.round(v * 100) + "%";
+  var price = (g) => GOODS[g].p * (C2.eco.px[g] ?? 1);
+  var cash = (p) => "§" + (p < 10 ? p.toFixed(2) : p < 100 ? p.toFixed(1) : fmt(p));
+  var trend = (i, good2 = 1) => {
+    const h = C2.eco.hist, now = h.at(-1)?.[i], was = h.at(-4)?.[i] ?? h[0]?.[i];
+    if (now === void 0 || was === void 0 || h.length < 2) return "";
+    const d = now - was, big = Math.abs(d) > Math.max(0.012, Math.abs(was) * 0.018);
+    return big ? `<em class="${d * good2 > 0 ? "pos" : "neg"}" title="${d > 0 ? "Rising" : "Falling"} over the last months">${d > 0 ? "▲" : "▼"}</em>` : '<em title="Steady">●</em>';
+  };
+  var row = (name, val, why, tr = "") => `<li><span><b>${name}</b><small>${why}</small></span><strong>${val}${tr}</strong></li>`;
+  function cityTab() {
+    const e = C2.eco, un = C2.workers ? 1 - C2.employed / C2.workers : 0, free2 = C2.homes ? 1 - C2.pop / C2.homes : 0, short = C2.jobs > C2.workers * 1.05, share = e.burden * 0.31, L2 = [];
+    const wave = e.cyc > 1.07 ? "Boom" : e.cyc > 1.02 ? "Growing" : e.cyc > 0.97 ? "Steady" : e.cyc > 0.92 ? "Slow" : "Slump";
+    L2.push(row("Regional economy", wave, e.cyc > 1.02 ? "Good prices and strong demand. Waves like this come and go." : e.cyc < 0.97 ? "Prices and demand are down. It will pass." : "Prices and demand are normal.", trend(5)));
+    L2.push(row("Wages", money(wage()), short ? "Firms compete for too few workers. They need more homes nearby." : un > 0.08 ? `${pct(un)} of workers have no job, which keeps pay low.` : C2.edu > 0.45 ? "Educated workers earn more." : "Workers and jobs are in balance.", trend(0)));
+    L2.push(row("Rent", money(rentOf()), free2 < 0.08 ? "Almost every home is taken. Zone more homes to bring it down." : e.rent > 1.2 ? "Good locations and good pay push rents up." : "There are homes to spare.", trend(1, -1)));
+    L2.push(row("Rent as a share of pay", pct(share), share > 0.4 ? "Too much. People cut spending, and crime creeps up." : share > 0.34 ? "A bit tight." : "Comfortable, so people spend in the shops."));
+    L2.push(row("Trip to work", Math.round(e.com) + " min", e.com > 34 ? "Long trips wear people out and make them late. Mix jobs and homes, or add transit." : e.com > 24 ? "Acceptable." : "Short. People arrive fresh and firms get more done.", trend(2, -1)));
+    L2.push(row("Off sick", pct(e.sick), e.sick > 0.08 ? "Smoke, garbage and thin health care keep people home." : "Clean air and good care keep people at work.", trend(3, -1)));
+    L2.push(row("Work done per person", pct(e.prod), "Follows trips to work, health, schooling and mood."));
+    L2.push(row("Money to spend", pct(e.spend), e.spend < 0.85 ? "Rent, taxes or missing jobs leave little for the shops." : e.spend > 1.1 ? "Good pay is filling the tills." : "Normal.", trend(4)));
+    L2.push(row("Shops", e.cust > 1.15 ? "Crowded" : e.cust > 0.85 ? "Busy enough" : "Quiet", e.cust > 1.15 ? "Room for more shops." : e.cust > 0.85 ? "Customers and shops are in balance." : "Too many shops for the money people have."));
+    L2.push(row("Everyday goods", e.goods > 1.1 ? "Plenty" : e.goods > 0.75 ? "Enough" : "Short", e.goods > 1.1 ? "What the city does not need leaves by truck and earns you a duty." : e.goods > 0.75 ? "Factories keep the shelves full." : "Shops buy from outside at a higher price. Zone more industry."));
+    L2.push(row("Visitors", fmt(C2.tour), e.sights ? `The sights could draw ${fmt(e.sights)} a month. ${e.charm < 0.8 ? "Crime, smoke, jams or low spirits put many off." : "Word gets around that it is pleasant here."}` : "Build a landmark or a hotel to bring visitors."));
+    return `<p>Everything here moves slowly, and everything pulls on something else.</p><ul class="ec">${L2.join("")}</ul>${e.in < 0.98 ? "<p>This city is from an earlier version. The new rules are being phased in over its first year.</p>" : ""}`;
+  }
+  var spark = (h) => {
+    if (!h || h.length < 2) return '<svg viewBox="0 0 60 20"></svg>';
+    const a = Math.min(...h), b = Math.max(...h, a + 0.08);
+    return `<svg viewBox="0 0 60 20" preserveAspectRatio="none" aria-hidden="true"><path fill="none" stroke="${h.at(-1) >= h[0] ? "#1b8f5a" : "#d8402a"}" stroke-width="2" vector-effect="non-scaling-stroke" d="${h.map((v, i) => `${i ? "L" : "M"}${(i / (h.length - 1) * 60).toFixed(1)} ${(18 - (v - a) / (b - a) * 16).toFixed(1)}`).join("")}"/></svg>`;
+  };
+  function marketTab() {
+    const e = C2.eco, D = C2.deal, B = new Set([...C2.b.values()].map((b) => b.s)), cap0 = [...C2.b.values()].reduce((n3, b) => n3 + (b.s === "depot" ? 900 : b.s === "harbour" ? 1500 : 0), 300), tanks = [...C2.b.values()].reduce((n3, b) => n3 + (S[b.s]?.store || 0), 0), mine = [], rest2 = [];
+    for (const g in GOODS) if (g !== "goods" && g !== "power" && g !== "water") ((e.made[g] || 0) > 0.5 || (e.stock[g] || 0) > 1 ? mine : rest2).push(g);
+    const line = (g) => {
+      const G4 = GOODS[g], hold2 = !!D.hold[g], cap2 = cap0 + (g === "oil" || g === "fuel" || g === "plastics" ? tanks : 0);
+      return `<li class="mk"><span><b>${G4.n}</b><small>${fmt(e.made[g] || 0)} ${G4.u} a month, ${fmt(e.stock[g] || 0)} in store</small></span>${spark(e.ph[g])}<strong>${cash(price(g))}</strong><button class="tg" data-a="hold" data-v="${g}" aria-pressed="${!hold2}" title="${hold2 ? `Stored up to ${fmt(cap2)} ${G4.u}. Click to sell again.` : "Sold every day. Click to keep it for a better price or a contract."}">${hold2 ? "Keeping" : "Selling"}</button></li>`;
+    };
+    const util = (g, s, k, name) => !B.has(s) ? "" : `<li class="mk"><span><b>${GOODS[g].n}</b><small>${D[k] === 0 ? "Nothing sold" : `${fmt(e.lines[g] || 0)} ${GOODS[g].u} sold a month`}</small></span>${spark(e.ph[g])}<strong>${cash(price(g))}</strong><button class="tg" data-a="line" data-v="${k}" aria-pressed="${D[k] !== 0}" title="${name}">${D[k] === 0 ? "Off" : "Selling"}</button></li>`;
+    const u = util("power", "gridlink", "sellP", "Sells what the city does not use") + util("water", "waterlink", "sellW", "Sells what the city does not use");
+    let h = "";
+    if (!mine.length && !u) h = '<p class="al">You have nothing to sell yet. Open Earn and start with a mine, a farm or a forestry camp.</p>';
+    else h = `<ul class="ec">${mine.map(line).join("")}${u}</ul>`;
+    if (mine.length && !B.has("depot") && !(e.port > 0.3)) h += "<p>Without a trade depot or a cargo harbour you get 70% of these prices.</p>";
+    if (e.port > 0.05) h += `<p>Ships pay ${Math.round(15 * e.port)}% more than these prices and carry ${fmt(e.shipped || 0)} t a month.</p>`;
+    if (B.has("gridlink")) h += `<label class="sw"><input type="checkbox" id="buyP" data-i="buyP" ${D.buyP === 0 ? "" : "checked"}><span><b>Buy power when short</b><small>Up to 120 MW for each exchange, at a higher price.${e.imp > 1 ? ` Buying ${fmt(e.imp)} MW now.` : ""}</small></span></label>`;
+    return h + `<h3>${mine.length ? "Other prices" : "Prices"}</h3><ul class="pr">${rest2.map((g) => `<li><span>${GOODS[g].n}</span>${spark(e.ph[g])}<b>${cash(price(g))}</b></li>`).join("")}</ul><p>Prices drift with the region. Selling a lot of one thing pushes its price down.</p>`;
+  }
+  var months = (d) => {
+    const m = d / 30;
+    return m < 1 ? `${Math.max(0, Math.round(d))} days` : m < 1.75 ? "1 month" : `${Math.round(m)} months`;
+  };
+  function dealTab() {
+    const e = C2.eco, B = [...C2.b.values()], can = B.some((b) => ["depot", "gridlink", "harbour"].includes(b.s));
+    const what = (o) => o.g === "power" ? `${fmt(o.qty)} MW of electricity` : `${fmt(o.qty)} ${GOODS[o.g].u} of ${GOODS[o.g].n.toLowerCase()}`;
+    let h = "";
+    if (e.deals.length) h += "<h3>Running</h3>" + e.deals.map((o) => {
+      const p = o.g === "power" ? 1 - (o.end - C2.day) / o.days : o.done / o.qty, left = o.end - C2.day, late = o.g !== "power" && p + 0.15 < 1 - left / o.days;
+      return `<div class="deal"><b>${what(o)} for ${TOWNS[o.town]}</b><span class="bar"><i style="width:${clamp(p * 100, 0, 100)}%;background:${late ? "#e8a72c" : "#1b8f5a"}"></i></span><small>${o.g === "power" ? `Keep it flowing for ${months(left)} more.${o.miss ? ` ${o.miss} of 20 days missed.` : ""}` : `${Math.round(p * 100)}% delivered, ${months(left)} left.${late ? " Running late." : ""}`} Bonus ${money(o.bonus)}, penalty ${money(o.fine)}.</small></div>`;
+    }).join("");
+    h += "<h3>Offers</h3>";
+    if (e.offers.length) h += e.offers.map((o) => {
+      const over = Math.round((o.price / price(o.g) - 1) * 100), make2 = o.g === "power" ? 0 : e.made[o.g] || 0, need = o.g === "power" ? 0 : Math.max(0, o.qty - (e.stock[o.g] || 0)) / o.days * 30, ok = o.g === "power" ? C2.util.pw[1] - C2.util.pw[0] >= o.qty : make2 >= need;
+      return `<div class="deal"><b>${TOWNS[o.town]} wants ${what(o)}</b><small>${o.g === "power" ? `For ${months(o.days)}` : `Within ${months(o.days)}`}, at ${cash(o.price)} each (${over >= 0 ? over + "% above" : -over + "% below"} today's price). Bonus ${money(o.bonus)}, penalty ${money(o.fine)}.</small><small class="${ok ? "pos" : "neg"}">${o.g === "power" ? ok ? "You have enough spare power." : "You do not have this much to spare." : make2 > 0.5 ? ok ? `You make ${fmt(make2)} a month, which is enough.` : `You make ${fmt(make2)} a month and need ${fmt(need)}.` : "You do not make this yet."}</small><div class="two"><button class="btn" data-a="deal" data-v="${o.id}">Accept</button><button class="btn red" data-a="nodeal" data-v="${o.id}">Decline</button></div></div>`;
+    }).join("");
+    else h += can ? "<p>No offers right now. Towns ask every month or two, mostly for what you already make.</p>" : '<p class="al">Build a trade depot, a cargo harbour or a power exchange and other towns will start to ask.</p>';
+    const R3 = TOWNS.map((t3, i) => [t3, e.rep[i] ?? 50]).filter((a) => a[1] !== 50);
+    if (R3.length) h += `<h3>How they see you</h3><ul class="pr">${R3.map(([t3, v]) => `<li><span>${t3}</span><span class="bar"><i style="width:${v}%;background:${v < 40 ? "#d8402a" : "#1b8f5a"}"></i></span><b>${v > 70 ? "Trusted" : v > 40 ? "Fine" : "Wary"}</b></li>`).join("")}</ul><p>Trusted cities are offered better prices.</p>`;
+    return h;
+  }
+  var CAUSE = {
+    Rent: (b) => b.z <= 2 ? "Rent eats too much of their pay. More homes in the city would bring it down." : "Rent here is high for a business like this.",
+    Commute: (b) => `The trip to work takes ${Math.round(b.com ?? C2.eco.com)} minutes. Jobs nearby, faster roads or transit would help.`,
+    Wages: (b) => b.z <= 2 ? "Pay is low because there are more workers than jobs." : "Wages are high because workers are scarce. More homes would ease it.",
+    "Tax rise": () => "They are still cross about the latest tax rise. That fades in a few months.",
+    Taxes: () => "They feel their taxes are too high.",
+    Illness: () => "Many people are off sick. Look at smoke, garbage and health care.",
+    Jobs: () => "Too many people are looking for work. Zone shops, industry or offices.",
+    Pollution: () => "The air is bad. Move industry away or plant trees.",
+    Noise: () => "It is too noisy here.",
+    Police: () => "They do not feel safe. Police, jobs and lower rents all cut crime.",
+    Crime: () => "Crime is hurting business. Police, jobs and lower rents all help.",
+    Garbage: () => "Garbage is piling up outside.",
+    Sewage: () => "Sewage is backing up. Build another sewage works.",
+    Traffic: () => "Jams slow everything down.",
+    Workers: () => "There are not enough workers to fill the jobs. Zone more homes.",
+    Customers: () => "Too few customers. People need better pay, lower rent or fewer rival shops.",
+    Supplies: () => "Shops have to buy goods from far away. More industry would help.",
+    Staff: () => "Staff get less done because of long trips, illness or low spirits.",
+    Economy: () => "The whole region is in a slump. It will pass.",
+    Health: () => "There is little health care in reach.",
+    Schools: () => "There is no school in reach.",
+    Skills: () => "Workers lack the schooling this business needs.",
+    Parking: () => "Parking fees keep some customers away.",
+    Tolls: () => "Tolls make every delivery dearer.",
+    Location: () => "The location is poor. Parks and services nearby would lift it."
+  };
+  function cause(b) {
+    const t3 = Object.entries(b.t || {}).filter((a) => a[1] < -3 && a[0] !== "Utilities").sort((a, c) => a[1] - c[1])[0];
+    return t3 && CAUSE[t3[0]] ? `<p class="why">${CAUSE[t3[0]](b)}</p>` : "";
+  }
+  function plantRows(b, s) {
+    const r = [], e = C2.eco, good2 = s.ore ? ["stone", "coal", "iron", "rare"][b.v] : s.make?.[0];
+    if (s.jobs) r.push(["Staff", `${fmt(b.job || 0)} of ${fmt(s.jobs)}`]);
+    if (s.earn) r.push(["Earns", money(b.out || 0) + " a month"]);
+    if (good2) {
+      r.push(["Makes", `${fmt(b.out || 0)} ${GOODS[good2].u} of ${GOODS[good2].n.toLowerCase()} a month`]);
+      r.push(["Worth", money((b.out || 0) * price(good2)) + " a month"]);
+    }
+    for (const g in s.use) {
+      const n3 = s.use[g] * clamp((b.job || 0) / s.jobs, 0, 1), own2 = e.made[g] || 0;
+      r.push(["Uses", `${fmt(n3)} ${GOODS[g].u} of ${GOODS[g].n.toLowerCase()}${own2 >= n3 * 0.95 ? "" : own2 > 1 ? ", partly bought in" : ", bought in"}`]);
+    }
+    if (s.ore) {
+      const d = deposit(b.x + b.w / 2, b.y + b.d / 2, s.ore);
+      r.push(["Left in the ground", typeof d === "string" ? "Nothing" : `${fmt(d.left)} ${GOODS[good2].u}`]);
+    }
+    if (s.pool) {
+      const q = poolAt(b.x + b.w / 2, b.y + b.d / 2, s.pool);
+      r.push(["Left in the ground", q.why ? "Nothing" : `${fmt(q.left)} t`], ["Oil goes out by", s.rig ? b.piped === 2 ? "Tanker" : b.piped ? "Pipeline" : "No way yet" : b.piped ? "Pipeline, 10% more" : "Truck"]);
+    }
+    if (s.store) r.push(["In store", `${fmt((e.stock.oil || 0) + (e.stock.fuel || 0) + (e.stock.plastics || 0))} t of oil, fuel and plastics`]);
+    if (b.yield !== void 0 && s.wood) r.push(["Woods nearby", pct(Math.min(1, b.yield))]);
+    if (s.crop) r.push(["Soil and air", pct(Math.min(1, clamp(1.08 - avg(b, "pol") * 2.4, 0.1, 1)))]);
+    if (b.s === "harbour") r.push(["Ships carry", `${fmt(b.out || 0)} t a month`], ["Better prices", `+${Math.round(15 * (e.port || 0))}%`], ["Trucks kept off the highway", pct(0.66 * (e.port || 0))]);
+    if (b.s === "fishery") r.push(["Fish in the sea", `${pct(e.fish ?? 1)}${(e.fish ?? 1) < 0.35 ? ", overfished" : (e.fish ?? 1) < 0.6 ? ", thinning out" : ""}`]);
+    if (b.s === "ferry") {
+      const n3 = ferryLines([...C2.b.values()].filter((q) => q.s === "ferry" && q.bt >= 1)).filter((l) => l.a.id === b.id || l.b.id === b.id).length;
+      r.push(["Sails to", n3 ? `${n3} other stop${n3 > 1 ? "s" : ""}` : "Nowhere yet. Build another stop on the same water."]);
+    }
+    if (b.s === "gridlink") r.push(["Selling", C2.deal.sellP === 0 ? "Off" : `${fmt(e.lines.power || 0)} MW in all`], ["Buying", `${fmt(e.imp)} MW in all`]);
+    if (b.s === "waterlink") r.push(["Selling", C2.deal.sellW === 0 ? "Off" : `${fmt(e.lines.water || 0)} kL in all`]);
+    return r;
+  }
+  var makes = (s) => [
+    s.make && !s.ore && `Makes up to ${s.make[1]} t of ${GOODS[s.make[0]].n.toLowerCase()} a month.`,
+    s.use && `Uses ${Object.entries(s.use).map(([g, n3]) => `${n3} t of ${GOODS[g].n.toLowerCase()}`).join(" and ")}, bought in if you have none.`,
+    s.earn && `Earns up to about ${money(s.earn)} a month.`,
+    s.jobs && `Employs ${s.jobs}.`
+  ].filter(Boolean).join(" ");
+
+  // src/ui.js
+  var $22 = (s) => document.querySelector(s);
   var esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   var I = {
     // 24px line icons
@@ -12075,7 +15737,10 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     school: '<path d="m2 9 10-5 10 5-10 5zM6 11v5c3 3 9 3 12 0v-5M22 9v6"/>',
     parks: '<path d="M12 21v-6M12 15c-5 0-7-3-7-6s3-6.500 7-6.500S19 6 19 9s-2 6-7 6z"/>',
     transit: '<path d="M6 3h12a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM4 11h16M8 18l-2 3M16 18l2 3M8 14.500h.01M16 14.500h.01"/>',
+    trade: '<path d="m3 9 9-6 9 6v12H3zM9 21v-7h6v7M12 7.500v2.500"/>',
+    eco: '<path d="M3 17l5.500-6 4 4L21 6M15 6h6v6"/>',
     marks: '<path d="m12 2 3 6.500 7 .8-5.200 4.800L18.200 21 12 17.500 5.800 21l1.400-6.900L2 9.300l7-.8z"/>',
+    port: '<path d="M12 2a2.500 2.500 0 0 1 1.2 4.7V9H17v2h-3.800v8.400c2.700-.4 4.800-2 5.500-4.400l-1.900.8.2-3.800 4 3-1 .4C19 19.500 16 22 12 22s-7-2.500-8-6.600l-1-.4 4-3 .2 3.800-1.900-.8c.7 2.400 2.800 4 5.500 4.400V11H7V9h3.800V6.700A2.500 2.500 0 0 1 12 2z"/>',
     land: '<path d="m2 19 7-12 4.500 7 2.500-3.500L22 19z"/>',
     raze: '<path d="M3 17h11v-6H8L6 7H3zM14 13l3-1 4 6h-7M5 20.500h.01M11 20.500h.01"/>',
     view: '<path d="M2 12s3.500-7 10-7 10 7 10 7-3.500 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
@@ -12102,12 +15767,12 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
   var sheet = null;
   var thumbs = {};
   var bname = (b) => b.s ? S[b.s].n : { R1: b.w * b.d >= 4 ? "Terraced homes" : "House", R2: b.w * b.d >= 9 ? "Apartment tower" : "Apartments", C1: b.w * b.d >= 4 ? "Shopping hall" : "Corner shop", C2: "Downtown store", IN: tier(b.lv) > 1 ? "Clean factory" : "Factory", OF: "Office building" }[ZONES[b.z].k];
-  function build() {
+  function build2() {
     G3 = G2;
-    $2("#cats").innerHTML = CATS.map((c) => `<button class="cat" data-a="cat" data-v="${c.k}" data-k="${c.k}" aria-label="${c.n}">${ic2(c.k)}<span>${c.n}</span></button>`).join("") + `<button class="cat" data-a="raze" data-k="raze" id="b-raze" aria-label="Bulldoze">${ic2("raze")}<span>Bulldoze</span></button>`;
-    $2("#tools").innerHTML = [["view", "Info views"], ["budget", "Budget"], ["undo", "Undo"], ["photo", "Photo mode"], ["mute", "Sound"], ["menu", "Menu"]].map(([k, n3]) => `<button class="rb" data-a="${k === "mute" ? "sound" : k}" id="b-${k}" title="${n3}" aria-label="${n3}">${ic2(k)}</button>`).join("");
-    $2("#spd").innerHTML = [["pause", 0, "Pause"], ["p1", 1, "Normal speed"], ["p2", 2, "Fast"], ["p3", 4, "Very fast"]].map(([k, v, n3]) => `<button data-a="speed" data-v="${v}" title="${n3}" aria-label="${n3}">${ic2(k, 18)}</button>`).join("");
-    $2("#chips").innerHTML = `<button class="chip" data-a="budget" title="Treasury">${ic2("coin", 20)}<b id="s-money"></b><i id="s-net"></i></button><button class="chip" data-a="stats" title="Residents">${ic2("people", 20)}<b id="s-pop"></b></button><button class="chip" data-a="viewset" data-v="happy" title="Happiness">${ic2("smile", 20)}<b id="s-hap"></b></button>`;
+    $22("#cats").innerHTML = CATS.map((c) => `<button class="cat" data-a="cat" data-v="${c.k}" data-k="${c.k}" aria-label="${c.n}">${ic2(c.k)}<span>${c.n}</span></button>`).join("") + `<button class="cat" data-a="raze" data-k="raze" id="b-raze" aria-label="Bulldoze">${ic2("raze")}<span>Bulldoze</span></button>`;
+    $22("#tools").innerHTML = [["view", "Info views"], ["budget", "Budget"], ["eco", "Economy"], ["undo", "Undo"], ["photo", "Photo mode"], ["mute", "Sound"], ["menu", "Menu"]].map(([k, n3]) => `<button class="rb" data-a="${k === "mute" ? "sound" : k}" id="b-${k}" title="${n3}" aria-label="${n3}">${ic2(k)}</button>`).join("");
+    $22("#spd").innerHTML = [["pause", 0, "Pause"], ["p1", 1, "Normal speed"], ["p2", 2, "Fast"], ["p3", 4, "Very fast"]].map(([k, v, n3]) => `<button data-a="speed" data-v="${v}" title="${n3}" aria-label="${n3}">${ic2(k, 18)}</button>`).join("");
+    $22("#chips").innerHTML = `<button class="chip" data-a="budget" title="Treasury">${ic2("coin", 20)}<b id="s-money"></b><i id="s-net"></i></button><button class="chip" data-a="stats" title="Residents">${ic2("people", 20)}<b id="s-pop"></b></button><button class="chip" data-a="viewset" data-v="happy" title="Happiness">${ic2("smile", 20)}<b id="s-hap"></b></button>`;
     document.querySelectorAll("[data-ic]").forEach((e) => e.insertAdjacentHTML("afterbegin", ic2(e.dataset.ic, 26)));
     document.addEventListener("click", (e) => {
       const b = e.target.closest("[data-a]");
@@ -12120,48 +15785,50 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
   }
   function enter2() {
     document.body.dataset.s = "play";
-    $2("#title").hidden = true;
+    $22("#title").hidden = true;
     closeAll();
-    $2("#toasts").innerHTML = "";
+    $22("#toasts").innerHTML = "";
     undoState(0);
     refresh();
   }
   function refresh() {
     const n3 = C2.inc.net || 0, d = date(), L2 = LEVELS[C2.lvl - 1], nx = LEVELS[C2.lvl];
     tx2("#s-money", C2.sandbox ? "No limit" : money(C2.money));
-    $2("#s-money").classList.toggle("neg", C2.money < 0);
+    $22("#s-money").classList.toggle("neg", C2.money < 0);
     tx2("#s-net", (n3 >= 0 ? "+" : "−") + fmt(Math.abs(n3)));
-    $2("#s-net").className = n3 < 0 ? "neg" : "pos";
+    $22("#s-net").className = n3 < 0 ? "neg" : "pos";
     tx2("#s-pop", fmt(C2.pop));
     tx2("#s-hap", C2.pop ? Math.round(C2.happy) + "%" : "–");
     tx2("#s-name", C2.name);
     tx2("#s-rank", L2[1]);
     tx2("#s-next", nx ? `${nx[1]} at ${fmt(nx[0])}` : "Highest rank");
-    $2("#s-bar").style.width = nx ? clamp((C2.pop - L2[0]) / (nx[0] - L2[0]) * 100, 0, 100) + "%" : "100%";
+    $22("#s-bar").style.width = nx ? clamp((C2.pop - L2[0]) / (nx[0] - L2[0]) * 100, 0, 100) + "%" : "100%";
     tx2("#s-date", `${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][d.m]} ${d.d}, year ${d.y}`);
     const h = R.hour, hh = Math.floor(h), mm = Math.floor((h - hh) * 6) * 10;
     tx2("#s-time", String(hh).padStart(2, "0") + ":" + String(mm).padStart(2, "0"));
     for (const k of "RCIO") {
-      const v = C2.dem[k], e = $2("#d-" + k);
+      const v = C2.dem[k], e = $22("#d-" + k);
       e.style.height = Math.abs(clamp(v, -100, 100)) / 2 + "%";
       e.classList.toggle("down", v < 0);
     }
     if (sheet === "insp") inspect(getSel(), true);
     else if (sheet === "budget" && tab === "sum") budget2(true);
+    else if (sheet === "eco") eco();
+    $22("#b-eco").classList.toggle("dot", C2.eco.offers.length > 0);
     if (cat) lockTray();
   }
   var tx2 = (s, t3) => {
-    const e = $2(s);
+    const e = $22(s);
     if (e && e.textContent !== t3) e.textContent = t3;
   };
   function speed(s) {
     document.querySelectorAll("#spd button").forEach((b) => b.setAttribute("aria-pressed", +b.dataset.v === s));
   }
   function undoState(n3) {
-    $2("#b-undo").disabled = !n3;
+    $22("#b-undo").disabled = !n3;
   }
   function openCat(k) {
-    if (cat === k && !$2("#tray").hidden) {
+    if (cat === k && !$22("#tray").hidden) {
       setTool(null);
       closeTray();
       return;
@@ -12174,26 +15841,33 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     if (k === "roads") h = [1, 4, 2, 5, 6, 8, 3, 9, 7].map((i) => ROADS[i]).map((r) => card("road", r.id, r.name, money(r.cost) + " a tile", roadPic(r.id), r.lvl || 0, 0, r.text)).join("");
     else if (k === "zones") h = ZONES.slice(1).map((z, i) => card("zone", i + 1, z.name, z.den, `<i class="zp" style="--z:${ZCOL[i + 1]}">${zonePic(i + 1)}</i>`, z.lvl, 0, z.text)).join("") + card("zone", 0, "Clear zone", "removes zoning", `<i class="zp" style="--z:#c9cfcc">${ic2("close", 30)}</i>`, 0, 0, "Erase zoning from empty land.");
     else if (k === "land") h = card("area", 1, "Buy district", money(areaPrice()), ic2("zones", 38), 0, 0, "Expand onto neighbouring land.") + [["tree", "Plant trees", "§12 a tile", "parks"], ["up", "Raise land", "§35 a tile", "land"], ["down", "Lower land", "§35 a tile", "water"], ["flat", "Level land", "§35 a tile", "menu"]].map((a) => card("land", a[0], a[1], a[2], ic2(a[3], 38), 0, 0, { tree: "Soaks up smoke and lifts land value.", up: "Hold to build hills.", down: "Dig below sea level to make water.", flat: "Smooths slopes to the height where you start." }[a[0]])).join("") + [["meteor", "Meteor"], ["tornado", "Tornado"], ["quake", "Earthquake"]].map((a) => card("disaster", a[0], a[1], "disaster", ic2("disaster", 38), 0, 0, "Cause trouble on purpose. Cannot be undone.")).join("");
-    else h = Object.entries(S).filter(([, s]) => s.c === k).map(([id, s]) => card("svc", id, s.n, money(s.cost), thumbs[id] ? `<img alt="" src="${thumbs[id]}">` : `<img alt="" data-t="${id}">`, s.lvl, s.cost, s.t)).join("");
-    $2("#tray").innerHTML = `${k === "roads" ? '<div id="rb"></div>' : ""}<div class="row">${h}</div><p id="tip"></p>`;
-    $2("#tray").hidden = false;
+    else h = (k === "port" ? WAYS.slice(1).map((w) => card("way", w.id, w.name, money(w.cost) + " a tile", wayPic(w), w.lvl || 0, 0, w.text)).join("") + card("way", 0, "Fill in", "a river or canal you dug", ic2("close", 34), 0, 0, "Turns a river or canal you dug back into land.") : "") + Object.entries(S).filter(([, s]) => s.c === k).map(([id, s]) => card("svc", id, s.n, money(s.cost), thumbs[id] ? `<img alt="" src="${thumbs[id]}">` : `<img alt="" data-t="${id}">`, s.lvl, s.cost, s.t)).join("");
+    if (LINEUP[k]) {
+      const L2 = LINEUP[k].map((i) => LINES[i]).map((l) => card("grid", l.id, l.n, money(l.cost) + " a tile", linePic(l), l.lvl || 0, 0, l.text)).join("") + card("grid", 0, "Take away", "a pipeline", ic2("close", 34), 0, 0, "Click an oil pipeline to take it away.");
+      h = k === "trade" ? h.replace(/(<button class="card" data-a="svc" data-v="refinery")/, L2 + "$1") : h + L2;
+    }
+    $22("#tray").innerHTML = `${k === "roads" || LINEUP[k] || k === "port" ? '<div id="rb"></div>' : ""}<div class="row">${h}</div><p id="tip"></p>`;
+    $22("#tray").hidden = false;
+    sized2 ||= new ResizeObserver(([e]) => e.target.offsetHeight && document.documentElement.style.setProperty("--tray", e.target.offsetHeight + "px"));
+    sized2.observe($22("#tray"));
     document.querySelectorAll(".cat").forEach((b) => b.setAttribute("aria-pressed", b.dataset.k === k));
     lockTray();
-    $2("#tray").querySelectorAll("img[data-t]").forEach((im) => thumb("S_" + im.dataset.t).then((u) => {
+    $22("#tray").querySelectorAll("img[data-t]").forEach((im) => thumb("S_" + im.dataset.t).then((u) => {
       thumbs[im.dataset.t] = u;
       im.src = u;
     }));
-    const t3 = { roads: "Click or drag to lay a road.", zones: "Drag a box beside a street. Buildings arrive when there is demand.", land: "Expand, plant and shape the land." }[k];
+    const t3 = { roads: "Click or drag to lay a road.", zones: "Drag a box beside a street. Buildings arrive when there is demand.", land: "Expand, plant and shape the land.", port: "Dig rivers and canals, or open a harbour. Harbours must stand on the water and touch a road." }[k];
     tipD = t3 || "Pick a building, then click a spot that touches a street.";
     tip(tipD);
     if (k === "roads") {
       setTool({ k: "road", t: 1 });
       roadBar();
     }
+    if (k === "port" || LINEUP[k]) roadBar();
   }
   var tipD = "";
   var tip = (t3) => {
-    const e = $2("#tip");
+    const e = $22("#tip");
     if (e) e.textContent = t3;
   };
   function lockTray() {
@@ -12220,9 +15894,28 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     return `<svg viewBox="0 0 88 60" width="88" height="60">${h}</svg>`;
   };
   var MODES = [["line", "Straight", "M4 20 20 4", "Click to start, click to finish. The next stretch carries on from there."], ["curve", "Curve", "M4 20C4 8 10 4 20 4", "Three clicks: the start, the way it should bend, the end."], ["flow", "Follow", "M3 20h6c7 0 5-14 12-14", "Carries on smoothly from the end of another road, or peels off the side of one like a slip road."], ["ring0", "Roundabout", "M12 6a6 6 0 1 0 .01 0M12 2v4M12 18v4", "Click a crossing to turn it into a roundabout. No lights, no waiting."], ["ring1", "Big roundabout", "M12 4a8 8 0 1 0 .01 0M12 8a4 4 0 1 0 .01 0", "Two lanes round a planted middle, for avenues."], ["up", "Upgrade", "M12 20V5M6 11l6-6 6 6", "Click a stretch of road to change it to the type picked below, or a junction to add or remove traffic lights."]];
+  var sized2 = null;
+  var LINEUP = { trade: [6] };
+  var linePic = () => '<svg viewBox="0 0 88 60" width="88" height="60"><path fill="#7fa356" d="M0 0h88v18H0z"/><path fill="#8a6f4e" d="M0 18h88v42H0z"/><path fill="none" stroke="#00000033" stroke-width="14" d="M-4 42h96"/><path fill="none" stroke="#8d5bc0" stroke-width="10" d="M-4 40h96"/><path fill="none" stroke="#ffffff66" stroke-width="2" d="M-4 37h96"/></svg>';
+  var WAYHOW = { line: "Click to start, click to finish. Roads in its way get a bridge.", curve: "Three clicks: the start, the way it should bend, the end.", flow: "Carries on smoothly from the end of another channel." };
+  var wayPic = (w) => `<svg viewBox="0 0 88 60" width="88" height="60"><path fill="${w.wall ? "#b9b6ac" : "#7fa356"}" d="M0 0h88v60H0z"/>${w.wall ? `<path stroke="#d9d3c4" stroke-width="${12 + w.hw * 9}" d="M0 30h88"/><path stroke="#2d7d9c" stroke-width="${6 + w.hw * 9}" d="M0 30h88"/>` : `<path fill="none" stroke="#dcc894" stroke-width="${9 + w.hw * 6.5}" d="M-4 36c30-22 56 14 98-12"/><path fill="none" stroke="#2d7d9c" stroke-width="${3 + w.hw * 6.5}" d="M-4 36c30-22 56 14 98-12"/>`}</svg>`;
   var roadBar = () => {
-    const e = $2("#rb");
+    const e = $22("#rb");
     if (!e) return;
+    if (LINEUP[cat]) {
+      const on2 = G3.tool?.line;
+      e.hidden = !on2;
+      e.innerHTML = `<div class="seg2"><button data-a="rg" aria-pressed="${G3.road.grid}" title="Keep ends to the tile grid (G). Hold Shift to place freely.">Snap to grid</button></div>`;
+      if (on2 !== void 0) tip(on2 ? LINES[on2].text + " Click to start, then click for each stretch." : "Click an oil pipeline to take it away.");
+      return;
+    }
+    if (cat === "port") {
+      const on2 = G3.tool?.way, m = ["curve", "flow"].includes(G3.road.m) ? G3.road.m : "line";
+      e.hidden = !on2;
+      e.innerHTML = `<div class="seg2" role="group" aria-label="How to draw">${MODES.slice(0, 3).map(([k, n3, d, t3]) => `<button data-a="rm" data-v="${k}" aria-pressed="${m === k}" title="${t3}"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="${d}"/></svg>${n3}</button>`).join("")}</div><div class="seg2"><button data-a="rg" aria-pressed="${G3.road.grid}" title="Keep ends to the tile grid (G). Hold Shift to place freely.">Snap to grid</button></div>`;
+      if (on2 !== void 0) tip(on2 ? WAYS[on2].text + " " + WAYHOW[m] : "Click a river or canal you dug to turn it back into land.");
+      return;
+    }
     const r = G3.road, now = r.m === "ring" ? "ring" + (r.big ? 1 : 0) : r.m, lv = ["Tunnel", "Ground", "Flyover", "High flyover", "Highest"][r.lv + 1];
     e.innerHTML = `<div class="seg2" role="group" aria-label="How to draw">${MODES.map(([k, n3, d, t3]) => `<button data-a="rm" data-v="${k}" aria-pressed="${now === k}" title="${t3}"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="${d}"/></svg>${n3}</button>`).join("")}</div><div class="seg2" role="group" aria-label="Height"><button data-a="rl" data-v="-1" aria-label="Lower" title="Lower (Page Down)">−</button><output>${lv}</output><button data-a="rl" data-v="1" aria-label="Higher" title="Higher (Page Up)">+</button></div><div class="seg2"><button data-a="rg" aria-pressed="${r.grid}" title="Keep ends to the tile grid (G). Hold Shift to place freely.">Snap to grid</button></div>`;
     if (cat === "roads") tip((G3.tool?.k === "road" ? ROADS[G3.tool.t].text + " " : "") + MODES.find((m) => m[0] === now)[3]);
@@ -12230,26 +15923,26 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
   function toolState(t3) {
     document.querySelectorAll("#tray .card").forEach((c) => {
       const a = c.dataset.a, v = c.dataset.v;
-      c.setAttribute("aria-pressed", !!t3 && (a === "road" && t3.k === "road" && t3.t === +v || a === "zone" && t3.k === "zone" && t3.z === +v || a === "svc" && t3.s === v || a === "land" && t3.m === v || a === "area" && t3.k === "area"));
+      c.setAttribute("aria-pressed", !!t3 && (a === "road" && t3.k === "road" && t3.line === void 0 && t3.way === void 0 && t3.t === +v || a === "way" && t3.way === +v || a === "grid" && t3.line === +v || a === "zone" && t3.k === "zone" && t3.z === +v || a === "svc" && t3.s === v || a === "land" && t3.m === v || a === "area" && t3.k === "area"));
     });
-    $2("#b-raze").setAttribute("aria-pressed", t3?.k === "raze");
+    $22("#b-raze").setAttribute("aria-pressed", t3?.k === "raze");
     confirmBar(false);
     document.body.classList.toggle("tool", !!t3);
     legend();
     if (t3?.k === "road") roadBar();
     else if (t3) tip(t3.k === "zone" && t3.z ? ZONES[t3.z].text : t3.s ? svcTip(S[t3.s]) : tipD);
   }
-  var svcTip = (s) => [s.t, s.power && `Makes ${s.power} MW.`, s.water && `Supplies ${fmt(s.water)} kL.`, s.sewage && `Treats ${fmt(s.sewage)} kL.`, s.trash && `Handles ${fmt(s.trash)} t.`, `Upkeep ${money(s.up)} a month.`].filter(Boolean).join(" ");
+  var svcTip = (s) => [s.t, s.power && `Makes ${s.power} MW.`, s.water && `Supplies ${fmt(s.water)} kL.`, s.sewage && `Treats ${fmt(s.sewage)} kL.`, s.trash && `Handles ${fmt(s.trash)} t.`, makes(s), `Upkeep ${money(s.up)} a month.`].filter(Boolean).join(" ");
   function closeTray() {
     cat = null;
-    $2("#tray").hidden = true;
+    $22("#tray").hidden = true;
     document.querySelectorAll(".cat").forEach((b) => b.setAttribute("aria-pressed", false));
   }
   function confirmBar(on2) {
-    $2("#conf").hidden = !on2;
+    $22("#conf").hidden = !on2;
   }
   function cost2(n3, why, x, y, cnt2) {
-    const e = $2("#cost");
+    const e = $22("#cost");
     if (n3 === null || x === void 0) {
       e.hidden = true;
       return;
@@ -12260,12 +15953,12 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     moveCost(x, y);
   }
   function moveCost(x, y) {
-    const e = $2("#cost");
+    const e = $22("#cost");
     e.style.transform = `translate(${Math.min(x + 18, innerWidth - 250)}px,${Math.max(8, y - 34)}px)`;
   }
   function open(k, h) {
     sheet = k;
-    const e = $2("#sheet");
+    const e = $22("#sheet");
     if (e.dataset.k !== k) e.scrollTop = 0;
     e.dataset.k = k;
     const a = document.activeElement;
@@ -12279,14 +15972,14 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
   function closeSheets(keep) {
     if (sheet && sheet !== "insp" || keep) {
       sheet = null;
-      $2("#sheet").hidden = true;
+      $22("#sheet").hidden = true;
     }
     if (keep && getSel()) select(null);
   }
   function closeAll() {
     closeSheets(true);
     closeTray();
-    $2("#modal").hidden = true;
+    $22("#modal").hidden = true;
   }
   var head = (t3, s = "") => `<header><div><h2>${t3}</h2>${s ? `<p>${s}</p>` : ""}</div><button class="x" data-a="close" aria-label="Close">${ic2("close", 20)}</button></header>`;
   var bar = (v, c) => `<span class="bar"><i style="width:${clamp(v, 0, 100)}%;background:${c || (v < 35 ? "#d8402a" : v < 60 ? "#e8a72c" : "#1b8f5a")}"></i></span>`;
@@ -12294,7 +15987,7 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     if (!b) {
       if (sheet === "insp") {
         sheet = null;
-        $2("#sheet").hidden = true;
+        $22("#sheet").hidden = true;
       }
       return;
     }
@@ -12311,21 +16004,22 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
       if (s.trash) r.push(["Handles", fmt(s.trash) + " t"]);
       if (s.cap) r.push(["Serves", fmt(s.cap) + " residents"]);
       if (s.trucks) r.push(["Engines", s.trucks]);
-      if (s.tour) r.push(["Visitors", fmt(s.tour) + " a month"]);
+      if (s.tour) r.push(["Visitors", "up to " + fmt(s.tour) + " a month"]);
+      r.push(...plantRows(b, s));
       if (s.home) r.push(["Residents", `${fmt(b.pop)} of ${fmt(s.home)}`]);
       r.push(["Upkeep", money(s.up) + " a month"]);
       h += `<p>${s.t}</p>${prob(b)}<dl>${r.map((a) => `<dt>${a[0]}</dt><dd>${a[1]}</dd>`).join("")}</dl>`;
     } else {
       const occ = b.z <= 2 ? b.pop : b.job;
-      h += `${prob(b)}<dl><dt>${b.z <= 2 ? "Residents" : "Workers"}</dt><dd>${fmt(occ)} of ${fmt(cap2)}</dd><dt>Happiness</dt><dd>${Math.round(b.hap)}%</dd></dl>${bar(b.hap)}`;
-      const t3 = Object.entries(b.t || {}).filter((a) => Math.abs(a[1]) >= 1).sort((a, c) => c[1] - a[1]);
+      h += `${prob(b)}<dl><dt>${b.z <= 2 ? "Residents" : "Workers"}</dt><dd>${fmt(occ)} of ${fmt(cap2)}</dd><dt>Happiness</dt><dd>${Math.round(b.hap)}%</dd></dl>${bar(b.hap)}${b.prob && PR[b.prob] ? "" : cause(b)}`;
+      const t3 = Object.entries(b.t || {}).filter((a) => Math.abs(a[1]) >= 1).sort((a, c) => Math.abs(c[1]) - Math.abs(a[1])).slice(0, 11).sort((a, c) => c[1] - a[1]);
       if (t3.length) h += `<h3>What people here feel</h3><ul class="fac">${t3.map(([k, v]) => `<li class="${v > 0 ? "p" : "n"}"><span>${k}</span><i style="--w:${Math.min(50, Math.abs(v) * 2.4)}%"></i><b>${v > 0 ? "+" : "−"}${Math.abs(Math.round(v))}</b></li>`).join("")}</ul>`;
       if (b.lv < 5 && b.need) h += `<h3>Progress to level ${b.lv + 1}</h3>${bar((b.sc || 0) / b.need * 100, "#2b66c9")}<p>${hint2(b)}</p>`;
     }
     open("insp", h + `</div><footer><button class="btn red" data-a="raze-sel">Bulldoze${s ? " and recover " + money(s.cost * 0.25) : ""}</button></footer>`);
   }
-  var PR = { road: "No street connection.", power: "No electricity.", water: "No running water.", trash: "Garbage is not being collected.", sewage: "Sewage is backing up.", workers: "Cannot find enough workers.", sad: "Close to moving out." };
-  var prob = (b) => b.prob && PR[b.prob] ? `<p class="al">${PR[b.prob]}</p>` : b.s && (!b.pw || !b.wa) ? `<p class="al">${b.pw ? PR.water : PR.power}</p>` : "";
+  var PR = { road: "No street connection.", power: "No electricity.", water: "No running water.", trash: "Garbage is not being collected.", sewage: "Sewage is backing up.", workers: "Cannot find enough workers.", sad: "Close to moving out.", sea: "Ships cannot get here. The water must be wide enough, with no low bridge on the way to the open sea.", pipe: "Its oil has no way ashore. Lay an oil pipeline to a street or a works, or open a cargo harbour." };
+  var prob = (b) => b.s && b.prob === "road" ? `<p class="al">${b.net === 0 ? PR.road : "Not joined by road to the highway, so its goods can not leave."}</p>` : b.prob === "sea" && b.s && berthOf(b).why ? `<p class="al">${berthOf(b).why.replace(/\.?$/, ".")}</p>` : b.prob && PR[b.prob] ? `<p class="al">${PR[b.prob]}</p>` : b.s && (!b.pw || !b.wa) ? `<p class="al">${b.pw ? PR.water : PR.power}</p>` : "";
   function hint2(b) {
     if ((b.sc || 0) >= b.need) return "Ready. Work starts once the building is full and content.";
     const a = (k) => avg(b, k) * (C2.capf?.[k] ?? 1);
@@ -12334,24 +16028,42 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     return `Would help most: ${t3.join(" and ")}.`;
   }
   function tileInfo(p) {
+    const q = G3.view === "under" && lineAt(p.wx + HALF, p.wz + HALF, 0.7), l = q?.l, T2 = l && LINES[l.t];
+    if (!l) return;
+    const L2 = Math.hypot(l.x1 - l.x0, l.y1 - l.y0);
+    open("line", head(T2.n, `${Math.round(L2)} tiles`) + `<div class="body"><p>${T2.text}</p><dl><dt>Upkeep</dt><dd>${money(L2 * T2.up)} a month</dd></dl></div><footer><button class="btn red" data-a="line-cut" data-v="${l.id}">Take away</button></footer>`);
   }
   var tab = "sum";
   function budget2(quiet) {
-    const m = monthly();
+    const m = monthly(), to = monthly(true), E2 = C2.eco;
     C2.inc = m;
     let b = "";
     const T2 = [["sum", "Summary"], ["tax", "Taxes"], ["fund", "Services"], ["pol", "Policies"], ["loan", "Loans"]];
     if (tab === "sum") {
-      const inc = [["Homes", m.R], ["Shops", m.C], ["Industry", m.I], ["Offices", m.O], ["Visitors", m.visitors]].filter((a) => a[1]), out = [["Roads", m.roads], ...CATS.filter((c) => m[c.k] && c.k !== "roads").map((c) => [c.n, m[c.k]]), ["City staff", m.staff], ["Policies", m.policy], ["Loan payments", m.loans]].filter((a) => a[1]).sort((a, c) => a[1] - c[1]), mx = Math.max(1, ...inc.map((a) => a[1]), ...out.map((a) => -a[1]));
+      const inc = [["Homes", m.R], ["Shops", m.C], ["Industry", m.I], ["Offices", m.O], ["Visitors", m.visitors], ["Goods sold", m.sales], ["Power, water", Math.max(0, m.grid)], ["Export duty", m.duty], ["Data centres", m.data], ["Tolls, parking", m.fees]].filter((a) => a[1] > 0.5), out = [["City works", m.trade], ["Bought goods", m.buy], ["Bought power", Math.min(0, m.grid)], ["Roads", m.roads], ...CATS.filter((c) => m[c.k] && c.k !== "roads" && c.k !== "trade").map((c) => [c.n, m[c.k]]), ["City staff", m.staff], ["Policies", m.policy], ["Loan payments", m.loans]].filter((a) => a[1] < -0.5).sort((a, c) => a[1] - c[1]), mx = Math.max(1, ...inc.map((a) => a[1]), ...out.map((a) => -a[1]));
       const rows = (L2, c) => L2.map(([n3, v]) => `<li><span>${n3}</span><i style="--w:${Math.abs(v) / mx * 100}%;--c:${c}"></i><b>${money(Math.abs(v))}</b></li>`).join("") || "<li><span>Nothing yet</span></li>";
-      b = `<p class="big ${m.net < 0 ? "neg" : "pos"}">${m.net < 0 ? "−" : "+"}${money(Math.abs(m.net)).replace("−", "")}<small> a month</small></p><h3>Coming in</h3><ul class="rows">${rows(inc, "#1b8f5a")}</ul><h3>Going out</h3><ul class="rows">${rows(out, "#d8402a")}</ul>${chart()}`;
-    } else if (tab === "tax") b = "<p>Higher taxes bring money now, but slow growth and sour moods. 9% is neutral.</p>" + [["R", "Homes"], ["C", "Shops"], ["I", "Industry"], ["O", "Offices"]].map(([k, n3]) => slider("tax-" + k, n3, C2.tax[k], 0, 20, "%", money(m[k]) + " a month")).join("");
-    else if (tab === "fund") b = "<p>Cut funding to save money, or overspend to stretch coverage.</p>" + [["safety", "Police and fire"], ["health", "Health"], ["school", "Schools"], ["parks", "Parks"], ["transit", "Transit"], ["roads", "Road upkeep"]].map(([k, n3]) => slider("fund-" + k, n3, C2.fund[k], 50, 150, "%", money(Math.abs(m[k])) + " a month")).join("");
+      b = `<p class="big ${m.net < 0 ? "neg" : "pos"}">${m.net < 0 ? "−" : "+"}${money(Math.abs(m.net)).replace("−", "")}<small> a month</small></p>${Math.abs(to.net - m.net) > Math.max(40, Math.abs(m.net) * 0.02) ? `<p class="why">Heading for ${to.net < 0 ? "−" : "+"}${money(Math.abs(to.net))} a month as your latest changes take hold.</p>` : ""}<h3>Coming in</h3><ul class="rows">${rows(inc, "#1b8f5a")}</ul><h3>Going out</h3><ul class="rows">${rows(out, "#d8402a")}</ul>${chart()}`;
+    } else if (tab === "tax") b = "<p>9% is neutral. A change takes about three months to come in, and people need longer to get used to it. High taxes drive some people away, and others avoid paying.</p>" + [["R", "Homes"], ["C", "Shops"], ["I", "Industry"], ["O", "Offices"]].map(([k, n3]) => slider("tax-" + k, n3, C2.tax[k], 0, 20, "%", taxSub(k, m, to))).join("") + "<h3>Fees</h3>" + slider("fee-toll", "Highway toll", C2.deal.toll || 0, 0, 10, "", feeSub("toll")) + slider("fee-park", "City centre parking", C2.deal.park || 0, 0, 8, "", feeSub("park"));
+    else if (tab === "fund") b = "<p>Cut funding to save money, or overspend to stretch coverage. Staff take about two months to hire or let go.</p>" + [["safety", "Police and fire"], ["health", "Health"], ["school", "Schools"], ["parks", "Parks"], ["transit", "Transit"], ["roads", "Road upkeep"]].map(([k, n3]) => slider("fund-" + k, n3, C2.fund[k], 50, 150, "%", fundSub(k, m, to))).join("");
     else if (tab === "pol") {
       const ok = C2.sandbox || [...C2.b.values()].some((x) => x.s === "cityhall");
-      b = (ok ? "<p>Each policy costs a little for every resident.</p>" : '<p class="al">Build a city hall to pass policies.</p>') + Object.entries(POLICIES).map(([k, p]) => `<label class="sw"><input type="checkbox" id="pol-${k}" data-i="pol-${k}" ${C2.pol[k] ? "checked" : ""} ${ok ? "" : "disabled"}><span><b>${p.n}</b><small>${p.t} ${money(C2.pop * p.per)} a month.</small></span></label>`).join("");
-    } else b = `<p>You can hold three loans at once.</p>` + LOANS.map((l, i) => `<div class="loan"><span><b>${money(l.sum)}</b><small>${money(l.pay)} a month for ${l.left} months</small></span><button class="btn" data-a="loan" data-v="${i}" ${C2.loans.length >= 3 ? "disabled" : ""}>Borrow</button></div>`).join("") + (C2.loans.length ? "<h3>Outstanding</h3>" + C2.loans.map((l) => `<p>${money(l.pay)} a month, ${l.left} months left</p>`).join("") : "");
+      b = (ok ? "<p>Each policy costs a little for every resident, and takes a couple of months to work fully.</p>" : '<p class="al">Build a city hall to pass policies.</p>') + Object.entries(POLICIES).map(([k, p]) => `<label class="sw"><input type="checkbox" id="pol-${k}" data-i="pol-${k}" ${C2.pol[k] ? "checked" : ""} ${ok ? "" : "disabled"}><span><b>${p.n}</b><small>${p.t} ${money(C2.pop * p.per)} a month.</small></span></label>`).join("");
+    } else {
+      const gr = grade(), lend = C2.loans.filter((l) => !l.end), bonds = C2.loans.filter((l) => l.end);
+      b = `<p>You can hold three loans at once.</p>` + LOANS.map((l, i) => `<div class="loan"><span><b>${money(l.sum)}</b><small>${money(l.pay)} a month for ${l.left} months</small></span><button class="btn" data-a="loan" data-v="${i}" ${lend.length >= 3 ? "disabled" : ""}>Borrow</button></div>`).join("") + `<h3>City bonds</h3><p>Credit rating <b>${gr[1]}</b>. You pay ${gr[2]}% interest a year, and the whole sum back after five years. Savings and a healthy budget lift the rating; debt lowers it.</p>` + BONDS.map((s) => `<div class="loan"><span><b>${money(s)}</b><small>${money(s * gr[2] / 1200)} a month, ${money(s)} after 5 years</small></span><button class="btn" data-a="bond" data-v="${s}" ${bonds.length >= 3 || C2.lvl < 3 && !C2.sandbox ? "disabled" : ""}>Issue</button></div>`).join("") + (C2.lvl < 3 && !C2.sandbox ? "<p>Bonds open up when the city becomes a village.</p>" : "") + (C2.loans.length ? "<h3>Outstanding</h3>" + C2.loans.map((l) => `<p>${money(l.pay)} a month, ${l.left} months left${l.end ? `, then ${money(l.end)}` : ""}</p>`).join("") : "");
+    }
     open("budget", head("Budget", C2.sandbox ? "Sandbox: money is unlimited" : "Treasury " + money(C2.money)) + `<nav class="tabs">${T2.map(([k, n3]) => `<button data-a="tab" data-v="${k}" aria-pressed="${tab === k}">${n3}</button>`).join("")}</nav><div class="body">${b}</div>`);
+  }
+  var taxSub = (k, m, to) => {
+    const now = C2.eco.paid[k], off = Math.abs(now - C2.tax[k]) > 0.15;
+    return `${money(m[k])} a month${off ? `, heading for ${money(to[k])}. Now at ${now.toFixed(1)}%` : ""}`;
+  };
+  var fundSub = (k, m, to) => money(Math.abs(m[k])) + " a month" + (Math.abs(C2.eco.fund[k] - C2.fund[k]) > 1.5 ? `, heading for ${money(Math.abs(to[k]))}` : "");
+  var feeSub = (k) => k === "toll" ? C2.deal.toll ? `§${C2.deal.toll} a car, ${money(C2.eco.flow.toll || 0)} a month. Fewer visitors, dearer deliveries.` : "Free. A toll earns money from everyone who drives in or out." : C2.deal.park ? `§${C2.deal.park} a visit, ${money(C2.eco.flow.parking || 0)} a month. Fewer cars, but shops lose some customers.` : "Free. Charging earns money and thins out traffic downtown.";
+  var ecoTab = "city";
+  function eco() {
+    const n3 = C2.eco.offers.length, T2 = [["city", "How it is going"], ["market", "Market"], ["deals", "Contracts" + (n3 ? ` (${n3})` : "")]];
+    open("eco", head("Economy", LEVELS[C2.lvl - 1][1]) + `<nav class="tabs">${T2.map(([k, t3]) => `<button data-a="etab" data-v="${k}" aria-pressed="${ecoTab === k}">${t3}</button>`).join("")}</nav><div class="body">${ecoTab === "city" ? cityTab() : ecoTab === "market" ? marketTab() : dealTab()}</div>`);
   }
   var slider = (id, n3, v, a, z, u, sub) => `<label class="sl"><span>${n3}<b id="v-${id}">${v}${u}</b></span><input type="range" id="${id}" data-i="${id}" min="${a}" max="${z}" value="${v}"><small id="m-${id}">${sub}</small></label>`;
   function chart() {
@@ -12376,14 +16088,23 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
   }
   function viewState() {
     document.querySelectorAll(".vg button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.v === G3.view));
-    $2("#b-view").setAttribute("aria-pressed", !!G3.view);
+    $22("#b-view").setAttribute("aria-pressed", !!G3.view);
     legend();
   }
   function legend() {
-    const k = G3.autoView || G3.view, e = $2("#legend");
+    const k = G3.autoView || G3.view, e = $22("#legend");
     e.hidden = !k;
     if (!k) return;
     const v = VIEWS[k], r = RAMP[v[1]];
+    if (k === "under") {
+      const O = (n3, c2) => `<span><u style="background:${c2}"></u>${n3}</span>`, c = (a) => `rgb(${a.map((v2) => Math.round(v2 * 225))})`;
+      e.innerHTML = `<b>${v[0]}</b><div class="ol">${O("Oil field", `rgb(${r[2]})`)}${O("Oil pipeline", c(HUE[6]))}</div>`;
+      return;
+    }
+    if (k === "ore") {
+      e.innerHTML = `<b>${v[0]}</b><div class="ol">${["Stone", "Coal", "Iron", "Rare metals"].map((n3, i) => `<span><u style="background:rgb(${r[i]})"></u>${n3}</span>`).join("")}</div>`;
+      return;
+    }
     e.innerHTML = `<b>${v[0]}</b><span>${v[2]}</span><i style="background:linear-gradient(90deg,${r.map((c) => `rgb(${c})`).join()})"></i><span>${v[3]}</span>`;
   }
   async function menu() {
@@ -12394,7 +16115,7 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
   var found = {};
   async function slots(sel2, canSave) {
     found = await list2();
-    const e = $2(sel2);
+    const e = $22(sel2);
     if (!e) return;
     const ago = (t3) => {
       const m = (Date.now() - t3) / 6e4;
@@ -12409,25 +16130,25 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
   }
   function levelUp(n3, L2) {
     const un = [...ZONES.slice(1).filter((z) => z.lvl === n3).map((z) => z.name), ...ROADS.slice(1).filter((r) => r.lvl === n3).map((r) => r.name), ...Object.values(S).filter((s) => s.lvl === n3).map((s) => s.n)];
-    const m = $2("#modal");
+    const m = $22("#modal");
     m.innerHTML = `<div class="limit"><h2>${esc(C2.name)}</h2><p>${esc(L2[1])}</p><p class="pop">Pop. ${fmt(C2.pop)}</p></div><div class="after">${L2[2] && !C2.sandbox ? `<p>Grant received: <b>${money(L2[2])}</b></p>` : ""}${un.length ? `<p>Now available: ${un.join(", ")}.</p>` : ""}<button class="btn go" data-a="modal">Carry on</button></div>`;
     m.hidden = false;
     clearTimeout(levelUp.t);
     levelUp.t = setTimeout(() => m.hidden = true, 14e3);
   }
-  function toast(t3, tone2 = "", key2, b) {
-    const box3 = $2("#toasts");
-    if (key2) box3.querySelector(`[data-key="${key2}"]`)?.remove();
+  function toast(t3, tone2 = "", key22, b) {
+    const box3 = $22("#toasts");
+    if (key22) box3.querySelector(`[data-key="${key22}"]`)?.remove();
     const e = document.createElement("div");
     e.className = "toast " + tone2;
-    e.dataset.key = key2 || "";
+    e.dataset.key = key22 || "";
     e.textContent = t3;
     if (b) {
       const g = document.createElement("button");
       g.textContent = "Go there";
       g.onclick = () => {
-        R.c.tx = b.x + b.w / 2 - 64;
-        R.c.tz = b.y + b.d / 2 - 64;
+        R.c.tx = b.x + b.w / 2 - HALF;
+        R.c.tz = b.y + b.d / 2 - HALF;
         R.c.tdist = 16;
       };
       e.append(g);
@@ -12437,7 +16158,7 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     setTimeout(() => e.remove(), tone2 === "bad" ? 9e3 : 5500);
   }
   function goal(g, p) {
-    const e = $2("#goal");
+    const e = $22("#goal");
     if (!g) {
       e.hidden = true;
       return;
@@ -12445,7 +16166,7 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     e.hidden = false;
     tx2("#g-t", g[0]);
     tx2("#g-r", g[2] && !C2.sandbox ? "Grant " + money(g[2]) : "");
-    $2("#g-b").style.width = p * 100 + "%";
+    $22("#g-b").style.width = p * 100 + "%";
     e.dataset.v = g[3];
   }
   function photo(on2) {
@@ -12482,6 +16203,11 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
       if (locked2(el)) return;
       setTool({ k: "place", s: v });
     } else if (a === "land") setTool({ k: "land", m: v });
+    else if (a === "way") {
+      if (!locked2(el)) setTool({ k: "road", t: 1, way: +v });
+    } else if (a === "grid") {
+      if (!locked2(el)) setTool({ k: "road", t: 1, line: +v });
+    } else if (a === "line-cut") takeLine(+v);
     else if (a === "area") {
       setTool({ k: "area" });
       R.c.tdist = Math.max(R.c.tdist, 85);
@@ -12516,7 +16242,26 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     else if (a === "stats") toggle("stats", stats);
     else if (a === "tab") {
       tab = v;
-      $2("#sheet").dataset.k = "";
+      $22("#sheet").dataset.k = "";
+      budget2();
+    } else if (a === "eco") toggle("eco", eco);
+    else if (a === "etab") {
+      ecoTab = v;
+      $22("#sheet").dataset.k = "";
+      eco();
+    } else if (a === "hold") {
+      C2.deal.hold[v] ? delete C2.deal.hold[v] : C2.deal.hold[v] = 1;
+      eco();
+    } else if (a === "line") {
+      C2.deal[v] = C2.deal[v] === 0 ? 1 : 0;
+      eco();
+    } else if (a === "deal" || a === "nodeal") {
+      if (answer(+v, a === "deal")) hook.cmd?.(["answer", +v, a === "deal"]);
+      s(a === "deal" ? "coin" : "tap");
+      eco();
+    } else if (a === "bond") {
+      bond(+v, grade()[2]);
+      s("coin");
       budget2();
     } else if (a === "loan") {
       loan(+v);
@@ -12527,14 +16272,14 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     else if (a === "menu") toggle("menu", menu);
     else if (a === "sound") {
       setOn(!snd.on);
-      $2("#b-mute").innerHTML = ic2(snd.on ? "snd" : "mute");
-      $2("#b-mute").setAttribute("aria-pressed", snd.on);
+      $22("#b-mute").innerHTML = ic2(snd.on ? "snd" : "mute");
+      $22("#b-mute").setAttribute("aria-pressed", snd.on);
     } else if (a === "close") {
       if (sheet === "insp") select(null);
       sheet = null;
-      $2("#sheet").hidden = true;
+      $22("#sheet").hidden = true;
     } else if (a === "modal") {
-      $2("#modal").hidden = true;
+      $22("#modal").hidden = true;
     } else if (a === "save") {
       C2.name = C2.name || "My city";
       el.disabled = true;
@@ -12544,21 +16289,15 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
         slots("#slots", true);
       });
     } else if (a === "load") {
-      try {
-        const d = found[v].get();
-        setTimeout(() => {
-          loadCity(d).catch(badSave);
-        }, 20);
-      } catch {
-        toast("That save could not be read.", "bad", "save");
-      }
+      const s2 = found[v];
+      (async () => s2.get())().then((d) => setTimeout(() => loadCity(d).catch(badSave), 20), () => toast("That save could not be read.", "bad", "save"));
     } else if (a === "export") exportFile();
     else if (a === "qual") {
       R.auto = false;
       setQuality(v);
       setScale(1);
       fresh();
-      $2("#qual").innerHTML = qbtn();
+      $22("#qual").innerHTML = qbtn();
     } else if (a === "tod") {
       R.dayMode = v;
       if (v !== "cycle") R.hour = +v;
@@ -12567,7 +16306,7 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     else if (a === "crot") rotateGhost();
     else if (a === "ccancel") setTool(null);
     else if (a === "goal") {
-      const k = $2("#goal").dataset.v;
+      const k = $22("#goal").dataset.v;
       if (k && cat !== k) openCat(k);
     } else if (a === "totitle") {
       save("auto").then(() => {
@@ -12575,24 +16314,27 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
         showTitle();
       });
     } else if (a === "new") {
-      $2("#t-main").hidden = true;
-      $2("#t-new").hidden = false;
+      $22("#t-main").hidden = true;
+      $22("#t-new").hidden = false;
+      openLand();
     } else if (a === "back") {
-      $2("#t-main").hidden = false;
-      $2("#t-new").hidden = $2("#t-load").hidden = true;
+      $22("#t-main").hidden = false;
+      $22("#t-new").hidden = $22("#t-load").hidden = true;
     } else if (a === "loadlist") {
-      $2("#t-main").hidden = true;
-      $2("#t-load").hidden = false;
+      $22("#t-main").hidden = true;
+      $22("#t-load").hidden = false;
       slots("#t-slots", false);
     } else if (a === "opt") {
-      opt[el.dataset.g] = v;
+      const g = el.dataset.g;
+      if (g === "map" || g === "n") setLand(g, v);
+      else opt[g] = v;
       document.querySelectorAll(`[data-g="${el.dataset.g}"]`).forEach((b) => b.setAttribute("aria-pressed", b === el));
-      if (el.dataset.g === "map") tx2("#map-t", MAPS[v].text);
-    } else if (a === "start") {
-      const n3 = $2("#nname").value.trim() || "New Brightwater";
-      $2("#go").textContent = "Surveying the land…";
+    } else if (a === "surprise") surprise();
+    else if (a === "start") {
+      const n3 = $22("#nname").value.trim() || "New Brightwater";
+      $22("#go").textContent = "Surveying the land…";
       setTimeout(() => {
-        newCity({ ...opt, name: n3 }).catch((e) => e?.message === "replaced" || toast("The city could not be started. Reload the page and try again.", "bad", "save")).then(() => $2("#go").textContent = "Found the city");
+        newCity({ ...opt, ...landChoice(), name: n3 }).catch((e) => e?.message === "replaced" || toast("The city could not be started. Reload the page and try again.", "bad", "save")).then(() => $22("#go").textContent = "Found the city");
       }, 40);
     } else if (a === "cont") {
       const s0 = Object.entries(found).sort((x, y) => y[1].at - x[1].at)[0];
@@ -12604,7 +16346,7 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     showTitle();
     toast("That save could not be read.", "bad", "save");
   };
-  var opt = { map: "delta", start: "empty", mode: "normal" };
+  var opt = { start: "empty", mode: "normal" };
   var locked2 = (el) => {
     if (el.classList.contains("lock")) {
       const l = +el.dataset.l;
@@ -12617,7 +16359,7 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
   var toggle = (k, fn) => {
     if (sheet === k) {
       sheet = null;
-      $2("#sheet").hidden = true;
+      $22("#sheet").hidden = true;
       return;
     }
     if (innerWidth < 760) closeTray();
@@ -12628,14 +16370,19 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     if (k.startsWith("tax-")) {
       C2.tax[k[4]] = +e.value;
       tx2("#v-" + k, e.value + "%");
-      tx2("#m-" + k, money(monthly()[k[4]]) + " a month");
+      tx2("#m-" + k, taxSub(k[4], monthly(), monthly(true)));
     } else if (k.startsWith("fund-")) {
       const q = k.slice(5);
       C2.fund[q] = +e.value;
-      dirty.cov = true;
       tx2("#v-" + k, e.value + "%");
-      tx2("#m-" + k, money(Math.abs(monthly()[q])) + " a month");
-    } else if (k.startsWith("pol-")) C2.pol[k.slice(4)] = e.checked;
+      tx2("#m-" + k, fundSub(q, monthly(), monthly(true)));
+    } else if (k.startsWith("fee-")) {
+      const q = k.slice(4);
+      C2.deal[q] = +e.value;
+      tx2("#v-" + k, e.value);
+      tx2("#m-" + k, feeSub(q));
+    } else if (k === "buyP") C2.deal.buyP = e.checked ? 1 : 0;
+    else if (k.startsWith("pol-")) C2.pol[k.slice(4)] = e.checked;
     else if (k === "name") C2.name = e.value.slice(0, 28);
     else if (k === "tilt") R.tilt = e.checked ? 1 : 0;
     else if (k === "weather") {
@@ -12644,11 +16391,12 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     else if (k === "smooth") smoothOn(e.checked);
     else if (k === "perf") showPerf(e.checked);
     else if (k === "music") snd.music = e.checked;
+    else if (k.startsWith("g-")) setLand(k.slice(2), e.value);
     else if (k === "import") {
       const f2 = e.files[0];
       if (f2) f2.text().then((t3) => {
         const s = JSON.parse(t3);
-        if (!s.c || !MAPS[s.map]) throw 0;
+        if (!s.c || !landName(s)) throw 0;
         return loadCity(s);
       }).catch(() => toast("That file is not a Brightwater city.", "bad", "save"));
     }
@@ -12671,9 +16419,9 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
   }
   function showTitle() {
     document.body.dataset.s = "title";
-    $2("#title").hidden = false;
-    $2("#t-main").hidden = false;
-    $2("#t-new").hidden = $2("#t-load").hidden = true;
+    $22("#title").hidden = false;
+    $22("#t-main").hidden = false;
+    $22("#t-new").hidden = $22("#t-load").hidden = true;
     titleScene().catch(() => {
     });
     refreshSaves();
@@ -12681,7 +16429,7 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
   async function refreshSaves() {
     found = await list2();
     const n3 = Object.keys(found).length;
-    $2("#t-cont").hidden = $2("#t-loadb").hidden = !n3;
+    $22("#t-cont").hidden = $22("#t-loadb").hidden = !n3;
     if (n3) {
       const s = Object.values(found).sort((a, b) => b.at - a.at)[0];
       tx2("#t-cn", s.name);
@@ -12689,7 +16437,7 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
   }
 
   // src/game.js
-  var pools2 = /* @__PURE__ */ new Map();
+  var pools3 = /* @__PURE__ */ new Map();
   var TINT = {
     R1: [[0.9, 0.84, 0.7], [0.8, 0.66, 0.48], [0.6, 0.7, 0.68], [0.86, 0.58, 0.4], [0.52, 0.64, 0.52], [0.9, 0.88, 0.84], [0.7, 0.42, 0.32], [0.46, 0.58, 0.7], [0.9, 0.72, 0.38], [0.72, 0.56, 0.6]],
     R2: [[0.86, 0.8, 0.68], [0.74, 0.5, 0.36], [0.6, 0.34, 0.26], [0.62, 0.68, 0.68], [0.86, 0.68, 0.46], [0.5, 0.57, 0.62], [0.82, 0.76, 0.74], [0.46, 0.32, 0.26], [0.78, 0.62, 0.5]],
@@ -12705,8 +16453,8 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
   };
   function show(b) {
     const id = modelId(b);
-    let p = pools2.get(id);
-    if (!p) pools2.set(id, p = new LodPool(R.scene, id, R.city, "b"));
+    let p = pools3.get(id);
+    if (!p) pools3.set(id, p = new LodPool(R.scene, id, R.city, "b"));
     b.pool = p;
     p.add(b);
     const t3 = b.s ? [1, 1, 1] : TINT[ZONES[b.z].k][Math.floor(b.seed * 97) % TINT[ZONES[b.z].k].length];
@@ -12823,10 +16571,11 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     G2.on = false;
     undo.length = 0;
     select(null);
-    for (const p of pools2.values()) p.clear();
+    for (const p of pools3.values()) p.clear();
     clearBlocks();
     building.clear();
     clearAgents();
+    clearLines();
     C2.b?.clear();
     edits.clear();
     setTool(null);
@@ -12925,13 +16674,13 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     showTiles(null);
     showRoad(null);
     cost2(null);
-    if (t3?.k === "road") G2.road.m === "up" && (t3.up = true);
+    if (t3?.k === "road" && t3.way === void 0 && t3.line === void 0) G2.road.m === "up" && (t3.up = true);
     R.gridT = t3 ? t3.k === "road" || t3.k === "place" || t3.k === "land" ? 0.8 : 1 : 0;
     R.zoneT = t3 && (t3.k === "zone" || t3.k === "road" || t3.k === "place") ? 1 : 0;
     if (t3?.k === "place") {
       const c = S[t3.s];
-      G2.autoView = c.cov ? c.cov[0] : c.park ? "park" : c.pol && c.pol[1] > 0.5 ? "pol" : "";
-    } else if (t3) G2.autoView = t3.k === "road" && t3.up ? "traffic" : "";
+      G2.autoView = c.ore ? "ore" : c.pool ? "under" : c.crop ? "pol" : c.cov ? c.cov[0] : c.park ? "park" : c.pol && c.pol[1] > 0.5 ? "pol" : "";
+    } else if (t3) G2.autoView = t3.line !== void 0 ? "under" : t3.k === "road" && t3.up ? "traffic" : "";
     else G2.autoView = "";
     G2.viewD = true;
     if (t3) select(null);
@@ -12942,8 +16691,9 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     G2.viewD = true;
     viewState(v);
   }
-  var VIEWS = { traffic: ["Traffic", "bad", "Free", "Jammed"], happy: ["Happiness", "good", "Miserable", "Delighted"], value: ["Land value", "good", "Low", "High"], pol: ["Pollution", "bad", "Clean", "Toxic"], noise: ["Noise", "bad", "Quiet", "Loud"], crime: ["Crime", "bad", "Safe", "Rough"], fire: ["Fire cover", "cover", "None", "Full"], police: ["Police cover", "cover", "None", "Full"], health: ["Health cover", "cover", "None", "Full"], edu1: ["Primary schools", "cover", "None", "Full"], edu2: ["High schools", "cover", "None", "Full"], edu3: ["University", "cover", "None", "Full"], transit: ["Transit", "cover", "None", "Full"], park: ["Parks", "good", "Bare", "Green"], level: ["Building level", "good", "Level 1", "Level 5"] };
-  var vf = new Float32Array(N * N);
+  var VIEWS = { traffic: ["Traffic", "bad", "Free", "Jammed"], happy: ["Happiness", "good", "Miserable", "Delighted"], value: ["Land value", "good", "Low", "High"], pol: ["Pollution", "bad", "Clean", "Toxic"], noise: ["Noise", "bad", "Quiet", "Loud"], crime: ["Crime", "bad", "Safe", "Rough"], fire: ["Fire cover", "cover", "None", "Full"], police: ["Police cover", "cover", "None", "Full"], health: ["Health cover", "cover", "None", "Full"], edu1: ["Primary schools", "cover", "None", "Full"], edu2: ["High schools", "cover", "None", "Full"], edu3: ["University", "cover", "None", "Full"], transit: ["Transit", "cover", "None", "Full"], park: ["Parks", "good", "Bare", "Green"], level: ["Building level", "good", "Level 1", "Level 5"], ore: ["Minerals", "ore", "", ""], under: ["Underground", "under", "", ""] };
+  var vf;
+  onSize(() => vf = new Float32Array(N * N));
   function applyView() {
     const v = G2.autoView || G2.view;
     G2.viewD = false;
@@ -12965,6 +16715,35 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
         const b = W.bid[i] && C2.b.get(W.bid[i]);
         return b && !b.s ? 0.95 : 0;
       };
+    } else if (v === "ore") {
+      vf.fill(0);
+      const A2 = new Float32Array(N * N);
+      W.dep.forEach((d2, i) => {
+        const left = 1 - clamp((C2.eco.dug[i] || 0) / d2.amt, 0, 1);
+        for (let y = Math.floor(d2.y - d2.r); y <= d2.y + d2.r; y++) for (let x = Math.floor(d2.x - d2.r); x <= d2.x + d2.r; x++) {
+          const q = Math.hypot(x + 0.5 - d2.x, y + 0.5 - d2.y) / d2.r;
+          if (q > 1 || !inMap(x, y)) continue;
+          vf[idx(x, y)] = ["stone", "coal", "iron", "rare"].indexOf(d2.k) / 3;
+          A2[idx(x, y)] = left > 0 ? 0.45 + 0.5 * left * (1 - q * 0.4) : 0.12;
+        }
+      });
+      a = vf;
+      al = (i) => A2[i];
+    } else if (v === "under") {
+      vf.fill(0);
+      const A2 = new Float32Array(N * N), E2 = C2.eco;
+      W.pools.forEach((d2, i) => {
+        if (d2.k !== "oil") return;
+        const left = 1 - clamp((E2.oil[i] || 0) / d2.amt, 0, 1);
+        for (let y = Math.floor(d2.y - d2.r); y <= d2.y + d2.r; y++) for (let x = Math.floor(d2.x - d2.r); x <= d2.x + d2.r; x++) {
+          const q = Math.hypot(x + 0.5 - d2.x, y + 0.5 - d2.y) / d2.r;
+          if (q > 1 || !inMap(x, y)) continue;
+          vf[idx(x, y)] = 1;
+          A2[idx(x, y)] = left > 0 ? 0.5 + 0.45 * left * (1 - q * 0.4) : 0.1;
+        }
+      });
+      a = vf;
+      al = (i) => A2[i];
     } else if (v === "traffic") al = (i) => W.road[i] || W.over[i] ? 1 : 0;
     else if (d[1] === "cover") al = (i) => 0.25 + 0.7 * a[i];
     else if (v === "park") {
@@ -12985,7 +16764,7 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     if (k === "lv") v = clamp(v, -1, 3);
     if (k === "m" && v !== r.m) rp = [];
     r[k] = v;
-    if (G2.tool?.k === "road") {
+    if (G2.tool?.k === "road" && G2.tool.way === void 0 && G2.tool.line === void 0) {
       const up = r.m === "up";
       if (up !== !!G2.tool.up) {
         G2.tool.up = up;
@@ -12995,12 +16774,169 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
       }
       hovD = true;
     }
+    hovD = true;
     roadBar();
   }
   function roadStop() {
     rp = [];
     rplan = null;
     hovD = true;
+  }
+  var wayMode = () => ["curve", "flow"].includes(G2.road.m) ? G2.road.m : "line";
+  var wayPoint = (p) => snapWay(p.wx + HALF, p.wz + HALF, G2.road.grid && !keys.has("shift"));
+  function wayPlan(b) {
+    const m = wayMode(), a = rp[0], t3 = G2.tool.way;
+    if (m === "curve" && rp.length > 1) return planWay(a, rp[1], b, t3);
+    const d = m === "flow" && wayHeading(a, b), c = d && arcTo(a, d, b);
+    return planWay(a, c || null, b, t3);
+  }
+  function wayHover(p) {
+    rplan = null;
+    if (!p?.in) {
+      showRoad(null);
+      showTiles(null);
+      cost2(null);
+      return;
+    }
+    const t3 = G2.tool.way, flat = (g, hw, col) => ({ g, tw: hw, col, h: (d) => {
+      const q = along(g, d);
+      return Math.max(0.05, land(q.x, q.y));
+    } });
+    if (!t3) {
+      const c = channel(p.wx + HALF, p.wz + HALF, 0.5)?.way;
+      if (!c) {
+        showRoad(null);
+        cost2(0, "Click a river or canal you dug to fill it in", px, py2);
+        return;
+      }
+      const o2 = rplan = planFill(c);
+      showRoad([flat(o2.g, WAYS[c.t].hw, NO)]);
+      cost2(o2.cost, o2.why || "Click to fill it in", px, py2);
+      return;
+    }
+    const b = wayPoint(p), spot2 = { x: b.x, y: b.y, h: Math.max(0.05, land(b.x, b.y)), r: b.way ? 0.7 : WAYS[t3].hw, col: b.way ? [1, 0.85, 0.3] : OK };
+    if (!rp.length) {
+      showRoad(null, spot2);
+      showTiles(null);
+      cost2(0, "", px, py2);
+      return;
+    }
+    const o = rplan = wayPlan(b), br = o.cross.length;
+    showRoad([flat(o.g, WAYS[t3].hw, o.why ? NO : [0.25, 0.6, 0.95]), ...o.why ? [] : o.cross.map((q) => strip(q.s, [1, 0.85, 0.3], q.a, q.b))], spot2);
+    razeTiles(o);
+    const n3 = o.raze.length, says = [n3 && `${n3} building${n3 > 1 ? "s" : ""} will go`, br && `${br} bridge${br > 1 ? "s" : ""}`].filter(Boolean).join(", ");
+    cost2(o.cost, o.why || says, px, py2);
+  }
+  function wayUp(p, moved) {
+    if (!p?.in) return;
+    if (!G2.tool.way) {
+      wayHover(p);
+      const o2 = rplan;
+      if (!o2 || roadFail(o2)) return;
+      finishRoad(o2, buildFill(o2));
+      return;
+    }
+    if (!rp.length) return;
+    if (rnew && !moved) {
+      rnew = false;
+      return;
+    }
+    const b = wayPoint(p);
+    if (wayMode() === "curve" && rp.length < 2) {
+      if (Math.hypot(b.x - rp[0].x, b.y - rp[0].y) > 1) rp.push(b);
+      rnew = false;
+      hovD = true;
+      return;
+    }
+    const o = wayPlan(b);
+    if (roadFail(o)) {
+      if (rnew) rp = [];
+      rnew = false;
+      return;
+    }
+    const more = !(rnew && moved) && !b.way;
+    finishRoad(o, buildWay(o));
+    rp = more ? [snapWay(b.x, b.y, false)] : [];
+    rnew = false;
+    hovD = true;
+  }
+  var linePoint = (p) => snapLine(p.wx + HALF, p.wz + HALF, G2.tool.line, G2.road.grid && !keys.has("shift"));
+  function joins(e, m) {
+    if (e.b) return bname(e.b).toLowerCase();
+    if (e.s) return "the street";
+    if (e.li) return "the line";
+    const j = joint(e.x, e.y, m);
+    return j.b ? bname(j.b).toLowerCase() : j.s ? "the street" : "";
+  }
+  function lineHover(p) {
+    rplan = null;
+    showTiles(null);
+    if (!p?.in) {
+      showRoad(null);
+      cost2(null);
+      return;
+    }
+    const t3 = G2.tool.line, lift2 = (g) => (d) => {
+      const q = along(g, d);
+      return Math.max(0, land(q.x, q.y)) + 0.05;
+    };
+    if (!t3) {
+      const q = lineAt(p.wx + HALF, p.wz + HALF, 1.2);
+      if (!q) {
+        showRoad(null);
+        cost2(0, "Click a line or pipe to take it away", px, py2);
+        return;
+      }
+      const l = q.l, g = curveTable({ x: l.x0, y: l.y0 }, { x: (l.x0 + l.x1) / 2, y: (l.y0 + l.y1) / 2 }, { x: l.x1, y: l.y1 });
+      rplan = { cut: l, cost: 0 };
+      showRoad([{ g, tw: 0.35, col: NO, h: lift2(g) }]);
+      cost2(0, `Click to take away this ${LINES[l.t].n.toLowerCase()}`, px, py2);
+      return;
+    }
+    const T2 = LINES[t3], b = linePoint(p), to = joins(b, T2.m), spot2 = { x: b.x, y: b.y, h: Math.max(0.05, land(b.x, b.y)), r: 0.6, col: to ? [1, 0.85, 0.3] : OK };
+    if (!rp.length) {
+      showRoad(null, spot2);
+      cost2(0, to ? `Start at ${to}` : "Start at an oil well, a rig, a works, a store or a street", px, py2);
+      return;
+    }
+    const o = rplan = planLine(rp[0], b, t3), n3 = o.raze.length;
+    showRoad(o.g ? [{ g: o.g, tw: 0.22, col: o.why ? NO : HUE[t3], h: lift2(o.g) }] : null, spot2);
+    razeTiles(o);
+    cost2(o.cost, o.why || [n3 && `${n3} building${n3 > 1 ? "s" : ""} will go`, to ? `Joins ${to}` : "Click to go on. It must end at a street or a building."].filter(Boolean).join(". "), px, py2);
+  }
+  function takeLine(id) {
+    const l = net.li.find((q) => q.id === id);
+    if (!l) return;
+    const u = cutLine(l);
+    u.cost = 0;
+    finishRoad({ cost: 0 }, u);
+    clearLines();
+    select(null);
+  }
+  function lineUp(p, moved) {
+    if (!p?.in) return;
+    if (!G2.tool.line) {
+      lineHover(p);
+      if (rplan?.cut) finishRoad(rplan, cutLine(rplan.cut));
+      clearLines();
+      return;
+    }
+    if (!rp.length) return;
+    if (rnew && !moved) {
+      rnew = false;
+      return;
+    }
+    const b = linePoint(p), o = planLine(rp[0], b, G2.tool.line);
+    if (roadFail(o)) {
+      if (rnew) rp = [];
+      rnew = false;
+      return;
+    }
+    const stop = !!joins(b, LINES[G2.tool.line].m);
+    finishRoad(o, buildLine(o));
+    clearLines();
+    rp = stop ? [] : [snapLine(b.x, b.y, G2.tool.line, false)];
+    rnew = false;
   }
   function roadPoint(p) {
     const u = p.wx + HALF, v = p.wz + HALF, r = G2.road, t3 = r.m === "ring" ? r.big ? 11 : 10 : G2.tool.t, free2 = keys.has("shift"), g = r.grid && !free2;
@@ -13029,11 +16965,13 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     return planRoad(a, c, b, t3, r.lv);
   }
   function roadHover(p) {
+    if (G2.tool.line !== void 0) return lineHover(p);
+    if (G2.tool.way !== void 0) return wayHover(p);
     const r = G2.road, t3 = G2.tool;
     rplan = null;
-    const under2 = list.filter((s) => s.k === 2).map((s) => strip(s, [0.35, 0.55, 0.95]));
+    const under3 = list.filter((s) => s.k === 2).map((s) => strip(s, [0.35, 0.55, 0.95]));
     if (!p?.in) {
-      showRoad(under2);
+      showRoad(under3);
       showTiles(null);
       cost2(null);
       return;
@@ -13043,19 +16981,19 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
       const n4 = nodeNear(u, v, 0.4, (q) => q.kind === "cross" && q.ctl > 0 && q.ctl < 4 && q.arms.filter((a) => a.T.b || a.end).length > 1);
       if (n4) {
         rplan = { lights: n4, cost: n4.ctl === 1 ? 0 : 150, why: "" };
-        showRoad(under2, { x: n4.x, y: n4.y, h: n4.h, r: 0.5, col: [1, 0.85, 0.3] });
+        showRoad(under3, { x: n4.x, y: n4.y, h: n4.h, r: 0.5, col: [1, 0.85, 0.3] });
         showTiles(null);
         cost2(rplan.cost, n4.ctl === 1 ? "Click to take the traffic lights out" : "Click to put traffic lights here", px, py2);
         return;
       }
       const hit = nearest(u, v, 1.2, (s) => s.k < 2 && (p.wy === void 0 || Math.abs(high(s, 0) - p.wy) < 1.5));
       if (!hit) {
-        showRoad(under2);
+        showRoad(under3);
         cost2(null);
         return;
       }
       const o2 = rplan = planUpgrade(hit.seg, t3.t), same = o2.why === "same";
-      showRoad([...under2, strip(o2.segs[0], same ? DIM : o2.why ? NO : OK)]);
+      showRoad([...under3, strip(o2.segs[0], same ? DIM : o2.why ? NO : OK)]);
       razeTiles(o2);
       same ? cost2(0, "Already " + (/^[aeiou]/i.test(ROADS[t3.t].name) ? "an " : "a ") + ROADS[t3.t].name.toLowerCase(), px, py2) : cost2(o2.cost, o2.why || (o2.flip ? "Click to turn it round" : ""), px, py2);
       return;
@@ -13063,14 +17001,14 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     const b = roadPoint(p), H = b.h ?? Math.max(0, softLand(b.x, b.y)) + lift(r.lv);
     if (r.m === "ring") {
       const o2 = rplan = planRing(b, r.big);
-      showRoad([...under2, ...o2.segs.map((s) => strip(s, o2.why ? NO : OK))]);
+      showRoad([...under3, ...o2.segs.map((s) => strip(s, o2.why ? NO : OK))]);
       razeTiles(o2);
       cost2(o2.cost, o2.why, px, py2);
       return;
     }
     const spot2 = { x: b.x, y: b.y, h: H, r: b.node || b.seg ? 0.5 : 0.3, col: b.node || b.seg ? [1, 0.85, 0.3] : OK };
     if (!rp.length) {
-      showRoad(under2, spot2);
+      showRoad(under3, spot2);
       showTiles(null);
       cost2(0, "", px, py2);
       return;
@@ -13078,7 +17016,7 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     const o = rplan = roadPlan(b);
     o.b = b;
     const col = (s) => o.why ? NO : s.k === 1 ? [0.45, 0.8, 0.95] : s.k === 2 ? [0.35, 0.55, 0.95] : OK;
-    showRoad([...under2, ...o.segs.map((s) => strip(s, col(s)))], spot2);
+    showRoad([...under3, ...o.segs.map((s) => strip(s, col(s)))], spot2);
     razeTiles(o);
     const n3 = o.raze.length;
     cost2(o.cost, o.why || (n3 ? `${n3} building${n3 > 1 ? "s" : ""} will go` : ""), px, py2);
@@ -13086,6 +17024,18 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
   var razeTiles = (o) => showTiles(o.raze.flatMap((b) => cells(b).map((i) => [i % N, i / N | 0, NO])));
   function roadDown(p) {
     if (!p?.in) return;
+    if (G2.tool.line !== void 0) {
+      rnew = G2.tool.line && !rp.length;
+      if (rnew) rp = [linePoint(p)];
+      hovD = true;
+      return;
+    }
+    if (G2.tool.way !== void 0) {
+      rnew = G2.tool.way && !rp.length;
+      if (rnew) rp = [wayPoint(p)];
+      hovD = true;
+      return;
+    }
     const m = G2.road.m;
     if (m === "up" || m === "ring") {
       roadHover(p);
@@ -13096,6 +17046,8 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     hovD = true;
   }
   function roadUp(p, moved) {
+    if (G2.tool.line !== void 0) return lineUp(p, moved);
+    if (G2.tool.way !== void 0) return wayUp(p, moved);
     const r = G2.road;
     if (!p?.in) return;
     if (r.m === "up" || r.m === "ring") {
@@ -13159,7 +17111,7 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     }
     return !!nearest(x + 0.5, y + 0.5, 3.9, curved);
   };
-  function plan2(t3, a, b, flip) {
+  function plan3(t3, a, b, flip) {
     const o = { list: [], cost: 0, why: "", show: [] };
     if (t3.k === "zone") {
       const c = t3.z ? ZC[t3.z] : [1, 0.5, 0.4];
@@ -13231,13 +17183,13 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
       if (o.list.length) o.why = "";
     } else if (t3.k === "area") {
       const ax = b.x / AREA | 0, ay = b.y / AREA | 0;
-      o.area = ay * 4 + ax;
+      o.area = ay * AN + ax;
       if (W.own[o.area]) o.why = "You already own this district";
       else {
         let adj = false;
         for (let k = 0; k < 4; k++) {
           const x = ax + DX[k], y = ay + DY[k];
-          if (x >= 0 && y >= 0 && x < 4 && y < 4 && W.own[y * 4 + x]) adj = true;
+          if (x >= 0 && y >= 0 && x < AN && y < AN && W.own[y * AN + x]) adj = true;
         }
         if (!adj) o.why = "Must border land you own";
         else if (C2.areas >= areasAllowed()) o.why = "Reach the next city rank to expand again";
@@ -13306,7 +17258,7 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
   function landStroke(t3, b, dt) {
     if ((landT -= dt) > 0) return;
     landT = 0.11;
-    const o = plan2(t3, b, b);
+    const o = plan3(t3, b, b);
     if (!o.list.length || o.poor) return;
     pay(o.cost, "Construction");
     if (t3.m === "tree") {
@@ -13353,10 +17305,41 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     refreshTiles();
     terrD = true;
   }
+  function dockGhost(p, s, c) {
+    let best = null;
+    const L1 = [];
+    for (let r = 0; r < 4; r++) {
+      const w = r % 2 ? c.d : c.w, d = r % 2 ? c.w : c.d, X = Math.round(p.wx + HALF - w / 2), Y = Math.round(p.wz + HALF - d / 2);
+      for (let b = -2; b <= 2; b++) for (let a = -2; a <= 2; a++) if (!fits(X + a, Y + b, w, d)) {
+        const o = berth(X + a, Y + b, w, d, sideOf(r), c.dock);
+        if (o) L1.push({ x: X + a, y: Y + b, r, w, d, o, q: Math.hypot(a, b) + o.t * 0.1 });
+      }
+    }
+    L1.sort((a, b) => a.q - b.q);
+    for (const a of L1) {
+      a.why = canPlace(s, a.x, a.y, a.r);
+      if (!best || !a.why) best = a;
+      if (!a.why) break;
+    }
+    const at3 = best || { x: Math.round(p.wx + HALF - c.w / 2), y: Math.round(p.wz + HALF - c.d / 2), r: 0, w: c.w, d: c.d };
+    if (!best) at3.why = fits(at3.x, at3.y, at3.w, at3.d) || "Its back must stand on open waterfront";
+    G2.gp = at3;
+    const L2 = [];
+    for (let y = at3.y; y < at3.y + at3.d; y++) for (let x = at3.x; x < at3.x + at3.w; x++) L2.push([x, y, at3.why ? NO : OK]);
+    showTiles(L2);
+    if (best?.o) showRoad([], { x: best.o.x, y: best.o.y, h: 0.06, r: 0.55, col: at3.why ? NO : [0.3, 0.7, 1] });
+    else showRoad(null);
+    ghost("S_" + s, at3.x + at3.w / 2 - HALF, Math.max(0.1, lotHeight(at3.x, at3.y, at3.w, at3.d)), at3.y + at3.d / 2 - HALF, at3.r * Math.PI / 2, !at3.why);
+    cost2(c.cost, at3.why || "", px, py2);
+  }
   function ghostAt(p) {
     const t3 = G2.tool, c = S[t3.s];
     if (!p) return;
     let r = G2.rot, w = r % 2 ? c.d : c.w, d = r % 2 ? c.w : c.d, x = Math.round(p.wx + HALF - w / 2), y = Math.round(p.wz + HALF - d / 2);
+    if (c.dock) {
+      dockGhost(p, t3.s, c);
+      return;
+    }
     const fr2 = frontage(x, y, w, d);
     if (c.w === c.d) {
       if (fr2 >= 0) r = fr2;
@@ -13376,19 +17359,29 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
       G2.gp = { x: X, y: Y, r: q.rot, w: c.w, d: c.d, o: 1, why: why2 };
       ghost("S_" + t3.s, q.x - HALF, Math.max(0, softLand(q.x, q.y, 0.8)) + 0.06, q.y - HALF, q.rot * Math.PI / 2, !why2);
       showTiles(null);
-      cost2(c.cost, why2, px, py2);
+      cost2(c.cost, why2 || dig(t3.s, X, Y, c.w, c.d), px, py2);
       return;
     }
     const why = canPlace(t3.s, x, y, r);
     G2.gp = { x, y, r, w, d, why };
     const ok = !why;
-    const h = inMap(x, y) && inMap(x + w, y + d) ? Math.max(0, lotHeight(x, y, w, d)) : 0.3;
+    const h = c.rig ? 0 : inMap(x, y) && inMap(x + w, y + d) ? Math.max(0, lotHeight(x, y, w, d)) : 0.3;
     ghost("S_" + t3.s, x + w / 2 - HALF, h, y + d / 2 - HALF, r * Math.PI / 2, ok);
     const L2 = [];
     for (let j = y; j < y + d; j++) for (let i = x; i < x + w; i++) if (inMap(i, j)) L2.push([i, j, ok ? OK : NO]);
     const rad = c.park ? c.park[0] : 0;
     showTiles(L2);
-    cost2(c.cost, why, px, py2);
+    cost2(c.cost, why || dig(t3.s, x, y, w, d), px, py2);
+  }
+  function dig(s, x, y, w, d) {
+    const c = S[s];
+    if (c.wood) return `Click to build: ${Math.round(Math.min(1, yieldOf({ s, x, y, w, d })) * 100)}% of full output with the trees here`;
+    if (c.pool) {
+      const q = poolAt(x + w / 2, y + d / 2, c.pool);
+      if (!q.why) return `Click to build: ${fmt(q.left)} t of oil below`;
+    }
+    const o = c.ore && deposit(x + w / 2, y + d / 2, c.ore);
+    return o?.left ? `Click to build: ${fmt(o.left)} t of ${GOODS[o.k].n.toLowerCase()} below` : "";
   }
   function confirmGhost() {
     const g = G2.gp, t3 = G2.tool;
@@ -13420,7 +17413,7 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
   var ptr = /* @__PURE__ */ new Map();
   var keys = /* @__PURE__ */ new Set();
   var gest = null;
-  var topAt = (i) => {
+  var topAt2 = (i) => {
     const b = W.bid[i] && C2.b.get(W.bid[i]);
     return b ? b.h + height(b) : 0;
   };
@@ -13487,7 +17480,7 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
       }
       if (ptr.size === 2 && gest) {
         const [a, b] = [...ptr.values()], d = Math.hypot(a.x - b.x, a.y - b.y), an = Math.atan2(b.y - a.y, b.x - a.x), mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
-        R.c.tdist = clamp(gest.dist * gest.d / Math.max(20, d), 4, 150);
+        R.c.tdist = clamp(gest.dist * gest.d / Math.max(20, d), 4, farthest());
         let da = an - gest.an;
         da = Math.atan2(Math.sin(da), Math.cos(da));
         R.c.tyaw = gest.yaw + da;
@@ -13554,7 +17547,7 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
       if (drag) {
         if (t3?.k === "land") {
           if (drag.uh) pushUndo({ h: [...drag.uh], cost: drag.uc });
-        } else if (e.type !== "pointercancel") commit(t3, plan2(t3, drag.a, drag.b, e.shiftKey));
+        } else if (e.type !== "pointercancel") commit(t3, plan3(t3, drag.a, drag.b, e.shiftKey));
         drag = null;
         showTiles(null);
         showRoad(null);
@@ -13583,7 +17576,7 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
       if (t3?.k === "area") {
         const p2 = pick(e.clientX, e.clientY);
         if (p2?.in) {
-          const o = plan2(t3, p2, p2);
+          const o = plan3(t3, p2, p2);
           if (touch2 && G2.areaPick !== o.area) {
             G2.areaPick = o.area;
             showTiles(o.show);
@@ -13592,7 +17585,7 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
         }
         return;
       }
-      const p = pick(e.clientX, e.clientY, topAt);
+      const p = pick(e.clientX, e.clientY, topAt2);
       const b = p && at(p.x, p.y);
       select(b || null);
       if (b) play("tap");
@@ -13603,7 +17596,7 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     cv.addEventListener("wheel", (e) => {
       if (!G2.on || P2.on) return;
       e.preventDefault();
-      const k = Math.exp(clamp(e.deltaY, -120, 120) * 16e-4), d0 = R.c.tdist, d1 = clamp(d0 * k, 4, 150);
+      const k = Math.exp(clamp(e.deltaY, -120, 120) * 16e-4), d0 = R.c.tdist, d1 = clamp(d0 * k, 4, farthest());
       R.c.tdist = d1;
       const g = planePt(e.clientX, e.clientY);
       if (g && d1 !== d0) {
@@ -13700,15 +17693,15 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
         const p = pick(px, py2);
         if (p?.in) {
           landStroke(t3, p, dt);
-          showTiles(plan2(t3, p, p).show);
+          showTiles(plan3(t3, p, p).show);
           cost2(null);
         }
         return;
       }
-      const key2 = drag.b.x + "," + drag.b.y + keys.has("shift");
-      if (key2 !== drag.key) {
-        drag.key = key2;
-        const o = plan2(t3, drag.a, drag.b, keys.has("shift"));
+      const key22 = drag.b.x + "," + drag.b.y + keys.has("shift");
+      if (key22 !== drag.key) {
+        drag.key = key22;
+        const o = plan3(t3, drag.a, drag.b, keys.has("shift"));
         showTiles(o.show);
         showRoad(o.lanes);
         cost2(o.cost, o.why, px, py2, o.list.length);
@@ -13721,7 +17714,7 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     if (!hov) return;
     if (t3.k === "place") ghostAt(hov);
     else if (hov.in) {
-      const o = plan2(t3, hov, hov);
+      const o = plan3(t3, hov, hov);
       showTiles(o.show.length ? o.show : o.lanes?.length ? null : [[hov.x, hov.y, NO]]);
       showRoad(o.lanes);
       cost2(o.cost, o.why, px, py2);
@@ -13759,7 +17752,14 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     ["Reach 5,000 residents", () => C2.pop / 5e3, 2e4, ""],
     ["Build any landmark", () => cnt(Object.keys(S).filter((k) => S[k].c === "marks")), 15e3, "marks"],
     ["Reach 16,000 residents", () => C2.pop / 16e3, 5e4, ""],
-    ["Complete the garden arcology", () => cnt("arcology"), 0, "marks"]
+    ["Complete the garden arcology", () => cnt("arcology"), 0, "marks"],
+    ["Earn from the land: open a mine, quarry, farm or forestry camp", () => cnt(["mine", "quarry", "farm", "forestry"]), 3e3, "trade"],
+    ["Build a trade depot to get full prices and contracts", () => cnt("depot"), 3e3, "trade"],
+    ["Earn §3,000 a month from what the city makes and sells", () => ((C2.inc.sales || 0) + (C2.inc.grid || 0) + (C2.inc.data || 0)) / 3e3, 1e4, "trade"],
+    ["Run a works that turns raw materials into goods", () => cnt(["furniture", "foodworks", "steel", "electronics"]), 1e4, "trade"],
+    ["Put boats on the water: a fishing harbour, or two ferry stops", () => Math.max(cnt("fishery"), ferryLines([...C2.b.values()].filter((b) => b.s === "ferry" && b.bt >= 1)).length), 4e3, "port"],
+    ["Open a cargo harbour and trade by sea", () => W.gen?.type === "desert" || W.gen?.type === "lake" || W.map === "lake" ? 1 : cnt("harbour"), 12e3, "port"],
+    ["Strike oil: drill an oil well over a dark patch in the Underground view", () => cnt("oilwell") + cnt("oilrig"), 9e3, "trade"]
   ];
   function goals() {
     const g = GOALS[C2.goal];
@@ -13863,7 +17863,7 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     }
     P2.lock?.();
   }
-  function step22(dt, draw2 = true) {
+  function step22(dt, draw3 = true) {
     const sp = G2.speed, st = P2.on;
     let days = 0, cars3 = false;
     if (G2.on) {
@@ -13887,6 +17887,7 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     if (G2.on) weather2(dt);
     sync();
     if (G2.viewD) applyView();
+    drawLines(dt, (G2.autoView || G2.view) === "under");
     agents(dt, G2.title ? 1 : sp, height, mod);
     if ((iconsT -= dt) < 0) {
       iconsT = 0.2;
@@ -13894,7 +17895,7 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     }
     if (P2.on) update2(dt);
     else camUpdate(dt);
-    if (draw2) frame(dt);
+    if (draw3) frame(dt);
     else U.uTime.value += dt;
     thumbStep();
     if (G2.on) {
@@ -13950,11 +17951,11 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
   var say2 = (t3) => {
     document.querySelector("#t-load0").textContent = t3;
   };
-  var wait = () => new Promise((r) => setTimeout(r, 16));
+  var wait2 = () => new Promise((r) => setTimeout(r, 16));
   async function boot(data) {
     try {
       say2("Shaping the land…");
-      await wait();
+      await wait2();
       reset();
       const sim = connectSim();
       const cv = document.querySelector("#view");
@@ -13964,20 +17965,20 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
       R.auto = !q;
       init(cv);
       initAgents2();
-      build();
+      build2();
       bindInput(cv);
       say2("Raising the skyline…");
-      await wait();
+      await wait2();
       await sim;
       if (data?.save) await loadCity(data.save).catch(() => titleScene());
       else await titleScene();
       window.__cat = S;
-      window.__g = { Net: net_exports, Lay: lay_exports, Tr: traffic_exports, C: city_exports, Street: street_exports, X: render_exports, Ag: agents_exports, Game: game_exports, Sim: city_exports, R, UI: ui_exports, W, Save: save_exports, L, compare, flush };
+      window.__g = { Nav: nav_exports, Ships: ships_exports, Net: net_exports, Lay: lay_exports, Tr: traffic_exports, C: city_exports, Street: street_exports, X: render_exports, Ag: agents_exports, Game: game_exports, Sim: city_exports, R, UI: ui_exports, W, Save: save_exports, L, compare, flush };
       initPerf();
       if (location.search.includes("hold")) G2.hold = true;
       run();
-      await wait();
-      await wait();
+      await wait2();
+      await wait2();
       document.body.classList.add("ready");
       refreshSaves();
       connect().then((ok) => ok && refreshSaves());

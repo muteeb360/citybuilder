@@ -1,15 +1,18 @@
 // Brightwater: sim.js
 // The daily simulation. Runs inside the Web Worker only.
-import { DX, DY, N, clamp, idx, inMap, lerp, rng } from "./util.js";
+import { DX, DY, N, clamp, idx, inMap, lerp, onSize, rng } from "./util.js";
 import { W, corner, nearWater } from "./world.js";
 import { ROADS } from "./roadinfo.js";
 import { LEVELS, S, ZONES } from "./catalog.js";
 import { along, gate, list, nearest, net, route } from "./net.js";
+import { berthOf, ferryLines } from "./nav.js";
+import { commuted, economy, reseed } from "./econ.js";
 import { C2, F32, access, avg, call, capOf, curved, dirty, earn, ev, f, facing, freeOk, ignite, live, monthly, put2, removeB, tier, warned } from "./city.js";
 
 var R2 = rng(1);
 ev.reseed = () => {
   R2 = rng(C2.seed + 5);
+  reseed();
   nAcc = 0;
 };
 
@@ -50,7 +53,14 @@ function network() {
   dirty.net = false;
 }
 
-var dist = F32();
+var dist, tmpA, tmpB, wet, wetV;
+onSize(() => {
+  dist = F32();
+  tmpA = F32();
+  tmpB = F32();
+  wet = F32();
+  wetV = -1;
+});
 var PACE = [1.1, 1, 0.72, 0.5];
 
 // how well a service reaches each tile, fading with the distance by road
@@ -109,11 +119,24 @@ function radial(out, cx, cy, r, v, add = true) {
   }
 }
 
+var ferries = [];
+// over water between two road networks: the two legs by road and the sailing time
+function bySea(a, b) {
+  for (const l of ferries) for (const [p, q] of [[l.a, l.b], [l.b, l.a]]) if (p.net === a.net && q.net === b.net && live(p) && live(q)) {
+    const r1 = route(a.rt, p.rt), r2 = route(q.rt, b.rt);
+    if (r1 && r2) return { legs: [...r1, ...r2], mins: 6 + l.d * 0.35 };
+  }
+  return null;
+}
+
 function coverage() {
   for (const k of ["fire", "police", "health", "edu1", "edu2", "edu3", "transit", "park"]) f[k].fill(0);
-  const by = {};
+  const by = {}, sails = new Set();
+  ferries = ferryLines([...C2.b.values()].filter((b) => b.s === "ferry" && live(b)));
+  for (const l of ferries) sails.add(l.a.id).add(l.b.id);
   for (const b of C2.b.values()) if (b.s && live(b)) {
-    const c = S[b.s], fund = (C2.fund[c.c] ?? 100) / 100, ok = b.pw && b.wa ? 1 : 0.35;
+    if (b.s === "ferry" && !sails.has(b.id)) continue; // one stop alone takes nobody anywhere
+    const c = S[b.s], fund = (C2.eco.fund[c.c] ?? 100) / 100, ok = b.pw && b.wa ? 1 : 0.35;
     if (c.cov) {
       const k = b.s;
       (by[k] ||= { c, fund, src: [] }).src.push([b.rt, ok]);
@@ -132,13 +155,11 @@ function coverage() {
   call("cover");
 }
 
-var tmpA = F32();
-var tmpB = F32();
 
 function environment() {
   touch("pol", "noise", "traffic", "load");
   const pol = tmpA.fill(0), noi = tmpB.fill(0);
-  const clean = C2.pol.green ? 0.65 : 1;
+  const P = C2.eco.pol, clean = 1 - 0.35 * (P.green || 0);
   for (const b of C2.b.values()) {
     if (!live(b)) continue;
     const cx = b.x + b.w / 2, cy = b.y + b.d / 2;
@@ -150,7 +171,7 @@ function environment() {
       const t = tier(b.lv);
       radial(pol, cx, cy, 3 + b.w, [0.42, 0.24, 0.05][t] * clean * Math.sqrt(b.w * b.d) / 2);
       radial(noi, cx, cy, 4, [0.35, 0.25, 0.12][t]);
-    } else if (b.z === 4) radial(noi, cx, cy, 3.5, 0.16 + (C2.pol.shops ? 0.08 : 0));
+    } else if (b.z === 4) radial(noi, cx, cy, 3.5, 0.16 + 0.08 * (P.shops || 0));
     else if (b.z === 3) radial(noi, cx, cy, 2.5, 0.07);
   }
   const jam = dist.fill(0);
@@ -175,8 +196,6 @@ function environment() {
   }
 }
 
-var wet = F32();
-var wetV = -1;
 
 function value() {
   touch("crime", "value");
@@ -197,17 +216,18 @@ function value() {
     const p = b.pop + b.job;
     radial(dens, b.x + b.w / 2, b.y + b.d / 2, 5, clamp(p / 600, 0, 0.3));
   }
-  const watch = C2.pol.watch ? 0.7 : 1, idle = clamp(1 - C2.employed / Math.max(1, C2.workers), 0, 0.5);
+  const watch = 1 - 0.3 * (C2.eco.pol.watch || 0), poor = clamp(C2.eco.burden - 1.1, 0, 0.6) * C2.eco.in, idle = clamp(1 - C2.employed / Math.max(1, C2.workers), 0, 0.5);
   for (let i = 0; i < N * N; i++) {
     const sv = (f.police[i] + f.health[i] + f.edu1[i] + f.edu2[i] * 0.7 + f.edu3[i] * 0.6 + f.transit[i] * 0.6 + f.fire[i] * 0.5) / 5.4;
-    f.crime[i] = lerp(f.crime[i], clamp((dens[i] * 0.75 + 0.1 * (dens[i] > 0 ? 1 : 0) + idle * 0.4 * (dens[i] > 0.05 ? 1 : 0)) * (1 - f.police[i] * 0.92) * watch, 0, 1), 0.4);
+    f.crime[i] = lerp(f.crime[i], clamp((dens[i] * 0.75 + 0.1 * (dens[i] > 0 ? 1 : 0) + (idle * 0.4 + poor * 0.3) * (dens[i] > 0.05 ? 1 : 0)) * (1 - f.police[i] * 0.92) * watch, 0, 1), 0.4);
     f.value[i] = lerp(f.value[i], clamp(0.24 + f.park[i] * 0.34 + wet[i] * 0.14 + sv * 0.42 + dens[i] * 0.16 + (W.tree[i] ? 0.03 : 0) - f.pol[i] * 0.55 - f.noise[i] * 0.2 - f.crime[i] * 0.25, 0, 1), 0.4);
   }
 }
 
 function utilities() {
   const net = {};
-  const U2 = { pw: [0, 0], wa: [0, 0], se: [0, 0], tr: [0, 0] }, G4 = (n) => net[n] ||= { p: 0, w: 0, s: 0 };
+  const U2 = { pw: [0, 0], wa: [0, 0], se: [0, 0], tr: [0, 0] }, G4 = (n) => net[n] ||= { p: 0, w: 0, s: 0, i: 0 };
+  let bought = 0;
   for (const b of C2.b.values()) if (b.s && live(b) && b.un) {
     const c = S[b.s], g = G4(b.un), fund = 1;
     if (c.power) {
@@ -216,6 +236,7 @@ function utilities() {
       U2.pw[1] += p;
       b.out = p;
     }
+    if (b.s === "gridlink" && C2.deal.buyP !== 0 && b.net === gate()?.arms[0].s.cm) g.i += 120;
     if (c.water) {
       g.w += c.water;
       U2.wa[1] += c.water;
@@ -229,9 +250,9 @@ function utilities() {
   let chg = false;
   for (const b of C2.b.values()) {
     const people = b.pop + b.job * 0.6, a = b.w * b.d, c = b.s && S[b.s];
-    b.np = c ? c.power ? 0 : c.park ? a * 0.15 : a * 0.7 : a * 0.12 + people * (b.z === 5 ? 0.075 : 0.022);
-    b.nw = c ? c.water || c.power ? 0 : a * 2 : people * 0.34 + a * 0.5;
-    b.nt = c ? a * 0.4 : people * 0.085 * (C2.pol.recycle ? 0.75 : 1);
+    b.np = c ? c.draw ? c.draw : c.power || c.rig ? 0 : c.park ? a * 0.15 : a * 0.7 : a * 0.12 + people * (b.z === 5 ? 0.075 : 0.022);
+    b.nw = c ? c.wash ? c.wash : c.water || c.power || c.rig ? 0 : a * 2 : people * 0.34 + a * 0.5;
+    b.nt = c ? a * 0.4 : people * 0.085 * (1 - 0.25 * (C2.eco.pol.recycle || 0));
     if (b.ab || b.bt < 1) continue;
     U2.pw[0] += b.np;
     U2.wa[0] += b.nw;
@@ -243,12 +264,17 @@ function utilities() {
       if (g.p >= b.np || !b.np) {
         g.p -= b.np;
         pw = 1;
+      } else if (g.i >= b.np) {
+        // short of power: bought from the neighbours over the power exchange
+        g.i -= b.np;
+        bought += b.np;
+        pw = 1;
       }
       if (g.w >= b.nw || !b.nw) {
         g.w -= b.nw;
         wa = 1;
       }
-    }
+    } else if (b.s && S[b.s].rig) pw = wa = 1; // stands at sea and runs on its own
     if (pw !== b.pw || wa !== b.wa) {
       b.pw = pw;
       b.wa = wa;
@@ -257,6 +283,7 @@ function utilities() {
       call("changed", b);
     }
   }
+  C2.eco.imp = bought;
   C2.util = U2;
   C2.sew = U2.se[1] ? clamp(U2.se[0] / U2.se[1], 0, 3) : U2.se[0] > 40 ? 3 : 0;
 }
@@ -375,6 +402,10 @@ function growFree(z, i) {
 
 var nAcc = 0;
 var homes = [];
+var digs = [];
+var quays = [];
+// where goods leave: up to two thirds of the trucks go to a harbour instead of the highway
+var abroad = (OUT) => quays.length && R2() < 0.66 * C2.eco.port ? quays[R2() * quays.length | 0] : { rt: OUT };
 var works = [];
 var shops = [];
 var inds = [];
@@ -409,8 +440,8 @@ function traffic() {
       a = wpick(homes, "pop");
       b = wpick(shops, "job");
     } else if (p < 0.9) {
-      a = wpick(inds, "job");
-      b = R2() < 0.5 ? wpick(shops, "job") : { rt: OUT };
+      a = wpick(digs.length && R2() < 0.4 ? digs : inds, "job");
+      b = R2() < 0.5 ? wpick(shops, "job") : abroad(OUT);
       kind = "truck";
     } else {
       a = { rt: OUT };
@@ -422,17 +453,33 @@ function traffic() {
       if (b2 && Math.hypot(b2.x - a.x, b2.y - a.y) < Math.hypot(b.x - a.x, b.y - a.y)) b = b2;
     }
     nAcc++;
-    if (a.id && kind === "car" && R2() < avg(a, "transit") * (C2.pol.transit ? 0.6 : 0.45)) continue;
+    if (a.id && kind === "car" && R2() < avg(a, "transit") * (0.45 + 0.15 * (C2.eco.pol.transit || 0))) {
+      if (p < 0.5) commuted(a, 6 + 0.5 * (Math.abs(b.x - a.x) + Math.abs(b.y - a.y)));
+      continue;
+    }
+    // some leave the car at home where parking costs money
+    if (b.z === 4 || b.z === 6) if (R2() < C2.eco.park * 0.045) continue;
+    const from = p < 0.5 ? a : null;
     // half the trips are the drive home
     if (R2() < 0.5) [a, b] = [b, a];
-    const r = route(a.rt, b.rt);
+    let r = route(a.rt, b.rt), mins = 3, sea = false;
+    if (!r && a.id && b.id && a.net !== b.net && ferries.length) {
+      const w = bySea(a, b);
+      if (w) {
+        r = w.legs;
+        mins = w.mins;
+        sea = true;
+      }
+    }
     if (!r) continue;
     for (const c of r) {
       const s = list[c >> 1];
+      mins += s.g.L / ROADS[s.t].sp * 0.62 * (1 + 2.4 * clamp(busy(s) - 0.5, 0, 1.6));
       s.acc ||= [0, 0];
       s.acc[c & 1]++;
     }
-    call("path", a.id || 0, b.id || 0, kind);
+    if (from) commuted(from, mins);
+    if (!sea) call("path", a.id || 0, b.id || 0, kind);
   }
   if (nAcc >= 168) {
     const trips = C2.pop * 0.42 + C2.jobs * 0.25 + C2.tour * 0.4, k = trips / nAcc * 1.3;
@@ -453,6 +500,10 @@ function traffic() {
   }
 }
 
+// high taxes hurt more and more
+const burdenOf = (p) => p > 9 ? 9 - p - (p - 9) ** 2 * 0.1 : 9 - p;
+const util0 = (b) => !b.pw || !b.wa || !b.net;
+
 function dayTick() {
   C2.day++;
   const d = C2.day;
@@ -467,17 +518,24 @@ function dayTick() {
   works = [];
   shops = [];
   inds = [];
-  let tour = 0, trashOver = C2.util.tr[1] < C2.util.tr[0] ? 1 - C2.util.tr[1] / C2.util.tr[0] : 0;
+  let tour = 0, beds = 0, trashOver = C2.util.tr[1] < C2.util.tr[0] ? 1 - C2.util.tr[1] / C2.util.tr[0] : 0;
   for (const b of C2.b.values()) if (b.s && live(b)) {
     const c = S[b.s];
-    if (c.cap) hc[c.cov[0]] += c.cap * (C2.fund[c.c] || 100) / 100;
-    if (c.tour) tour += c.tour;
+    if (c.cap) hc[c.cov[0]] += c.cap * (C2.eco.fund[c.c] || 100) / 100;
+    if (c.tour && !(c.dock && !berthOf(b).ok)) tour += c.tour;
+    if (c.beds) beds++;
   }
-  C2.tour = tour;
+  const E = C2.eco, soft = E.in;
+  E.sights = tour;
+  E.beds = beds;
+  digs = [];
+  quays = [];
+  for (const b of C2.b.values()) if (b.s === "harbour" && live(b) && b.eff > 0.2 && b.rt) quays.push(b);
   const capf = (k) => hc[k] ? clamp(hc[k] / Math.max(1, C2.pop * (k === "health" ? 0.9 : k === "edu1" ? 0.55 : k === "edu2" ? 0.5 : 0.6)), 0, 1) : 0;
   C2.capf = { health: capf("health"), edu1: capf("edu1"), edu2: capf("edu2"), edu3: capf("edu3") };
   const unemp = C2.workers ? clamp(1 - C2.employed / C2.workers, 0, 1) : 0, emp = C2.jobs ? clamp(C2.workers / C2.jobs, 0, 1) : 0;
   let eduSum = 0, worst = {};
+  const far = gate()?.arms[0].s.cm;
   for (const b of C2.b.values()) {
     if (b.fire) continue;
     if (b.bt < 1) {
@@ -487,7 +545,27 @@ function dayTick() {
         dirty.cov ||= !!b.s;
       } else continue;
     }
-    if (b.s && !S[b.s].home) continue;
+    if (b.s && !S[b.s].home) {
+      const n = S[b.s].jobs;
+      if (n) {
+        // the city's own mines and works take on staff like any other employer
+        b.job += clamp((b.pw && b.wa ? n : n * 0.3) * clamp(emp * 1.15, 0.15, 1) - b.job, -n * 0.02, n * 0.03);
+        jobs.I += b.job;
+        if ((d + b.id) % 4 === 0) {
+          const pr = S[b.s].rig ? b.piped ? b.job < n * 0.4 && b.age > 40 ? "workers" : "" : "pipe" : !b.net || S[b.s].make && b.net !== far && !quays.some((q) => q.net === b.net) ? "road" : S[b.s].dock && !berthOf(b).ok ? "sea" : !b.pw ? "power" : !b.wa ? "water" : b.job < n * 0.4 && b.age > 40 ? "workers" : "";
+          b.age = (b.age || 0) + 1;
+          if (pr !== b.prob) {
+            b.prob = pr;
+            call("changed", b);
+          }
+        }
+        if (b.rt) {
+          works.push(b);
+          if (S[b.s].make || b.s === "depot") digs.push(b);
+        }
+      }
+      continue;
+    }
     const cp = capOf(b);
     if (b.ab) {
       if (R2() < 0.012) {
@@ -514,14 +592,25 @@ function dayTick() {
         t.Garbage = -b.trash * 0.5;
         t.Sewage = sew;
         t.Utilities = util;
-        t.Taxes = (9 - C2.tax.R) * 2.4;
+        const rise = Math.max(0, C2.tax.R - E.felt.R);
+        t.Taxes = burdenOf(E.felt.R) * 2.4;
+        t["Tax rise"] = -Math.min(9, rise * 1.5);
+        t.Rent = clamp((1.08 - E.rent * (0.62 + (b.val ?? 0.5) * 0.76) / (E.wage * (0.9 + b.lv * 0.04))) * 20, -16, 6) * soft;
+        t.Wages = clamp((E.wage - 1) * 14, -8, 8) * soft;
+        t.Commute = clamp((24 - (b.com ?? E.com)) * 0.4, -14, 4) * soft;
+        t.Illness = -clamp((E.sick - 0.04) * 60, 0, 12) * soft;
         t.Jobs = -unemp * 34 + (unemp < 0.06 ? 4 : 0);
-        t.Traffic = (C2.flow - 86) * 0.22;
+        t.Traffic = (C2.flow - 86) * (0.22 - 0.08 * soft);
         h = 52;
         for (const k in t) h += t[k];
       } else {
-        const tx3 = { C: C2.tax.C, I: C2.tax.I, O: C2.tax.O }[b.z <= 4 ? "C" : b.z === 5 ? "I" : "O"];
-        t.Taxes = (9 - tx3) * 2.6;
+        const zk = b.z <= 4 ? "C" : b.z === 5 ? "I" : "O";
+        t.Taxes = burdenOf(E.felt[zk]) * 2.6;
+        t["Tax rise"] = -Math.min(9, Math.max(0, C2.tax[zk] - E.felt[zk]) * 1.5);
+        t.Wages = clamp((1 - E.wage) * 14, -9, 7) * soft;
+        t.Economy = (E.cyc - 1) * 50 * soft;
+        t.Staff = clamp((E.prod - 1) * 26, -9, 7) * soft;
+        if (b.z !== 5) t.Rent = clamp((1.05 - E.rent * (0.7 + (b.val ?? 0.5) * 0.6)) * 10, -9, 4) * soft;
         t.Utilities = util;
         t.Workers = (emp - 0.75) * 50;
         t.Traffic = (C2.flow - 84) * 0.3;
@@ -531,8 +620,15 @@ function dayTick() {
         if (b.z <= 4) {
           t.Location = avg(b, "value") * 22 - 5;
           t.Visitors = Math.min(10, C2.tour / 90);
+          t.Customers = clamp((E.cust - 1) * 16, -12, 9) * soft;
+          t.Supplies = clamp((Math.min(1.15, E.goods) - 0.75) * 14, -8, 4) * soft;
+          if (b.z === 4) t.Parking = -E.park * 1.1;
           t.Noise = 0;
-        } else if (b.z === 5) t.Skills = C2.edu * 14;
+        } else if (b.z === 5) {
+          t.Skills = C2.edu * 14;
+          t.Materials = E.local * 7;
+          t.Tolls = -E.toll * 0.7;
+        }
         else {
           t.Skills = C2.edu * 26 - 8;
           t.Location = avg(b, "value") * 18 - 5;
@@ -541,7 +637,7 @@ function dayTick() {
         h = 56;
         for (const k in t) h += t[k];
       }
-      b.hap = lerp(b.hap, clamp(h + (C2.hBonus || 0), 0, 100), 0.5);
+      b.hap = lerp(b.hap, clamp(h + (C2.hBonus || 0), 0, 100), util < 0 ? 0.25 : 0.13);
       b.t = t;
       b.val = avg(b, "value");
       if (util < 0 || b.hap < 16) b.bad += 1;
@@ -574,8 +670,8 @@ function dayTick() {
       }
     }
     if (b.z <= 2 || b.s) {
-      const want = cp * clamp(0.25 + b.hap / 70, 0, 1) * (C2.dem.R > -20 ? 1 : 0.85);
-      b.pop += clamp(want - b.pop, -cp * 0.04, cp * 0.05);
+      const want = cp * clamp(lerp(0.25 + b.hap / 70, 0.22 + b.hap / 80, soft), 0, 1) * (C2.dem.R > -20 ? 1 : 0.85);
+      b.pop += clamp(want - b.pop, -cp * (util0(b) ? 0.02 : 8e-3), cp * (b.pop < cp * 0.35 ? 0.05 : 0.02));
       if (b.pop < 0) b.pop = 0;
       pop2 += b.pop;
       hap += b.hap * b.pop;
@@ -583,7 +679,7 @@ function dayTick() {
       if (b.rt) homes.push(b);
       cap += cp;
     } else {
-      b.job += clamp(cp * clamp(0.3 + b.hap / 75, 0, 1) - b.job, -cp * 0.05, cp * 0.1);
+      b.job += clamp(cp * clamp(0.3 + b.hap / 75, 0, 1) - b.job, -cp * (util0(b) ? 0.03 : 9e-3), cp * (b.job < cp * 0.35 ? 0.1 : 0.025));
       jobs[b.z <= 4 ? "C" : b.z === 5 ? "I" : "O"] += b.job;
       if (b.rt) {
         works.push(b);
@@ -591,19 +687,20 @@ function dayTick() {
         if (b.z === 5) inds.push(b);
       }
     }
-    const risk = (b.z === 5 ? 2.2 : 1) * (1 - avg(b, "fire") * 0.85) * (C2.pol.smoke ? 0.5 : 1) * Math.sqrt(b.w * b.d);
+    const risk = (b.z === 5 ? 2.2 : 1) * (1 - avg(b, "fire") * 0.85) * (1 - 0.5 * (E.pol.smoke || 0)) * Math.sqrt(b.w * b.d);
     if (C2.pop > 260 && d > 150 && R2() < 135e-7 * risk * (C2.hard || 1)) ignite(b);
   }
   C2.pop = Math.round(pop2);
   C2.jobsBy = jobs;
   C2.jobs = Math.round(jobs.C + jobs.I + jobs.O);
-  C2.workers = Math.round(pop2 * 0.52);
+  C2.workers = Math.round(pop2 * 0.52 * (1 - clamp(E.sick - 0.03, 0, 0.3) * soft));
   C2.employed = Math.min(C2.workers, C2.jobs);
   C2.happy = pop2 ? hap / pop2 : 60;
   C2.edu = lerp(C2.edu, pop2 ? eduSum / pop2 : 0, 0.05);
   C2.worst = worst;
   C2.homes = cap;
   C2.stats.best = Math.max(C2.stats.best, C2.pop);
+  economy(homes);
   demand(jobs);
   const spd = 1 + Math.sqrt(C2.pop) / 26;
   for (const [z, k] of [[1, "R"], [2, "R"], [3, "C"], [4, "C"], [5, "I"], [6, "O"]]) {
@@ -630,25 +727,30 @@ function score(b) {
 }
 
 function demand(j) {
-  const w = C2.workers, D = C2.dem, tj = C2.jobs, oShare = clamp(C2.edu * 0.75 - 0.05, 0, 0.42), cT = w * 0.36 + C2.tour * 0.25 + 8, oT = w * oShare, iT = w * (0.66 - oShare * 0.9) + 12;
-  const tx3 = (k, m) => (9 - C2.tax[k]) * m;
-  const s = (a, b) => D[a] = lerp(D[a], clamp(b, -100, 100), 0.12);
-  s("R", 62 * Math.exp(-C2.pop / 260) + 105 * (tj * 1 - w) / (w + 60) + (C2.happy - 48) * 0.75 + 12 + tx3("R", 5) - (C2.homes > C2.pop * 1.25 + 60 ? 30 : 0));
-  s("C", 115 * (cT - j.C) / (cT * 0.45 + 10) + tx3("C", 5));
-  s("I", 115 * (iT - j.I) / (iT * 0.45 + 12) + tx3("I", 5));
-  s("O", C2.lvl < 5 ? 0 : 115 * (oT - j.O) / (oT * 0.45 + 14) + tx3("O", 5));
+  const w = C2.workers, D = C2.dem, tj = C2.jobs, oShare = clamp(C2.edu * 0.75 - 0.05, 0, 0.42), E = C2.eco, k1 = (v, m) => (v - 1) * m * E.in, cT = w * 0.36 * (1 + k1(E.spend, 0.8)) + C2.tour * 0.25 + 8, oT = w * oShare, iT = w * (0.66 - oShare * 0.9) + 12;
+  const tx3 = (k, m) => (9 - E.felt[k] - Math.max(0, C2.tax[k] - E.felt[k]) * 0.3) * m;
+  const s = (a, b) => D[a] = lerp(D[a], clamp(b, -100, 100), C2.pop < 300 ? 0.12 : 0.04);
+  s("R", 62 * Math.exp(-C2.pop / 260) + 105 * (tj * 1 - w) / (w + 60) + (C2.happy - 48) * 0.75 + 12 + tx3("R", 5) - (C2.homes > C2.pop * 1.25 + 60 ? 30 : 0) + k1(E.wage, 40) - k1(E.rent, 30));
+  s("C", 115 * (cT - j.C) / (cT * 0.45 + 10) + tx3("C", 5) + k1(E.cyc, 60));
+  s("I", 115 * (iT - j.I) / (iT * 0.45 + 12) + tx3("I", 5) + k1(E.cyc, 100) - k1(E.wage, 25) - E.toll * 1.5);
+  s("O", C2.lvl < 5 ? 0 : 115 * (oT - j.O) / (oT * 0.45 + 14) + tx3("O", 5) + k1(E.cyc, 80));
 }
 
 function budget() {
-  if (C2.day % 5) return;
   const m = monthly();
   C2.inc = m;
-  const k = 1 / 6;
+  const k = 1 / 30;
   for (const a in m) if (a !== "net" && m[a]) earn(m[a] * k, a);
 }
 
 function monthEnd() {
-  for (const l of C2.loans) l.left--;
+  for (const l of C2.loans) {
+    l.left--;
+    if (l.left <= 0 && l.end) {
+      earn(-l.end, "loans");
+      call("notify", `A city bond has come due. §${l.end.toLocaleString("en-US")} paid back.`, "", "bond");
+    } else if (l.left === 6 && l.end) call("notify", `A bond of §${l.end.toLocaleString("en-US")} comes due in six months. Have the money ready.`, "warn", "bond");
+  }
   C2.loans = C2.loans.filter((l) => l.left > 0);
   C2.hist.push([C2.day, C2.pop, Math.round(C2.money), Math.round(C2.happy), Math.round(C2.inc.net || 0), C2.flow]);
   if (C2.hist.length > 240) C2.hist.shift();
@@ -676,6 +778,12 @@ function advise() {
   if (C2.flow < 70) warn("tf", "Drivers are stuck in jams. Upgrade the busiest roads, add a roundabout or a flyover, or build transit.", "bad");
   if (C2.workers > 80 && C2.employed < C2.workers * 0.82) warn("jb", "Unemployment is rising. Zone more shops, industry or offices.", "bad");
   if ((C2.inc.net || 0) < 0 && C2.day > 90) warn("mn", "The city is losing money each month. Check the Budget panel.", "bad");
+  const E = C2.eco;
+  if (C2.pop > 900 && E.in > 0.4) {
+    if (E.com > 38) warn("cm", `The average trip to work takes ${Math.round(E.com)} minutes. Bring jobs closer to homes, or speed up the roads.`, "warn");
+    if (E.burden > 1.35) warn("rn", "Rents are eating up people's pay. Zone more homes to bring them down.", "warn");
+    if (E.sick > 0.11) warn("sk", "Many people are off sick. Look at smoke, garbage and health care.", "bad");
+  }
   if (C2.pop > 900 && avgPop("pol") > 0.16) warn("po", "Smoke is drifting over homes. Plant trees or move industry away.", "bad");
 }
 

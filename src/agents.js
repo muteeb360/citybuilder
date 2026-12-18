@@ -2,6 +2,7 @@
 import { HALF, clamp, lerp } from "./util.js";
 import { ground } from "./world.js";
 import { net, route } from "./net.js";
+import { clearShips, ships } from "./ships.js";
 import { T as TR, addCar, cars, clearTraffic, doorOf, dropCar, noteTrip, peds, phase } from "./traffic.js";
 import { model } from "./models.js";
 import { Pool } from "./pool.js";
@@ -11,7 +12,7 @@ import { R } from "./render.js";
 import { C2, at, ignite, removeB } from "./city.js";
 import { S } from "./catalog.js";
 
-var A = { obst: [], me: null, cars: [], peds: [], boats: [], planes: [], pools: {}, maxCars: 520, maxPeds: 380 };
+var A = { obst: [], me: null, cars: [], peds: [], planes: [], pools: {}, maxCars: 520, maxPeds: 380 };
 var rnd2 = (a, b) => a + Math.random() * (b - a);
 var pick2 = (a) => a[Math.random() * a.length | 0];
 // cars, people and street lamps have simpler versions for when they are far away
@@ -181,7 +182,7 @@ function iconAtlas() {
   return t;
 }
 
-var ICON = { power: 0, water: 1, road: 2, trash: 3, sad: 4, fire: 5, left: 6, sewage: 7, workers: 8 };
+var ICON = { power: 0, water: 1, road: 2, trash: 3, sad: 4, fire: 5, left: 6, sewage: 7, workers: 8, sea: 1, pipe: 1 };
 
 function emit(x, y, z, o) {
   if (parts.length < PMAX) parts.push({ x, y, z, vx: o.vx || 0, vy: o.vy ?? 0.5, vz: o.vz || 0, s: o.s || 0.1, g: o.g || 0.2, l: o.l || 3, t: 0, c: o.c ?? 0.8, b: o.b ?? 0, a: o.a ?? 0.35, k: o.k || 0 });
@@ -203,7 +204,7 @@ function clearAgents() {
   for (const k in A.pools) A.pools[k].clear();
   clearTraffic();
   A.planes.length = parts.length = 0;
-  A.boats.length = 0;
+  clearShips();
   events.length = 0;
   rotors.clear();
   cranes.clear();
@@ -214,34 +215,6 @@ function clearAgents() {
 var getPool = pool;
 var CCOL = CC;
 var horn = (c) => call_("horn", c);
-
-function boats(dt) {
-  if (!A.boats.length) for (let k = 0, g = 0; k < 9 && g < 900; g++) {
-    const x = rnd2(-70, 70), z = rnd2(-70, 90);
-    if (ground(x, z) > -0.9) continue;
-    const t = k < 2 ? "ferry" : "boat", b = { x, z, h: rnd2(0, 6), v: t === "ferry" ? 0.5 : rnd2(0.35, 0.8), pool: pool(t), turn: 0, t };
-    b.pool.add(b);
-    b.pool.data(b.slot, 1, 1, 1, Math.random());
-    A.boats.push(b);
-    k++;
-  }
-  for (const b of A.boats) {
-    const L = b.t === "ferry" ? 4 : 2, d = (a) => ground(b.x + Math.sin(b.h + a) * L, b.z + Math.cos(b.h + a) * L);
-    const c = d(0), l = d(0.7), r = d(-0.7);
-    if (c > -0.6 || l > -0.4 || r > -0.4 || Math.abs(b.x) > 110 || Math.abs(b.z) > 110) {
-      if (!b.turn) b.turn = Math.abs(b.x) > 110 || Math.abs(b.z) > 110 ? 1 : l < r ? 1 : -1;
-      b.h += b.turn * dt * 1.1;
-    } else {
-      b.turn = 0;
-      b.h += Math.sin(U.uTime.value * 0.2 + b.slot) * dt * 0.06;
-    }
-    const v = c > -0.45 ? 0.08 : b.v;
-    b.x += Math.sin(b.h) * v * dt;
-    b.z += Math.cos(b.h) * v * dt;
-    b.pool.putQ(b.slot, b.x, 0.02 + Math.sin(U.uTime.value * 1.4 + b.slot) * 0.012, b.z, b.h, Math.sin(U.uTime.value + b.slot) * 0.02, Math.cos(U.uTime.value * 0.8 + b.slot) * 0.03);
-    if (Math.random() < dt * 5 && v > 0.2) emit(b.x - Math.sin(b.h) * 0.25, 0.02, b.z - Math.cos(b.h) * 0.25, { vy: 0, s: 0.05, g: 0.07, l: 2, c: 0.95, a: 0.22 });
-  }
-}
 
 var pt = 4;
 
@@ -309,7 +282,7 @@ function spin() {
   for (const { b, L } of rotors.values()) {
     const th2 = b.rot * Math.PI / 2, c = Math.cos(th2), s = Math.sin(th2), cx = b.x + b.w / 2 - HALF, cz = b.y + b.d / 2 - HALF, g = b.bt < 1 ? 0.01 : 1;
     for (const o of L) {
-      const [x, y, z] = o.r.p, a = (b.pw || b.s === "wind" ? U.uTime.value : 0) * o.r.sp + b.seed * 6;
+      const [x, y, z] = o.r.p, w = (b.pw || b.s === "wind" ? U.uTime.value : 0) * o.r.sp + b.seed * 6, a = o.r.nod ? Math.sin(w) * o.r.nod : w;
       o.p.putQ(o.slot, cx + x * c + z * s, b.h + y, cz - x * s + z * c, th2, 0, a, g);
       o.p.state(o.slot, b.pw, 0, 0, 0);
       o.pods?.forEach((q) => {
@@ -580,7 +553,7 @@ var events = [];
 
 function disaster(kind, x, y) {
   const B = [...C2.b.values()];
-  const t = B.length ? pick2(B) : { x: 46, y: 64 };
+  const t = B.length ? pick2(B) : { x: 46, y: HALF };
   x ??= t.x + 0.5;
   y ??= t.y + 0.5;
   if (kind === "quake") {
@@ -705,7 +678,7 @@ function agents(dt, sim, height2, get) {
     smoke(sp);
     doCranes();
   }
-  boats(Math.min(dt, 0.05));
+  ships(sim ? sp : 0, Math.min(dt, 0.05), emit);
   spin();
   signals(dt);
   particles(Math.min(dt, 0.05) * (sim ? 1 : 0.3));

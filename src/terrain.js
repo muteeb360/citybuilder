@@ -2,13 +2,16 @@
 // One vertex grid for the whole region. Each block picks a triangle pattern: full detail where the ground is
 // rough or close, coarser where the error would be under a pixel or so. Block edges always keep every vertex,
 // so neighbours with different detail meet without cracks.
-import { G, M, N } from "./util.js";
+import { G, M, N, onSize } from "./util.js";
 import { W } from "./world.js";
+import { WAYS } from "./roadinfo.js";
+import { net, project, wayShape } from "./net.js";
 import { BN, BS, Picked, SHADOW, V, blocks } from "./blocks.js";
 
-const Qn = G + 1, STEPS = [1, 2, 4, 8];
+const STEPS = [1, 2, 4, 8];
+let Qn, tmpl;
 
-const tmpl = STEPS.map((s) => {
+const patterns = () => STEPS.map((s) => {
   const t = [], id = (x, y) => y * Qn + x, tri = (a, b, c) => {
     const up = (b[1] - a[1]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[1] - a[1]);
     if (!up) return;
@@ -40,6 +43,11 @@ const tmpl = STEPS.map((s) => {
     }
   }
   return Uint32Array.from(t);
+});
+
+onSize(() => {
+  Qn = G + 1;
+  tmpl = patterns();
 });
 
 export class Terrain {
@@ -81,6 +89,14 @@ export class Terrain {
     this.gone = blocks.map(() => null);
     this.dry = "";
   }
+  // the map has changed size: this one is done with
+  drop(scene) {
+    for (const m of [this.mesh, this.sh, this.patch]) {
+      scene.remove(m);
+      m.geometry.dispose();
+    }
+    this.tex.dispose();
+  }
   open({ tiles, P, N: nn }) {
     const now = blocks.map(() => null);
     for (const t of tiles) {
@@ -108,16 +124,26 @@ export class Terrain {
     const d = this.tex.image.data, now = [];
     for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
       const i = y * N + x;
-      if (!W.road[i] && !W.edge[i]) continue;
+      if (!W.road[i] && W.edge[i] !== 1) continue;
       for (const [u, v] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
         const a = (y + v + M) * Qn + x + u + M;
         if (W.H[a] < 0.06) now.push(a);
       }
     }
-    const k = now.join();
+    // beside a stone bank the water is deep right up to the wall
+    const deep = [];
+    for (const c of net.cn) if (WAYS[c.t].wall) {
+      const r = WAYS[c.t].hw + 1.6, g = wayShape(c), [x0, y0, x1, y1] = c.box;
+      for (let y = Math.ceil(y0 - r); y <= y1 + r; y++) for (let x = Math.ceil(x0 - r); x <= x1 + r; x++) if (project(g, x, y).d < r) {
+        const a = (y + M) * Qn + x + M;
+        if (W.H[a] > -0.8) deep.push(a);
+      }
+    }
+    const k = now.concat(deep).join();
     if (k === this.dry) return;
     for (const a of this.dry ? this.dry.split(",") : []) d[a] = THREE.DataUtils.toHalfFloat(W.H[a]);
     for (const a of now) d[a] = THREE.DataUtils.toHalfFloat(1);
+    for (const a of deep) d[a] = THREE.DataUtils.toHalfFloat(-1);
     this.dry = k;
     this.tex.needsUpdate = true;
   }

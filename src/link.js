@@ -2,13 +2,14 @@
 // The page's side of the simulation. Edits are applied to the page's copy at once and sent to the worker;
 // the worker's answers are folded back in. Money spent since the worker's last answer is kept on top of it.
 import simMain from "sim-worker";
+import { setSize } from "./util.js";
 import { list, net, packNet, refreshNet, unpackNet } from "./net.js";
 import { W, refreshTiles } from "./world.js";
 import { C2, LOANS, boxesMeet, box, cells, clash, ev, f, frees, hook, ignite, modelId, removeB, reset, setB, unrecord } from "./city.js";
 import { edits } from "./save.js";
 import { sums } from "./check.js";
 
-const OWN = ["name", "sandbox", "hard", "tax", "fund", "pol", "disasters", "goal", "areas"];
+const OWN = ["name", "sandbox", "hard", "tax", "fund", "pol", "disasters", "goal", "areas", "deal"];
 const GRIDS = { zone: "zone", tree: "tree", burnt: "tree", own: "own" };
 
 export const L = { mode: "", ms: 0, tick: 0, wait: 0, onDays: null };
@@ -75,7 +76,10 @@ export function ask(kind, arg) {
 export function adopt(s, add) {
   const cmd = hook.cmd;
   hook.cmd = null;
+  setSize(s.size);
   W.map = s.map;
+  W.gen = s.land;
+  W.tree0 = s.tree0;
   W.H.set(s.H);
   for (const k of ["zone", "tree", "burnt", "own", "hwy"]) W[k].set(s[k]);
   W.bid.fill(0);
@@ -111,8 +115,9 @@ const ownText = () => JSON.stringify(Object.fromEntries(OWN.map((k) => [k, C2[k]
 hook.cmd = (c) => {
   if (hold) return;
   queue.push(c);
-  const n = c[0] === "pay" ? -c[1] : c[0] === "grant" ? c[1] : c[0] === "loan" ? LOANS[c[1]].sum : 0;
-  if (n && !(c[0] === "pay" && C2.sandbox)) owing.push({ seq: seq + 1, n, loan: c[0] === "loan" });
+  const n = c[0] === "pay" ? -c[1] : c[0] === "grant" ? c[1] : c[0] === "loan" ? LOANS[c[1]].sum : c[0] === "bond" ? c[1] : 0;
+  if (n && !(c[0] === "pay" && C2.sandbox)) owing.push({ seq: seq + 1, n, loan: c[0] === "loan" || c[0] === "bond" });
+  if (c[0] === "answer") owing.push({ seq: seq + 1, n: 0, eco: 1 });
 };
 
 hook.id = () => {
@@ -188,7 +193,7 @@ function maps(o) {
 }
 
 const free = (b) => {
-  for (const i of cells(b)) if (W.bid[i] || W.over[i] || !b.o && (W.road[i] || W.edge[i] || W.brim[i])) return false;
+  for (const i of cells(b)) if (W.bid[i] || W.over[i] || b.z && W.wire[i] || !b.o && (W.road[i] || W.edge[i] || W.brim[i])) return false;
   if (!b.o) return true;
   if (clash(b)) return false;
   const q = box(b);
@@ -248,10 +253,11 @@ function receive(m) {
   const lostIds = [];
   try {
     owing = owing.filter((o) => o.seq > ack);
-    const { money, loans, ...c } = m.c;
+    const { money, loans, eco, ...c } = m.c;
     Object.assign(C2, c);
     C2.money = money + owing.reduce((s, o) => s + o.n, 0);
     if (!owing.some((o) => o.loan)) C2.loans = loans;
+    if (!owing.some((o) => o.eco)) C2.eco = eco;
     if (m.hist) C2.hist = m.hist;
     if (m.f) maps(m.f);
     if (m.ld && ack >= netSeq) loads(m.ld);

@@ -1,7 +1,11 @@
 // Brightwater: restore.js
 // Reads a saved city (any save since the first release). Runs inside the worker.
+import { setSize } from "./util.js";
+import { SIZES } from "./land.js";
 import { W, generate, refreshTiles } from "./world.js";
-import { C2, dirty, reset } from "./city.js";
+import { C2, dirty, newDeal, newEco, reset } from "./city.js";
+import { S } from "./catalog.js";
+import { settleIn } from "./econ.js";
 import { prime } from "./sim.js";
 import { KEYS2, edits, unrle } from "./save.js";
 import { fromTiles, list, refreshNet, levelLand, mend, settle, uncover, unpackNet } from "./net.js";
@@ -12,12 +16,22 @@ const raise = (i, h) => {
 };
 
 function unpack(s, add) {
-  generate(s.map);
+  setSize(s.gen && SIZES[s.n] ? s.n : 128);
+  generate(s.map, s.gen);
   reset();
   edits.clear();
   for (const k of KEYS2) if (s.c[k] !== void 0) C2[k] = s.c[k];
+  // fields added to these since the city was saved; and a city from before there was an economy
+  C2.eco = { ...newEco(), ...s.c.eco };
+  C2.deal = { ...newDeal(), ...s.c.deal };
+  if (!s.c.eco) settleIn(true);
   unrle(s.zone, W.zone);
-  unrle(s.tree, W.tree);
+  if (s.gen) {
+    // only what differs from the trees the map started with
+    const d = new Uint8Array(W.tree.length);
+    unrle(s.tree, d);
+    for (let i = 0; i < d.length; i++) if (d[i]) W.tree[i] = d[i] - 1;
+  } else unrle(s.tree, W.tree);
   if (s.burnt) unrle(s.burnt, W.burnt);
   W.own.set(s.own);
   for (let i = 0; i < s.h.length; i += 2) {
@@ -41,6 +55,7 @@ function unpack(s, add) {
   for (const k in W.ver) W.ver[k]++;
   if (s.b) for (const r of s.b.split(";")) {
     const p = r.split(","), q = p.map(Number), svc = isNaN(q[1]);
+    if (svc && !S[p[1]]) continue; // a kind of building since taken out of the game
     const free = q[14] === 1 || q[2] % 1 !== 0 || q[3] % 1 !== 0, odd = !free && q[4] % 2;
     add({ id: q[0], ...svc ? { s: p[1] } : { z: q[1] }, x: q[2], y: q[3], rot: q[4], lv: q[5], v: q[6], pop: q[7], job: q[8], hap: q[9], ab: q[10], bt: q[11], w: q[12], d: q[13], o: free ? 1 : 0, fw: odd ? q[13] : q[12], fd: odd ? q[12] : q[13] });
   }

@@ -1,32 +1,43 @@
 // Brightwater: blocks.js
-// The region is split into 16 x 16 blocks of 16 tiles. Each frame we work out which blocks the camera
+// The region is split into blocks of 16 x 16 tiles. Each frame we work out which blocks the camera
 // (and the sun's shadow camera) can see, then copy only those instances to the GPU, near ones in full
 // detail and far ones as simpler models. Far buildings are baked into one mesh per block.
-import { G, HALF, M, clamp } from "./util.js";
+import { G, HALF, M, clamp, onSize } from "./util.js";
 import { W } from "./world.js";
 import { model, treeGeo } from "./models.js";
 
-export const BS = 16, BN = G / BS;
+export const BS = 16;
+export let BN = 0;
 export const SHADOW = 1; // three.js layer used by things that are drawn into the shadow map
-const LO = -HALF - M;
+let LO = 0;
 
 // Distances at which detail drops, in tiles, for each graphics setting.
 export const RANGES = {
-  low: { b0: 17, b1: 44, t0: 9, t1: 62, l0: 8, l1: 38, c0: 5, c1: 20, p0: 2.5, p1: 8, pMax: 34, sd: 0, st: 0, sc: 26, sp: 9, err: 0.0032, every: 3 },
-  medium: { b0: 28, b1: 68, t0: 14, t1: 75, l0: 14, l1: 58, c0: 9, c1: 32, p0: 4, p1: 14, pMax: 46, sd: 12, st: 10, sc: 40, sp: 16, err: 0.002, every: 1 },
-  high: { b0: 46, b1: 105, t0: 24, t1: 95, l0: 24, l1: 90, c0: 15, c1: 55, p0: 8, p1: 24, pMax: 60, sd: 34, st: 30, sc: 70, sp: 26, err: 0.0012, every: 1 },
-  ultra: { b0: 75, b1: 160, t0: 42, t1: 140, l0: 45, l1: 150, c0: 26, c1: 90, p0: 14, p1: 40, pMax: 70, sd: 60, st: 55, sc: 110, sp: 40, err: 0.0007, every: 1 }
+  low: { b0: 17, b1: 44, t0: 9, t1: 62, l0: 8, l1: 38, c0: 5, c1: 20, p0: 2.5, p1: 8, pMax: 34, sd: 0, st: 0, sc: 26, sp: 9, err: 0.0032, trees: 11e3, every: 3 },
+  medium: { b0: 28, b1: 68, t0: 14, t1: 75, l0: 14, l1: 58, c0: 9, c1: 32, p0: 4, p1: 14, pMax: 46, sd: 12, st: 10, sc: 40, sp: 16, err: 0.002, trees: 22e3, every: 1 },
+  high: { b0: 46, b1: 105, t0: 24, t1: 95, l0: 24, l1: 90, c0: 15, c1: 55, p0: 8, p1: 24, pMax: 60, sd: 34, st: 30, sc: 70, sp: 26, err: 0.0012, trees: 4e4, every: 1 },
+  ultra: { b0: 75, b1: 160, t0: 42, t1: 140, l0: 45, l1: 150, c0: 26, c1: 90, p0: 14, p1: 40, pMax: 70, sd: 60, st: 55, sc: 110, sp: 40, err: 0.0007, trees: 7e4, every: 1 }
 };
 
 export const V = { q: RANGES.high, k: 1, x: 0, y: 0, z: 0, pad: 0, turn: 0, planes: [], shadows: true, stat: {} };
 
+let last = null, bscene, bmat;
 export const blocks = [];
-for (let j = 0; j < BN; j++) for (let i = 0; i < BN; i++) blocks.push({ id: j * BN + i, i, j, x0: LO + i * BS, z0: LO + j * BS, x1: LO + i * BS + BS, z1: LO + j * BS + BS, lo: 0, hi: 1, gh: 1, box: null, vis: 0, sh: 0, d: 0, near: false, set: new Set(), dirty: false, mesh: null, tris: 0 });
+onSize(() => {
+  for (const b of blocks) if (b.mesh) {
+    bscene.remove(b.mesh);
+    b.mesh.geometry.dispose();
+  }
+  BN = G / BS;
+  LO = -HALF - M;
+  blocks.length = 0;
+  last = null;
+  for (let j = 0; j < BN; j++) for (let i = 0; i < BN; i++) blocks.push({ id: j * BN + i, i, j, x0: LO + i * BS, z0: LO + j * BS, x1: LO + i * BS + BS, z1: LO + j * BS + BS, lo: 0, hi: 1, gh: 1, box: null, vis: 0, sh: 0, d: 0, near: false, set: new Set(), dirty: false, mesh: null, tris: 0 });
+});
 export const blockAt = (x, z) => blocks[clamp((z - LO) / BS | 0, 0, BN - 1) * BN + clamp((x - LO) / BS | 0, 0, BN - 1)];
 
 // ---- what can be seen ----
 const fr = new THREE.Frustum(), pm = new THREE.Matrix4(), sun = new THREE.Vector3(), sfr = new THREE.Frustum(), scam = new THREE.OrthographicCamera();
-let last = null;
 
 // 0 outside, 1 crossing the edge, 2 fully inside
 function boxTest(P, x0, y0, z0, x1, y1, z1, pad) {
@@ -284,7 +295,6 @@ export class LodPool {
 }
 
 // ---- far buildings: one mesh for each block ----
-let bscene, bmat;
 export const bakeInit = (scene, mat) => {
   bscene = scene;
   bmat = mat;
@@ -401,6 +411,13 @@ export class TreeSet {
     this.on = true;
     this.dirt = true;
   }
+  drop(scene) {
+    for (const k of this.kinds) for (const s of [...k.s, ...k.sh]) if (s.mesh) {
+      scene.remove(s.mesh);
+      s.mesh.geometry.dispose();
+      s.mesh.dispose();
+    }
+  }
   start(b) {
     for (const k of this.kinds) k.L[b.id].n = 0;
   }
@@ -426,6 +443,16 @@ export class TreeSet {
   gather() {
     this.dirt = false;
     const q = V.q;
+    // Seen from afar a big forest is thinned out to a set number of trees, and those left grow to fill the gaps.
+    let far = 0;
+    if (this.on) for (const b of blocks) if ((b.vis || b.sh) && b.d > q.t1 * 0.8) for (const k of this.kinds) far += k.L[b.id].n;
+    const keep = far > q.trees ? Math.max(0.08, 1.25 ** Math.floor(Math.log(q.trees / far) / Math.log(1.25))) : 1, fat = Math.min(2.3, keep ** -0.5), tall = 1 + (fat - 1) * 0.3;
+    const thin = (s, l, i) => {
+      s.push(l, i);
+      const m = s.mesh.instanceMatrix.array, o = (s.n - 1) * 16;
+      for (const e of [0, 2, 8, 10]) m[o + e] *= fat;
+      m[o + 5] *= tall;
+    };
     for (const k of this.kinds) {
       for (const s of k.s) s.begin();
       for (const s of k.sh) s.begin();
@@ -435,8 +462,10 @@ export class TreeSet {
         const a = l.M, all = b.vis === 2;
         for (let i = 0; i < l.n; i++) {
           const o = i * 16, x = a[o + 12], y = a[o + 13], z = a[o + 14], d = Math.hypot(x - V.x, y - V.y, z - V.z) * V.k;
-          if (b.vis && (all || sphereIn(x, y + 0.5, z, 0.75))) k.s[this.outer || d > q.t1 ? 2 : d > q.t0 ? 1 : 0].push(l, i);
-          if (b.sh && !this.outer) k.sh[d < q.st ? 0 : 1].push(l, i);
+          const less = keep < 1 && d > q.t1;
+          if (less && i * 0.61803399 % 1 > keep) continue;
+          if (b.vis && (all || sphereIn(x, y + 0.5, z, 0.75))) less ? thin(k.s[2], l, i) : k.s[this.outer || d > q.t1 ? 2 : d > q.t0 ? 1 : 0].push(l, i);
+          if (b.sh && !this.outer) less ? thin(k.sh[1], l, i) : k.sh[d < q.st ? 0 : 1].push(l, i);
         }
       }
       for (const s of k.s) s.end();
@@ -500,6 +529,7 @@ export function clearBlocks() {
 
 const statics = [];
 export const addStatic = (o) => statics.push(o);
+export const clearStatics = () => statics.length = 0;
 
 // Bakes a few changed blocks, then refreshes the lists that need it.
 export function update(moved) {

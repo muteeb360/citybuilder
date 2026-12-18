@@ -5,6 +5,7 @@ import { HALF, clamp, hash2, idx, inMap, lerp } from "./util.js";
 import { W } from "./world.js";
 import { ROADS, laneOff } from "./roadinfo.js";
 import { along, around, curveTable, high, land, leads, list, net, pointAt, project } from "./net.js";
+import { cutBanks, drawQuay, quaysOf } from "./quays.js";
 import { Picked, SHADOW, V, blockAt, blocks } from "./blocks.js";
 
 export const CURB = 0.022, BORE = 0.3;
@@ -641,7 +642,9 @@ export function holes() {
       }
     }
   }
-  return { tiles: T, P, N };
+  const o = { tiles: T, P, N };
+  cutBanks(o);
+  return o;
 }
 
 // the middle of a roundabout
@@ -691,9 +694,15 @@ export class RoadLayer {
     this.gen = 0;
     this.dirt = true;
   }
+  drop(scene) {
+    for (const m of [this.a, this.b, this.s]) {
+      scene.remove(m);
+      m.geometry.dispose();
+    }
+  }
   // redo: blocks whose ground height changed
   build(redo) {
-    const D = new Set(), now = blocks.map(() => 0), S = blocks.map(() => new Set()), J = blocks.map(() => []), I = blocks.map(() => []), p = {};
+    const D = new Set(), now = blocks.map(() => 0), S = blocks.map(() => new Set()), J = blocks.map(() => []), I = blocks.map(() => []), Q = blocks.map(() => []), p = {};
     for (const s of list) {
       const h = hashS([s.key, s.t, s.k, s.ring, s.slip, s.side.flat().map(r2), r2(s.ha), r2(s.hb), r2(s.ma), r2(s.mb), r2(s.trim[0]), r2(s.trim[1])].join()), n = Math.ceil(s.g.L / 1) + 1;
       s.sg_ = h;
@@ -715,6 +724,11 @@ export class RoadLayer {
       I[b].push(r);
       now[b] = now[b] + hashS([r.x, r.y, r.r, r.h].join()) * 5 | 0;
     }
+    for (const c of net.cn) for (const q of quaysOf(c)) {
+      const b = blockAt(q.m.x - HALF, q.m.y - HALF).id;
+      Q[b].push(q);
+      now[b] = now[b] + hashS([r2(q.m.x), r2(q.m.y), r2(q.m.nx)].join()) * 7 | 0;
+    }
     for (const b of blocks) if (now[b.id] !== this.sum[b.id]) D.add(b.id);
     for (const id of redo || []) if (this.blk[id]) D.add(id);
     this.sum = now;
@@ -724,6 +738,7 @@ export class RoadLayer {
       for (const s of S[id]) segment(s, b, o);
       for (const n of J[id]) junction(n, b, o);
       for (const r of I[id]) island(r, o);
+      for (const q of Q[id]) drawQuay(q, o);
       for (const k of ["ap", "an", "au", "dp", "dn", "du", "bp", "bn", "bc", "cp", "cn", "cc"]) o[k] = new Float32Array(o[k]);
       this.blk[id] = o.ap.length || o.bp.length ? o : null;
     }

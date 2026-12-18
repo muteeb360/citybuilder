@@ -1,10 +1,10 @@
 // Brightwater: render.js
-import { G, HALF, M, N, clamp, hash2, idx, inMap, lerp, sstep, wx, wz } from "./util.js";
+import { G, HALF, M, N, clamp, hash2, idx, inMap, lerp, onSize, sstep, wx, wz } from "./util.js";
 import { W, corner, ground, owned } from "./world.js";
 import { RoadLayer, holes, roadTexture } from "./roads.js";
 import { along, roadAt } from "./net.js";
 import { boxDist, box, frees } from "./city.js";
-import { BS, RANGES, SHADOW, TreeSet, V, addStatic, bakeInit, blockAt, blocks, forget, look, update } from "./blocks.js";
+import { BS, RANGES, SHADOW, TreeSet, V, addStatic, clearStatics, bakeInit, blockAt, blocks, forget, look, update } from "./blocks.js";
 import { OverPass, ScenePass } from "./passes.js";
 import { Terrain } from "./terrain.js";
 import { model, treeGeo } from "./models.js";
@@ -60,12 +60,10 @@ function init(canvas) {
   w2.vertexColors = true;
   w2.polygonOffset = false;
   w2.customProgramCacheKey = () => "walk";
-  R.roads = new RoadLayer(s, rm, w2);
-  addStatic(R.roads);
+  R.rmat = [rm, w2];
   bakeInit(s, R.city);
-  buildTerrain();
   buildWater();
-  buildTrees();
+  lay();
   R.cursor = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.62, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, fog: false }));
   R.cursor.frustumCulled = false;
   R.cursor.visible = false;
@@ -82,6 +80,17 @@ function init(canvas) {
   setQuality(R.quality);
   setHour(R.hour, true);
   resize();
+}
+
+// everything drawn block by block; made again when a city of another size is opened
+function lay() {
+  clearStatics();
+  for (const o of [R.roads, R.ground, R.trees, R.far]) o?.drop(R.scene);
+  R.roads = new RoadLayer(R.scene, ...R.rmat);
+  addStatic(R.roads);
+  buildTerrain();
+  buildTrees();
+  R.far.on = R.quality !== "low";
 }
 
 function buildTerrain() {
@@ -112,7 +121,13 @@ function buildTrees() {
 }
 
 // what each tile showed last time, so only blocks with changed trees are rebuilt
-var shown = new Uint8Array(N * N);
+// how far back the camera may go
+export var farthest = () => N > 128 ? 200 : 150;
+var shown;
+onSize(() => {
+  shown = new Uint8Array(N * N);
+  if (R.scene) lay();
+});
 var near = (u, v) => {
   for (const b of frees) if (Math.abs(b.x + b.w / 2 - u) < 3 && boxDist(box(b), u, v) < 0.05) return true;
   return false;
@@ -159,14 +174,15 @@ function updateTrees(ids) {
 }
 
 function updateFar() {
+  U.uDry.value = W.gen?.type === "desert" ? 1 : 0;
   for (const b of blocks) R.far.start(b);
   R.far.dirt = true;
   for (let j = -M; j < N + M; j++) for (let i = -M; i < N + M; i++) {
     if (i >= 0 && j >= 0 && i < N && j < N) continue;
     const r = hash2(i, j, 3);
-    if (r > 0.34) continue;
+    if (r > (U.uDry.value ? 0.02 : 0.34)) continue;
     const X = i - HALF + hash2(i, j, 8), Z = j - HALF + hash2(i, j, 9), h = ground(X, Z);
-    if (h < 0.2 || h > 13 || j >= 63 && j <= 65 && i < 0) continue;
+    if (h < 0.2 || h > 13 || j >= HALF - 1 && j <= HALF + 1 && i < 0) continue;
     const k = h > 3 || hash2(i >> 3, j >> 3, 4) < 0.4 ? 1 : 0;
     const s = 1.5 + hash2(i, j, 10) * 1.2;
     R.far.add(k, blockAt(X, Z), X, h - 0.04, Z, r * 50, s, s * 1.15);
@@ -195,7 +211,7 @@ var ramp = (st, v) => {
   const i = Math.min(st.length - 2, v | 0), t = v - i;
   return st[i].map((a, k) => lerp(a, st[i + 1][k], t));
 };
-var RAMP = { good: [[214, 60, 44], [236, 170, 60], [225, 218, 110], [92, 180, 90], [22, 130, 92]], bad: [[235, 240, 236], [246, 214, 120], [238, 130, 50], [190, 36, 48], [96, 12, 60]], cover: [[226, 232, 232], [150, 205, 225], [40, 130, 200], [14, 64, 150]] };
+var RAMP = { under: [[52, 138, 232], [134, 98, 52], [44, 30, 58]], ore: [[244, 200, 84], [38, 36, 40], [196, 84, 44], [150, 96, 214]], good: [[214, 60, 44], [236, 170, 60], [225, 218, 110], [92, 180, 90], [22, 130, 92]], bad: [[235, 240, 236], [246, 214, 120], [238, 130, 50], [190, 36, 48], [96, 12, 60]], cover: [[226, 232, 232], [150, 205, 225], [40, 130, 200], [14, 64, 150]] };
 
 function setOverlay(field, ramp_, alpha) {
   if (!field) {
@@ -346,7 +362,7 @@ function camUpdate(dt) {
   const c = R.c, k = 1 - Math.exp(-dt * 9), lim = HALF + 6;
   c.tx = clamp(c.tx, -lim, lim);
   c.tz = clamp(c.tz, -lim, lim);
-  c.tdist = clamp(c.tdist, 4, 150);
+  c.tdist = clamp(c.tdist, 4, farthest());
   c.tpitch = clamp(c.tpitch, 0.16, 1.45);
   for (const a of ["x", "z", "yaw", "pitch", "dist"]) c[a] += (c["t" + a] - c[a]) * k;
   c.y += (Math.max(0, ground(c.x, c.z)) - c.y) * k;

@@ -1,5 +1,5 @@
 // Brightwater: mats.js
-import { HALF, N } from "./util.js";
+import { N, onSize } from "./util.js";
 
 function noiseTex() {
   const S2 = 256, d = new Uint8Array(S2 * S2 * 4), lat = (p, s) => {
@@ -59,8 +59,10 @@ var U = {
   uSnow: { value: 0 },
   uWet: { value: 0 },
   uOv: { value: 0 },
-  uOvTex: { value: tileTex() },
-  uZoneTex: { value: tileTex(THREE.NearestFilter) },
+  uMap: { value: 128 }, // tiles along one side
+  uDry: { value: 0 }, // desert
+  uOvTex: { value: null },
+  uZoneTex: { value: null },
   uZoneA: { value: 0 },
   uGrid: { value: 0 },
   uNoise: { value: noiseTex() },
@@ -71,13 +73,20 @@ var U = {
   uSun: { value: new THREE.Vector3(0, 1, 0) },
   uSunCol: { value: new THREE.Color() }
 };
+onSize(() => {
+  U.uOvTex.value?.dispose();
+  U.uZoneTex.value?.dispose();
+  U.uOvTex.value = tileTex();
+  U.uZoneTex.value = tileTex(THREE.NearestFilter);
+  U.uMap.value = N;
+});
 var common = (
   /*glsl*/
   `
-uniform float uTime,uNight,uLate,uSnow,uWet,uOv,uZoneA,uGrid,uCloud; uniform sampler2D uOvTex,uZoneTex,uNoise;
+uniform float uMap,uDry,uTime,uNight,uLate,uSnow,uWet,uOv,uZoneA,uGrid,uCloud; uniform sampler2D uOvTex,uZoneTex,uNoise;
 float h21(vec2 p){p=fract(p*vec2(123.34,345.45));p+=dot(p,p+34.345);return fract(p.x*p.y);}
 float cloudSh(vec2 p){float n=texture2D(uNoise,p*.0045+uTime*vec2(.0011,.0005)).r;return smoothstep(.5,.68,n)*uCloud;}
-vec3 overlay(vec3 c,vec2 w,float k){ if(uOv<=0.)return c; vec4 o=texture2D(uOvTex,(w+${HALF.toFixed(1)})/${N.toFixed(1)}); float l=dot(c,vec3(.3,.55,.15)); vec3 b=mix(vec3(.36+l*.45),o.rgb*(.5+l*.6),o.a*k); return mix(c,b,uOv);}
+vec3 overlay(vec3 c,vec2 w,float k){ if(uOv<=0.)return c; vec4 o=texture2D(uOvTex,(w+uMap*.5)/uMap); float l=dot(c,vec3(.3,.55,.15)); vec3 b=mix(vec3(.36+l*.45),o.rgb*(.5+l*.6),o.a*k); return mix(c,b,uOv);}
 `
 );
 var uni = (s) => {
@@ -171,15 +180,16 @@ vec2 w=vWp.xz; vec4 n1=texture2D(uNoise,w*.011), n2=texture2D(uNoise,w*.09), n3=
 float sl=1.-normalize(vWn).y, h=vWp.y;
 vec3 gA=vec3(.105,.215,.045), gB=vec3(.2,.3,.07), gC=vec3(.3,.31,.1);
 vec3 c=mix(gA,gB,smoothstep(.3,.7,n1.r*.6+n2.g*.4)); c=mix(c,gC,smoothstep(.55,.8,n1.a)*.55);
+if(uDry>0.){ vec3 d=mix(vec3(.5,.36,.2),vec3(.62,.47,.27),n1.r*.6+n2.g*.4); d=mix(d,vec3(.36,.24,.15),smoothstep(.62,.85,n1.a)*.6); c=mix(c,d,uDry*smoothstep(.34,.62,h+(n2.r-.5)*.2)); }
 c*=(.68+.34*n3.b+.34*n2.b)*(.62+.76*texture2D(uNoise,w*6.).b);
 vec3 rock=mix(vec3(.23,.21,.19),vec3(.4,.37,.33),n2.a)*(.65+.6*n3.g);
 c=mix(c,rock,smoothstep(.16,.34,sl+(n2.g-.5)*.16)); c=mix(c,rock,smoothstep(9.,14.,h+n2.r*4.)*.75);
 c=mix(c,vec3(.85,.88,.93),smoothstep(14.5,17.5,h+n2.g*4.-sl*5.));
 vec3 sand=vec3(.62,.52,.35)*(.82+.3*n3.b); c=mix(sand,c,smoothstep(.1,.34,h+(n2.r-.5)*.3)); c=mix(vec3(.12,.16,.13),c,smoothstep(-.9,.02,h));
 float sn=uSnow*smoothstep(.2,.5,n3.b+.35-sl*1.5)*smoothstep(.0,.2,h); c=mix(c,vec3(.86,.89,.95),sn);
-vec2 t=w+${HALF.toFixed(1)}; bool in_=t.x>0.&&t.y>0.&&t.x<${N}.&&t.y<${N}.;
+vec2 t=w+uMap*.5; bool in_=t.x>0.&&t.y>0.&&t.x<uMap&&t.y<uMap;
 if(in_){
-  vec4 z=texture2D(uZoneTex,t/${N.toFixed(1)}); z.rgb=z.rgb*z.rgb*.8; vec2 f=abs(fract(t)-.5); vec2 fw=fwidth(t);
+  vec4 z=texture2D(uZoneTex,t/uMap); z.rgb=z.rgb*z.rgb*.8; vec2 f=abs(fract(t)-.5); vec2 fw=fwidth(t);
   float e=max(f.x,f.y); float bd=smoothstep(.42-fw.x,.42+fw.x,e);
   if(z.a>.2&&z.a<.95){ c=mix(c,z.rgb,(uZoneA*.62+.14)*(1.-bd*.5)); c=mix(c,z.rgb*1.3,uZoneA*smoothstep(.40,.43,e)*(1.-smoothstep(.46,.49,e))*.6);}
   float locked=step(.1,z.a)*step(z.a,.2); float lk=z.a<.05?1.:0.;
@@ -188,7 +198,7 @@ if(in_){
   // border of districts you own
   vec2 a=t/32.; vec2 fa=abs(fract(a+.5)-.5)*32.; float own=1.-lk; 
   vec2 nb=vec2(fract(a.x)>.5?1.:-1.,fract(a.y)>.5?1.:-1.);
-  float ox=texture2D(uZoneTex,(t+vec2(nb.x,0.))/${N.toFixed(1)}).a, oy=texture2D(uZoneTex,(t+vec2(0.,nb.y))/${N.toFixed(1)}).a;
+  float ox=texture2D(uZoneTex,(t+vec2(nb.x,0.))/uMap).a, oy=texture2D(uZoneTex,(t+vec2(0.,nb.y))/uMap).a;
   float b=(fa.x<.5&&((ox<.05)!=(lk>.5))?smoothstep(.2,.08,fa.x):0.)+(fa.y<.5&&((oy<.05)!=(lk>.5))?smoothstep(.2,.08,fa.y):0.);
   c=mix(c,vec3(1.),clamp(b,0.,1.)*own*(.16+.6*uGrid));
   c=overlay(c,w,.85);
@@ -249,7 +259,7 @@ vec2 wv(vec2 p){ vec2 a=texture2D(uNoise,p*.06+uTime*vec2(.006,.004)).ra-.5, b=t
       "#include <color_fragment>",
       /*glsl*/
       `
-vec2 uvd=(vWp.xz+${(HALF + 64).toFixed(1)})/${(N + 128).toFixed(1)}; float hgt=(uvd.x>0.&&uvd.y>0.&&uvd.x<1.&&uvd.y<1.)?texture2D(uDepth,uvd).r:-3.; float dp=clamp(-hgt,0.,3.);
+vec2 uvd=(vWp.xz+uMap*.5+64.)/(uMap+128.); float hgt=(uvd.x>0.&&uvd.y>0.&&uvd.x<1.&&uvd.y<1.)?texture2D(uDepth,uvd).r:-3.; float dp=clamp(-hgt,0.,3.);
 if(hgt>.04)discard;
 vec3 c=mix(vec3(.10,.34,.33),vec3(.02,.12,.15),smoothstep(.0,1.5,dp));
 float fn=texture2D(uNoise,vWp.xz*.35+uTime*.012).b; float edge=1.-smoothstep(.0,.2,dp); foam=clamp(edge*smoothstep(.35,.6,fn+.25*sin(dp*38.-uTime*1.6)+edge*.3),0.,1.)*.75;

@@ -31,7 +31,12 @@ separately.
 | `ui.js`, `perf.js` | Panels and menus; the fps and triangle counter |
 | `street.js` | Driving and walking |
 | `traffic.js` | Cars and people: lanes, lights, right of way, trips, walking |
-| `agents.js` | Boats, planes, fires, disasters, particles |
+| `land.js`, `landui.js` | Shapes the land of newer maps; the land part of the New city screen |
+| `nav.js` | Where ships can go, berths, ferry lines. Both sides |
+| `ships.js`, `quays.js` | Ships, cranes and jetties; stone canal banks. Page only |
+| `grid.js` | Lines and pipes: what an end joins, which are joined up, flows. Only oil pipelines use it for now. Both sides |
+| `lines.js` | Draws oil pipelines in the Underground view. Page only |
+| `agents.js` | Planes, fires, disasters, particles |
 | `render.js`, `mats.js` | Camera, light, quality settings; shaders |
 | `blocks.js` | Blocks, what is on screen, levels of detail |
 | `passes.js` | Anti-aliased drawing of the scene and the cockpit |
@@ -44,6 +49,8 @@ separately.
 | `world.js`, `roadinfo.js`, `catalog.js`, `util.js` | Maps, road types, buildings and prices, helpers |
 | `city.js` | City state and building rules. Runs on the page and in the worker |
 | `sim.js`, `town.js`, `restore.js`, `worker.js` | Simulation, ready-made towns, reading saves. Worker only |
+| `econ.js` | Wages, rents, commutes, health, trade, contracts, tourism. Worker; the page uses `answer()`, `yieldOf()`, `GRADES` |
+| `ecoui.js` | Text and figures of the Economy panel and the reasons shown on a building. Page only |
 | `link.js` | The page's side of the worker |
 | `save.js` | Writing saves, slots |
 | `check.js` | Checksums for testing that page and worker agree |
@@ -83,6 +90,49 @@ Nothing that `worker.js` imports may use `THREE` or the page. The build warns if
 - Saved networks have `v: 2`. Without it, `mend()` puts right merges and corners once, on load. It leaves
   tunnels that come up in water, and any merge where the change would hit another road.
 
+## Map sizes and landscapes
+
+- `N`, `G`, `HALF`, `AN` (districts along a side) and `OY` (how far the starting area is shifted) in `util.js` change when a
+  city of another size opens. Never store them, or anything worked out from them, at load. Make arrays in `onSize()`.
+- `setSize(n)` comes first, then `generate(map, gen)`. `gen` is `{ type, seed, water, hills, forest, ore }`, or null for the
+  three first maps at 128, which still use `shape()` in `world.js`. Changing either `landFn()` or `shape()` moves the
+  ground under saved cities: add a new type instead.
+- `landFn()` keeps the starting area flat and dry and lets the sea reach the edge of the region, where ships come from.
+
+## Rivers and canals
+
+- `net.cn` holds them, so undo, saves and the worker get them with the roads. Types are `WAYS` in `roadinfo.js`.
+- `buildWay()` in `lay.js` digs the heights, splits the roads it crosses and turns the middle into a bridge.
+- A stone bank is drawn exactly at the wall, though heights exist only at tile corners. Corners up to `BED` outside the wall
+  are dug out, `cutBanks()` replaces those ground tiles, and `bankCorner()` / `quay()` give the height the bank really has.
+  Use `quay() ?? land()` for anything that stands beside a canal. `W.edge` is 2 under a bank.
+
+## Harbours and ships
+
+- A service with `dock` (size of ship) has its back to the water. `dockAt()` gives its berth or what is wrong. `sea: 1`: it
+  needs a way to the edge of the region. Low bridges block big ships (`SHIP[..].under`).
+- `eco.port` (0 to 1) is how well harbours work; prices, imports, trucks and shops follow it. `eco.fish` is the fish stock.
+- Ships on the page are only for show: trade does not depend on them.
+
+## Oil
+
+- Oil wells (on land, over an oil field) and rigs (`rig: 1`, at sea) make oil; the refinery and plastics plant use it;
+  oil tanks and the underground store (`store`) give oil, fuel and plastics room to wait for a better price.
+- `W.pools` comes from the map alone and holds aquifers as well as oil fields. `eco.oil` is kept by its index, so never
+  change the order `findPools()` makes them in, even though the aquifers are not used for now.
+- Oil pipelines are `net.li` (`l` in saves), so undo, saves and the worker get them with the roads. Their type is 6 in
+  `LINES`. `econ.js` finds which wells, rigs and works a pipe joins (`b.piped`). A rig with no pipeline ashore and no
+  cargo harbour sends nothing (problem `pipe`).
+- The Underground view shows oil fields and pipelines.
+
+### Held back for now (18 December 2026)
+
+Power lines, pylons, cables, water mains, trunk sewers, transformers, substations, groundwater wells, water tanks,
+sewage outlets, dirty water, droughts and the oil-fired plant were built, then taken out again at the owner's request.
+The full version is in the release of 17 December 2026 (game.js published that night). `LINES` 1 to 5 stay reserved for
+them. A save that holds them loads without them: `unpackNet` drops unknown line types and `restore.js` skips unknown
+buildings.
+
 ## Traffic
 
 - The worker reports trips (from building, to building). `traffic.js` finds the route on the page and runs each car
@@ -105,6 +155,7 @@ Nothing that `worker.js` imports may use `THREE` or the page. The build warns if
 - Simpler models come from the same model code. `Geo` skips parts under a size limit when `LOD` is 1 or 2, so
   random choices stay the same. A new model gets its simpler versions for free. Use `keep: 1` on a small part
   that must always show.
+- Far away, more than `trees` trees (`RANGES`) are thinned out and the rest drawn larger.
 - Distances for each graphics setting are in `RANGES` in `blocks.js`.
 - Shadows have their own layer (`SHADOW`) and are drawn once a frame at most, every third frame on Low.
 
@@ -122,16 +173,34 @@ Nothing that `worker.js` imports may use `THREE` or the page. The build warns if
 - If a browser refuses to start a worker the same code runs on the page. Force that with `?noworker`.
 - `await __g.compare()` in the console returns both checksums. They should match when the game is paused.
 
+## Economy
+
+- Nothing may jump. Each number in `C2.eco` moves a little each day towards a target (`go(now, target, days)`).
+  Taxes: `C2.tax` is what the player set, `eco.paid` what is collected, `eco.felt` what people are used to. Funding,
+  policies and fees work the same way (`eco.fund`, `eco.pol`, `eco.toll`, `eco.park`). Use the `eco` ones in the simulation.
+- `monthly()` is the budget as it is now, `monthly(true)` where it is heading. Money is booked every day.
+- `C2.eco` belongs to the worker, `C2.deal` (what to sell, tolls) to the page. Contracts are answered with the
+  `answer` command, bonds with `bond`.
+- The links: jobs and schooling set wages; free homes, land value and wages set rent; rent, pay and tax set spending;
+  spending fills shops; roads and distance set the trip to work; smoke, garbage and health care set illness; trips,
+  illness, schooling and mood set how much work gets done, and so what business taxes and the city's own works bring in.
+  `eco.cyc` is the regional boom and slump.
+- A new factor on a building goes in `b.t` in `dayTick()`, with a plain sentence in `CAUSE` in `ecoui.js`.
+- `eco.in` goes from 0 to 1 over the first year of a city saved before this. New rules are scaled by it.
+- Minerals (`W.dep`) come from the map alone. `eco.dug` counts what is gone, by index: never reorder `want` in `world.js`.
+- Goods and prices are in `GOODS`, the buildings in `S` with `c: "trade"`. `make`, `use`, `jobs`, `ore`, `wood`, `crop`, `earn`.
+
 ## Saves
 
 Still `v: 1`, with a new `net` field (roads) and one more number on buildings that stand at an angle. A save
 without `net` is from before curves: `oldRoads()` in `restore.js` turns its road tiles into a network and levels
-the land beside it. New saves leave out the old `road` tile map on purpose: the grid-road version then refuses
+the land beside it. Oil pipelines are `l` in `net`. New saves leave out the old `road` tile map on purpose: the grid-road version then refuses
 them, where it would otherwise open them without their curves and save over them. So after a release, fix
 forward. Do not revert to a version from before 17 December 2026: cities saved since then will not open in it.
-Old saves must keep loading, so do not change the map size, `shape()` and the
+Old saves must keep loading, so do not change `shape()`, `landFn()` and the
 map seeds in `world.js`, zone numbers, road numbers or building keys in `catalog.js`. Add new building fields
-at the end of the record in `pack()`. The cloud copy is skipped for saves over 250 KB.
+at the end of the record in `pack()`. Newer maps add `n` and `gen`, and store only
+the trees that differ from the ones the map began with. The cloud copy is zipped (`gz:`) when a save is over 250 KB.
 
 ## Results
 
@@ -139,17 +208,20 @@ Worst case on Low, 17 December 2026, 1,917 buildings, shadows included: 0.52M tr
 street. All five old test saves load with the same people, money and buildings, and 90 days later the largest
 city's population is within 0.1% of the old version. Random road edits while the simulation runs leave page and worker identical.
 
+On bigger maps with about 2,200 buildings, canals, harbours and full forest: 0.75M on Large, 0.71M on Huge.
+
+After oil (18 December 2026), cities without oil run on exactly as before.
+
 ## The plan (the owner's 14 items)
 
-Done: 1 road options and levelling, 2 traffic, 14 tunnels and flyovers (road part).
+Done: 1 road options and levelling, 2 traffic, 14 tunnels and flyovers (road part), 5 gradual effects, 7 linked
+factors, 11 ways to earn, 4 bigger maps and map designer, 9 docks, rivers and canals, oil wells, rigs and
+reserves (the oil part of 12 and 13). Items 3 and 10, and water wells and reservoirs, are held back for now (see Oil).
 
 Next, in this order:
 
-1. Economy and people: 5 gradual effects, 7 more linked factors, 11 more ways to earn (sell power, mines, and so on).
-2. Maps and water: 4 bigger maps chosen at the start of a city (128, 256 or 384 tiles; old cities keep 128), 9 docks, rivers, canals.
-3. Networks and resources: 3 sewage and power lines, 10 pylons and cables, 12 water and oil wells, 13 underground reserves.
-4. Railways: 6, with rail tunnels from 14.
-5. Planes: 8 realistic flight paths.
+1. Railways: 6, with rail tunnels from 14.
+2. Planes: 8 realistic flight paths.
 
 ## Ideas noted, not done
 

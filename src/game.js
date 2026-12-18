@@ -1,19 +1,23 @@
 // Brightwater: game.js
 import { P2, abort, bind, enter, keyDown, keyUp, keysClear, update } from "./street.js";
-import { AREA, DX, DY, HALF, N, clamp, hash2, idx, inMap, money } from "./util.js";
+import { AREA, DX, DY, HALF, N, clamp, fmt, hash2, idx, inMap, money, onSize, AN } from "./util.js";
 import { W, corner, generate, hi, lotHeight, nearWater, owned, refreshTiles } from "./world.js";
 import { model } from "./models.js";
 import { LodPool, clearBlocks, joinBlock, leaveBlock } from "./blocks.js";
 import { U } from "./mats.js";
-import { R, ZC, camUpdate, frame, ghost, pick, ray, resize, setHour, setOverlay, setQuality, showRoad, showTiles, thumbStep, updateFar, updateRoads, updateTerrain, updateTrees, updateZones } from "./render.js";
-import { C2, afford, areaPrice, areasAllowed, at, canPlace, cells, curved, date, dirty, ev, facing, fireTick, f, frontage, grant, modelId, pay, place, removeB, setB } from "./city.js";
-import { high, list, nearest, net, nodeNear, roadLength, softLand } from "./net.js";
-import { ROADS } from "./roadinfo.js";
-import { arcTo, buildCut, buildRing, buildRoad, buildUpgrade, heading, lift, planCut, planRing, planRoad, planUpgrade, snap as snapRoad, toggleLights, undoNet } from "./lay.js";
+import { R, ZC, camUpdate, farthest, frame, ghost, pick, ray, resize, setHour, setOverlay, setQuality, showRoad, showTiles, thumbStep, updateFar, updateRoads, updateTerrain, updateTrees, updateZones } from "./render.js";
+import { C2, afford, areaPrice, areasAllowed, at, canPlace, cells, deposit, poolAt, curved, date, dirty, ev, facing, fireTick, f, fits, frontage, grant, modelId, pay, place, removeB, setB } from "./city.js";
+import { along, curveTable, channel, high, land, list, nearest, net, nodeNear, roadLength, softLand } from "./net.js";
+import { LINES, ROADS, WAYS } from "./roadinfo.js";
+import { joint, lineAt } from "./grid.js";
+import { HUE, clearLines, drawLines } from "./lines.js";
+import { arcTo, buildCut, buildRing, buildRoad, buildUpgrade, heading, lift, planCut, planRing, planRoad, planUpgrade, snap as snapRoad, toggleLights, undoNet, buildFill, buildWay, planFill, planWay, snapWay, wayHeading, buildLine, cutLine, planLine, snapLine } from "./lay.js";
+import { berth, ferryLines, sideOf } from "./nav.js";
 import { perfFrame, perfOn, showPerf } from "./perf.js";
 import { fresh, govern, onStep } from "./smooth.js";
 import { L, adopt, ask, flush, watch } from "./link.js";
-import { LEVELS, S, ZONES } from "./catalog.js";
+import { GOODS, LEVELS, S, ZONES } from "./catalog.js";
+import { yieldOf } from "./econ.js";
 import { agents, clearAgents, crane, disaster, emit, firework, furniture, icons, notePath, onAgent, rebuildSmoke, uncrane, unwatchB, watchB, weather } from "./agents.js";
 import { play, start, tick } from "./audio.js";
 import { edits, save } from "./save.js";
@@ -164,6 +168,7 @@ function wipe() {
   clearBlocks();
   building.clear();
   clearAgents();
+  clearLines();
   C2.b?.clear();
   edits.clear();
   setTool(null);
@@ -275,13 +280,13 @@ function setTool(t) {
   showTiles(null);
   showRoad(null);
   cost(null);
-  if (t?.k === "road") G2.road.m === "up" && (t.up = true);
+  if (t?.k === "road" && t.way === void 0 && t.line === void 0) G2.road.m === "up" && (t.up = true);
   R.gridT = t ? t.k === "road" || t.k === "place" || t.k === "land" ? 0.8 : 1 : 0;
   R.zoneT = t && (t.k === "zone" || t.k === "road" || t.k === "place") ? 1 : 0;
   if (t?.k === "place") {
     const c = S[t.s];
-    G2.autoView = c.cov ? c.cov[0] : c.park ? "park" : c.pol && c.pol[1] > 0.5 ? "pol" : "";
-  } else if (t) G2.autoView = t.k === "road" && t.up ? "traffic" : "";
+    G2.autoView = c.ore ? "ore" : c.pool ? "under" : c.crop ? "pol" : c.cov ? c.cov[0] : c.park ? "park" : c.pol && c.pol[1] > 0.5 ? "pol" : "";
+  } else if (t) G2.autoView = t.line !== void 0 ? "under" : t.k === "road" && t.up ? "traffic" : "";
   else G2.autoView = "";
   G2.viewD = true;
   if (t) select(null);
@@ -294,8 +299,9 @@ function setView2(v) {
   viewState(v);
 }
 
-var VIEWS = { traffic: ["Traffic", "bad", "Free", "Jammed"], happy: ["Happiness", "good", "Miserable", "Delighted"], value: ["Land value", "good", "Low", "High"], pol: ["Pollution", "bad", "Clean", "Toxic"], noise: ["Noise", "bad", "Quiet", "Loud"], crime: ["Crime", "bad", "Safe", "Rough"], fire: ["Fire cover", "cover", "None", "Full"], police: ["Police cover", "cover", "None", "Full"], health: ["Health cover", "cover", "None", "Full"], edu1: ["Primary schools", "cover", "None", "Full"], edu2: ["High schools", "cover", "None", "Full"], edu3: ["University", "cover", "None", "Full"], transit: ["Transit", "cover", "None", "Full"], park: ["Parks", "good", "Bare", "Green"], level: ["Building level", "good", "Level 1", "Level 5"] };
-var vf = new Float32Array(N * N);
+var VIEWS = { traffic: ["Traffic", "bad", "Free", "Jammed"], happy: ["Happiness", "good", "Miserable", "Delighted"], value: ["Land value", "good", "Low", "High"], pol: ["Pollution", "bad", "Clean", "Toxic"], noise: ["Noise", "bad", "Quiet", "Loud"], crime: ["Crime", "bad", "Safe", "Rough"], fire: ["Fire cover", "cover", "None", "Full"], police: ["Police cover", "cover", "None", "Full"], health: ["Health cover", "cover", "None", "Full"], edu1: ["Primary schools", "cover", "None", "Full"], edu2: ["High schools", "cover", "None", "Full"], edu3: ["University", "cover", "None", "Full"], transit: ["Transit", "cover", "None", "Full"], park: ["Parks", "good", "Bare", "Green"], level: ["Building level", "good", "Level 1", "Level 5"], ore: ["Minerals", "ore", "", ""], under: ["Underground", "under", "", ""] };
+var vf;
+onSize(() => vf = new Float32Array(N * N));
 
 function applyView() {
   const v = G2.autoView || G2.view;
@@ -318,6 +324,37 @@ function applyView() {
       const b = W.bid[i] && C2.b.get(W.bid[i]);
       return b && !b.s ? 0.95 : 0;
     };
+  } else if (v === "ore") {
+    // deposits, fading as they are dug out
+    vf.fill(0);
+    const A = new Float32Array(N * N);
+    W.dep.forEach((d, i) => {
+      const left = 1 - clamp((C2.eco.dug[i] || 0) / d.amt, 0, 1);
+      for (let y = Math.floor(d.y - d.r); y <= d.y + d.r; y++) for (let x = Math.floor(d.x - d.r); x <= d.x + d.r; x++) {
+        const q = Math.hypot(x + 0.5 - d.x, y + 0.5 - d.y) / d.r;
+        if (q > 1 || !inMap(x, y)) continue;
+        vf[idx(x, y)] = ["stone", "coal", "iron", "rare"].indexOf(d.k) / 3;
+        A[idx(x, y)] = left > 0 ? 0.45 + 0.5 * left * (1 - q * 0.4) : 0.12;
+      }
+    });
+    a = vf;
+    al = (i) => A[i];
+  } else if (v === "under") {
+    // oil fields, fading as they are used up
+    vf.fill(0);
+    const A = new Float32Array(N * N), E = C2.eco;
+    W.pools.forEach((d, i) => {
+      if (d.k !== "oil") return;
+      const left = 1 - clamp((E.oil[i] || 0) / d.amt, 0, 1);
+      for (let y = Math.floor(d.y - d.r); y <= d.y + d.r; y++) for (let x = Math.floor(d.x - d.r); x <= d.x + d.r; x++) {
+        const q = Math.hypot(x + 0.5 - d.x, y + 0.5 - d.y) / d.r;
+        if (q > 1 || !inMap(x, y)) continue;
+        vf[idx(x, y)] = 1;
+        A[idx(x, y)] = left > 0 ? 0.5 + 0.45 * left * (1 - q * 0.4) : 0.1;
+      }
+    });
+    a = vf;
+    al = (i) => A[i];
   } else if (v === "traffic") al = (i) => W.road[i] || W.over[i] ? 1 : 0;
   else if (d[1] === "cover") al = (i) => 0.25 + 0.7 * a[i];
   else if (v === "park") {
@@ -344,7 +381,7 @@ function roadSet(k, v) {
   if (k === "lv") v = clamp(v, -1, 3);
   if (k === "m" && v !== r.m) rp = [];
   r[k] = v;
-  if (G2.tool?.k === "road") {
+  if (G2.tool?.k === "road" && G2.tool.way === void 0 && G2.tool.line === void 0) {
     const up = r.m === "up";
     if (up !== !!G2.tool.up) {
       G2.tool.up = up;
@@ -354,6 +391,7 @@ function roadSet(k, v) {
     }
     hovD = true;
   }
+  hovD = true;
   roadBar();
 }
 
@@ -361,6 +399,174 @@ function roadStop() {
   rp = [];
   rplan = null;
   hovD = true;
+}
+
+// The river and canal tool (tool.way: which one, 0 fills them in) draws like a road, but flat and without joining any.
+var wayMode = () => ["curve", "flow"].includes(G2.road.m) ? G2.road.m : "line";
+var wayPoint = (p) => snapWay(p.wx + HALF, p.wz + HALF, G2.road.grid && !keys.has("shift"));
+
+function wayPlan(b) {
+  const m = wayMode(), a = rp[0], t = G2.tool.way;
+  if (m === "curve" && rp.length > 1) return planWay(a, rp[1], b, t);
+  const d = m === "flow" && wayHeading(a, b), c = d && arcTo(a, d, b);
+  return planWay(a, c || null, b, t);
+}
+
+function wayHover(p) {
+  rplan = null;
+  if (!p?.in) {
+    showRoad(null);
+    showTiles(null);
+    cost(null);
+    return;
+  }
+  const t = G2.tool.way, flat = (g, hw, col) => ({ g, tw: hw, col, h: (d) => {
+    const q = along(g, d);
+    return Math.max(0.05, land(q.x, q.y));
+  } });
+  if (!t) {
+    const c = channel(p.wx + HALF, p.wz + HALF, 0.5)?.way;
+    if (!c) {
+      showRoad(null);
+      cost(0, "Click a river or canal you dug to fill it in", px, py);
+      return;
+    }
+    const o = rplan = planFill(c);
+    showRoad([flat(o.g, WAYS[c.t].hw, NO)]);
+    cost(o.cost, o.why || "Click to fill it in", px, py);
+    return;
+  }
+  const b = wayPoint(p), spot = { x: b.x, y: b.y, h: Math.max(0.05, land(b.x, b.y)), r: b.way ? 0.7 : WAYS[t].hw, col: b.way ? [1, 0.85, 0.3] : OK };
+  if (!rp.length) {
+    showRoad(null, spot);
+    showTiles(null);
+    cost(0, "", px, py);
+    return;
+  }
+  const o = rplan = wayPlan(b), br = o.cross.length;
+  showRoad([flat(o.g, WAYS[t].hw, o.why ? NO : [0.25, 0.6, 0.95]), ...o.why ? [] : o.cross.map((q) => strip(q.s, [1, 0.85, 0.3], q.a, q.b))], spot);
+  razeTiles(o);
+  const n = o.raze.length, says = [n && `${n} building${n > 1 ? "s" : ""} will go`, br && `${br} bridge${br > 1 ? "s" : ""}`].filter(Boolean).join(", ");
+  cost(o.cost, o.why || says, px, py);
+}
+
+function wayUp(p, moved) {
+  if (!p?.in) return;
+  if (!G2.tool.way) {
+    wayHover(p);
+    const o = rplan;
+    if (!o || roadFail(o)) return;
+    finishRoad(o, buildFill(o));
+    return;
+  }
+  if (!rp.length) return;
+  if (rnew && !moved) {
+    rnew = false;
+    return;
+  }
+  const b = wayPoint(p);
+  if (wayMode() === "curve" && rp.length < 2) {
+    if (Math.hypot(b.x - rp[0].x, b.y - rp[0].y) > 1) rp.push(b);
+    rnew = false;
+    hovD = true;
+    return;
+  }
+  const o = wayPlan(b);
+  if (roadFail(o)) {
+    if (rnew) rp = [];
+    rnew = false;
+    return;
+  }
+  const more = !(rnew && moved) && !b.way;
+  finishRoad(o, buildWay(o));
+  rp = more ? [snapWay(b.x, b.y, false)] : [];
+  rnew = false;
+  hovD = true;
+}
+
+// The tool for power lines and pipes (tool.line: which one, 0 takes them away): one click to start, one for each stretch.
+var linePoint = (p) => snapLine(p.wx + HALF, p.wz + HALF, G2.tool.line, G2.road.grid && !keys.has("shift"));
+// in words, what an end of a line would be joined to
+function joins(e, m) {
+  if (e.b) return bname(e.b).toLowerCase();
+  if (e.s) return "the street";
+  if (e.li) return "the line";
+  const j = joint(e.x, e.y, m);
+  return j.b ? bname(j.b).toLowerCase() : j.s ? "the street" : "";
+}
+
+function lineHover(p) {
+  rplan = null;
+  showTiles(null);
+  if (!p?.in) {
+    showRoad(null);
+    cost(null);
+    return;
+  }
+  const t = G2.tool.line, lift2 = (g) => (d) => {
+    const q = along(g, d);
+    return Math.max(0, land(q.x, q.y)) + 0.05;
+  };
+  if (!t) {
+    const q = lineAt(p.wx + HALF, p.wz + HALF, 1.2);
+    if (!q) {
+      showRoad(null);
+      cost(0, "Click a line or pipe to take it away", px, py);
+      return;
+    }
+    const l = q.l, g = curveTable({ x: l.x0, y: l.y0 }, { x: (l.x0 + l.x1) / 2, y: (l.y0 + l.y1) / 2 }, { x: l.x1, y: l.y1 });
+    rplan = { cut: l, cost: 0 };
+    showRoad([{ g, tw: 0.35, col: NO, h: lift2(g) }]);
+    cost(0, `Click to take away this ${LINES[l.t].n.toLowerCase()}`, px, py);
+    return;
+  }
+  const T = LINES[t], b = linePoint(p), to = joins(b, T.m), spot = { x: b.x, y: b.y, h: Math.max(0.05, land(b.x, b.y)), r: 0.6, col: to ? [1, 0.85, 0.3] : OK };
+  if (!rp.length) {
+    showRoad(null, spot);
+    cost(0, to ? `Start at ${to}` : "Start at an oil well, a rig, a works, a store or a street", px, py);
+    return;
+  }
+  const o = rplan = planLine(rp[0], b, t), n = o.raze.length;
+  showRoad(o.g ? [{ g: o.g, tw: 0.22, col: o.why ? NO : HUE[t], h: lift2(o.g) }] : null, spot);
+  razeTiles(o);
+  cost(o.cost, o.why || [n && `${n} building${n > 1 ? "s" : ""} will go`, to ? `Joins ${to}` : "Click to go on. It must end at a street or a building."].filter(Boolean).join(". "), px, py);
+}
+
+// "Take away" on the panel of a line
+export function takeLine(id) {
+  const l = net.li.find((q) => q.id === id);
+  if (!l) return;
+  const u = cutLine(l);
+  u.cost = 0;
+  finishRoad({ cost: 0 }, u);
+  clearLines();
+  select(null);
+}
+
+function lineUp(p, moved) {
+  if (!p?.in) return;
+  if (!G2.tool.line) {
+    lineHover(p);
+    if (rplan?.cut) finishRoad(rplan, cutLine(rplan.cut));
+    clearLines();
+    return;
+  }
+  if (!rp.length) return;
+  if (rnew && !moved) {
+    rnew = false;
+    return;
+  }
+  const b = linePoint(p), o = planLine(rp[0], b, G2.tool.line);
+  if (roadFail(o)) {
+    if (rnew) rp = [];
+    rnew = false;
+    return;
+  }
+  const stop = !!joins(b, LINES[G2.tool.line].m);
+  finishRoad(o, buildLine(o));
+  clearLines();
+  rp = stop ? [] : [snapLine(b.x, b.y, G2.tool.line, false)];
+  rnew = false;
 }
 
 function roadPoint(p) {
@@ -393,6 +599,8 @@ function roadPlan(b) {
 }
 
 function roadHover(p) {
+  if (G2.tool.line !== void 0) return lineHover(p);
+  if (G2.tool.way !== void 0) return wayHover(p);
   const r = G2.road, t = G2.tool;
   rplan = null;
   const under = list.filter((s) => s.k === 2).map((s) => strip(s, [0.35, 0.55, 0.95]));
@@ -452,6 +660,18 @@ var razeTiles = (o) => showTiles(o.raze.flatMap((b) => cells(b).map((i) => [i % 
 
 function roadDown(p) {
   if (!p?.in) return;
+  if (G2.tool.line !== void 0) {
+    rnew = G2.tool.line && !rp.length;
+    if (rnew) rp = [linePoint(p)];
+    hovD = true;
+    return;
+  }
+  if (G2.tool.way !== void 0) {
+    rnew = G2.tool.way && !rp.length;
+    if (rnew) rp = [wayPoint(p)];
+    hovD = true;
+    return;
+  }
   const m = G2.road.m;
   if (m === "up" || m === "ring") {
     roadHover(p);
@@ -463,6 +683,8 @@ function roadDown(p) {
 }
 
 function roadUp(p, moved) {
+  if (G2.tool.line !== void 0) return lineUp(p, moved);
+  if (G2.tool.way !== void 0) return wayUp(p, moved);
   const r = G2.road;
   if (!p?.in) return;
   if (r.m === "up" || r.m === "ring") {
@@ -603,13 +825,13 @@ function plan(t, a, b, flip) {
     if (o.list.length) o.why = "";
   } else if (t.k === "area") {
     const ax = b.x / AREA | 0, ay = b.y / AREA | 0;
-    o.area = ay * 4 + ax;
+    o.area = ay * AN + ax;
     if (W.own[o.area]) o.why = "You already own this district";
     else {
       let adj = false;
       for (let k = 0; k < 4; k++) {
         const x = ax + DX[k], y = ay + DY[k];
-        if (x >= 0 && y >= 0 && x < 4 && y < 4 && W.own[y * 4 + x]) adj = true;
+        if (x >= 0 && y >= 0 && x < AN && y < AN && W.own[y * AN + x]) adj = true;
       }
       if (!adj) o.why = "Must border land you own";
       else if (C2.areas >= areasAllowed()) o.why = "Reach the next city rank to expand again";
@@ -732,10 +954,44 @@ function terrainChanged() {
   terrD = true;
 }
 
+// A harbour turns its back to the nearest water, and looks a tile or two around for a spot that works.
+function dockGhost(p, s, c) {
+  let best = null;
+  const L1 = [];
+  for (let r = 0; r < 4; r++) {
+    const w = r % 2 ? c.d : c.w, d = r % 2 ? c.w : c.d, X = Math.round(p.wx + HALF - w / 2), Y = Math.round(p.wz + HALF - d / 2);
+    for (let b = -2; b <= 2; b++) for (let a = -2; a <= 2; a++) if (!fits(X + a, Y + b, w, d)) {
+      const o = berth(X + a, Y + b, w, d, sideOf(r), c.dock);
+      if (o) L1.push({ x: X + a, y: Y + b, r, w, d, o, q: Math.hypot(a, b) + o.t * 0.1 });
+    }
+  }
+  L1.sort((a, b) => a.q - b.q);
+  for (const a of L1) {
+    a.why = canPlace(s, a.x, a.y, a.r);
+    if (!best || !a.why) best = a;
+    if (!a.why) break;
+  }
+  const at = best || { x: Math.round(p.wx + HALF - c.w / 2), y: Math.round(p.wz + HALF - c.d / 2), r: 0, w: c.w, d: c.d };
+  if (!best) at.why = fits(at.x, at.y, at.w, at.d) || "Its back must stand on open waterfront";
+  G2.gp = at;
+  const L2 = [];
+  for (let y = at.y; y < at.y + at.d; y++) for (let x = at.x; x < at.x + at.w; x++) L2.push([x, y, at.why ? NO : OK]);
+  showTiles(L2);
+  // where the ships will lie
+  if (best?.o) showRoad([], { x: best.o.x, y: best.o.y, h: 0.06, r: 0.55, col: at.why ? NO : [0.3, 0.7, 1] });
+  else showRoad(null);
+  ghost("S_" + s, at.x + at.w / 2 - HALF, Math.max(0.1, lotHeight(at.x, at.y, at.w, at.d)), at.y + at.d / 2 - HALF, at.r * Math.PI / 2, !at.why);
+  cost(c.cost, at.why || "", px, py);
+}
+
 function ghostAt(p) {
   const t = G2.tool, c = S[t.s];
   if (!p) return;
   let r = G2.rot, w = r % 2 ? c.d : c.w, d = r % 2 ? c.w : c.d, x = Math.round(p.wx + HALF - w / 2), y = Math.round(p.wz + HALF - d / 2);
+  if (c.dock) {
+    dockGhost(p, t.s, c);
+    return;
+  }
   const fr = frontage(x, y, w, d);
   if (c.w === c.d) {
     if (fr >= 0) r = fr;
@@ -756,19 +1012,31 @@ function ghostAt(p) {
     G2.gp = { x: X, y: Y, r: q.rot, w: c.w, d: c.d, o: 1, why };
     ghost("S_" + t.s, q.x - HALF, Math.max(0, softLand(q.x, q.y, 0.8)) + 0.06, q.y - HALF, q.rot * Math.PI / 2, !why);
     showTiles(null);
-    cost(c.cost, why, px, py);
+    cost(c.cost, why || dig(t.s, X, Y, c.w, c.d), px, py);
     return;
   }
   const why = canPlace(t.s, x, y, r);
   G2.gp = { x, y, r, w, d, why };
   const ok = !why;
-  const h = inMap(x, y) && inMap(x + w, y + d) ? Math.max(0, lotHeight(x, y, w, d)) : 0.3;
+  const h = c.rig ? 0 : inMap(x, y) && inMap(x + w, y + d) ? Math.max(0, lotHeight(x, y, w, d)) : 0.3;
   ghost("S_" + t.s, x + w / 2 - HALF, h, y + d / 2 - HALF, r * Math.PI / 2, ok);
   const L = [];
   for (let j = y; j < y + d; j++) for (let i = x; i < x + w; i++) if (inMap(i, j)) L.push([i, j, ok ? OK : NO]);
   const rad = c.park ? c.park[0] : 0;
   showTiles(L);
-  cost(c.cost, why, px, py);
+  cost(c.cost, why || dig(t.s, x, y, w, d), px, py);
+}
+
+// what a mine or a forestry camp would find here
+function dig(s, x, y, w, d) {
+  const c = S[s];
+  if (c.wood) return `Click to build: ${Math.round(Math.min(1, yieldOf({ s, x, y, w, d })) * 100)}% of full output with the trees here`;
+  if (c.pool) {
+    const q = poolAt(x + w / 2, y + d / 2, c.pool);
+    if (!q.why) return `Click to build: ${fmt(q.left)} t of oil below`;
+  }
+  const o = c.ore && deposit(x + w / 2, y + d / 2, c.ore);
+  return o?.left ? `Click to build: ${fmt(o.left)} t of ${GOODS[o.k].n.toLowerCase()} below` : "";
 }
 
 function confirmGhost() {
@@ -871,7 +1139,7 @@ function bindInput(cv) {
     }
     if (ptr.size === 2 && gest) {
       const [a, b] = [...ptr.values()], d = Math.hypot(a.x - b.x, a.y - b.y), an = Math.atan2(b.y - a.y, b.x - a.x), mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
-      R.c.tdist = clamp(gest.dist * gest.d / Math.max(20, d), 4, 150);
+      R.c.tdist = clamp(gest.dist * gest.d / Math.max(20, d), 4, farthest());
       let da = an - gest.an;
       da = Math.atan2(Math.sin(da), Math.cos(da));
       R.c.tyaw = gest.yaw + da;
@@ -987,7 +1255,7 @@ function bindInput(cv) {
   cv.addEventListener("wheel", (e) => {
     if (!G2.on || P2.on) return;
     e.preventDefault();
-    const k = Math.exp(clamp(e.deltaY, -120, 120) * 16e-4), d0 = R.c.tdist, d1 = clamp(d0 * k, 4, 150);
+    const k = Math.exp(clamp(e.deltaY, -120, 120) * 16e-4), d0 = R.c.tdist, d1 = clamp(d0 * k, 4, farthest());
     R.c.tdist = d1;
     const g = planePt(e.clientX, e.clientY);
     if (g && d1 !== d0) {
@@ -1148,7 +1416,14 @@ var GOALS = [
   ["Reach 5,000 residents", () => C2.pop / 5e3, 2e4, ""],
   ["Build any landmark", () => cnt(Object.keys(S).filter((k) => S[k].c === "marks")), 15e3, "marks"],
   ["Reach 16,000 residents", () => C2.pop / 16e3, 5e4, ""],
-  ["Complete the garden arcology", () => cnt("arcology"), 0, "marks"]
+  ["Complete the garden arcology", () => cnt("arcology"), 0, "marks"],
+  ["Earn from the land: open a mine, quarry, farm or forestry camp", () => cnt(["mine", "quarry", "farm", "forestry"]), 3e3, "trade"],
+  ["Build a trade depot to get full prices and contracts", () => cnt("depot"), 3e3, "trade"],
+  ["Earn §3,000 a month from what the city makes and sells", () => ((C2.inc.sales || 0) + (C2.inc.grid || 0) + (C2.inc.data || 0)) / 3e3, 1e4, "trade"],
+  ["Run a works that turns raw materials into goods", () => cnt(["furniture", "foodworks", "steel", "electronics"]), 1e4, "trade"],
+  ["Put boats on the water: a fishing harbour, or two ferry stops", () => Math.max(cnt("fishery"), ferryLines([...C2.b.values()].filter((b) => b.s === "ferry" && b.bt >= 1)).length), 4e3, "port"],
+  ["Open a cargo harbour and trade by sea", () => W.gen?.type === "desert" || W.gen?.type === "lake" || W.map === "lake" ? 1 : cnt("harbour"), 12e3, "port"],
+  ["Strike oil: drill an oil well over a dark patch in the Underground view", () => cnt("oilwell") + cnt("oilrig"), 9e3, "trade"]
 ];
 
 function goals() {
@@ -1284,6 +1559,7 @@ function step2(dt, draw = true) {
   if (G2.on) weather2(dt);
   sync();
   if (G2.viewD) applyView();
+  drawLines(dt, (G2.autoView || G2.view) === "under");
   agents(dt, G2.title ? 1 : sp, height, mod);
   if ((iconsT -= dt) < 0) {
     iconsT = 0.2;

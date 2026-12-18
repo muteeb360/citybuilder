@@ -1,12 +1,13 @@
 // Brightwater: lay.js
 // The road tools: where a road would go, what it would cost and what is in its way, and then building it.
 // Runs on the page; the finished network is sent to the worker (link.js).
-import { N, clamp, hash2, idx, inMap, lerp } from "./util.js";
-import { W, owned, refreshTiles } from "./world.js";
-import { ROADS } from "./roadinfo.js";
+import { N, clamp, fbm, hash2, idx, inMap, lerp } from "./util.js";
+import { W, hi, owned, refreshTiles } from "./world.js";
+import { LINES, ROADS, WAYS } from "./roadinfo.js";
+import { lineAt, plugs } from "./grid.js";
 import { S } from "./catalog.js";
-import { C2, afford, box, boxDist, clash, dirty, frees, removeB, runsInto } from "./city.js";
-import { DEEP, LEVEL, LIFT, OVERWATER, addNode, addSeg, along, around, curveTable, derive, dropSeg, fillet, high, land, levelLand, list, nearest, net, nodeNear, packNet, param, piece, project, refreshNet, roomToMerge, round, softLand, splitSeg, turnTo, unpackNet } from "./net.js";
+import { C2, afford, at, box, boxDist, clash, dirty, frees, removeB, runsInto } from "./city.js";
+import { BED, DEEP, LEVEL, LIFT, OVERWATER, addNode, addSeg, along, around, channel, curveTable, derive, dropSeg, fillet, high, land, levelLand, list, nearest, net, nodeNear, packNet, param, piece, project, refreshNet, roomToMerge, round, softLand, splitSeg, turnTo, unpackNet, walled, wayShape } from "./net.js";
 import { edits } from "./save.js";
 
 const GRADE = 0.2, MAXG = 0.24;
@@ -373,13 +374,13 @@ export function applyNet(u, fresh) {
   unpackNet(packNet());
   refreshNet();
   refreshTiles();
-  if (n) W.ver.terrain++;
+  if (n || u.H.size) W.ver.terrain++;
   let gone = 0;
   for (const b of [...C2.b.values()]) if (clash(b)) {
     removeB(b);
     gone++;
   }
-  for (let i = 0; i < N * N; i++) if (W.road[i] || W.over[i]) W.zone[i] = W.tree[i] = 0;
+  for (let i = 0; i < N * N; i++) if (W.road[i] || W.over[i] || W.wire[i]) W.zone[i] = W.tree[i] = 0;
   W.ver.zone++;
   W.ver.tree++;
   dirty.net = dirty.cov = dirty.lots = true;
@@ -655,6 +656,301 @@ export function undoNet(u) {
 export function toggleLights(n) {
   const u = keepUndo();
   n.lt = n.ctl === 1 ? 2 : 1;
+  u.gone = applyNet(u, new Set());
+  return u;
+}
+
+// ---- rivers and canals ----
+const r3 = (v) => Math.round(v * 1e3) / 1e3;
+// an end of a channel, a spot along one, or a place on the grid
+export function snapWay(u, v, grid) {
+  let b = null, bd = 1.2;
+  for (const c of net.cn) for (const [x, y] of [[c.x0, c.y0], [c.x1, c.y1]]) {
+    const d = Math.hypot(x - u, y - v);
+    if (d < bd) {
+      bd = d;
+      b = { x, y, way: c, end: 1 };
+    }
+  }
+  if (b) return b;
+  const c = channel(u, v, 0);
+  if (c) {
+    const p = along(wayShape(c.way), project(c.way.g, u, v).s);
+    return { x: p.x, y: p.y, way: c.way, tx: p.tx, ty: p.ty };
+  }
+  return grid ? { x: Math.round(u), y: Math.round(v) } : { x: u, y: v };
+}
+
+// which way a channel runs at the point a new one starts from
+export function wayHeading(a, b) {
+  if (!a.way) return null;
+  const g = wayShape(a.way);
+  if (!a.end) return null;
+  const last = Math.hypot(a.x - a.way.x1, a.y - a.way.y1) < 0.01, i = last ? g.m : 0, k = last ? 1 : -1, d = { x: g.TX[i] * k, y: g.TY[i] * k };
+  return d.x * (b.x - a.x) + d.y * (b.y - a.y) > 0 ? d : null;
+}
+
+const TOP = 3.2; // highest land a canal can be cut through
+export function planWay(a, c, b, t) {
+  const T = WAYS[t], o = { way: t, cost: 0, why: "", raze: [], cross: [] }, bad = (w) => o.why ||= w;
+  c ||= { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  const C = o.c = { t, x0: r3(a.x), y0: r3(a.y), cx: r3(c.x), cy: r3(c.y), x1: r3(b.x), y1: r3(b.y) }, g = o.g = wayShape(C), L = g.L, p = {}, q = {};
+  if (L < 1.5) bad("Too short");
+  for (let i = 1; i <= g.m && !g.straight; i++) if (Math.abs(turnTo(Math.atan2(g.TY[i - 1], g.TX[i - 1]), Math.atan2(g.TY[i], g.TX[i]))) / (L / g.m) > 1 / (T.hw + 0.5)) bad("That bend is too tight for this width");
+  let dug = 0, wet = 0, n = 0;
+  for (let d = 0; d <= L; d += 0.5) {
+    along(g, d, p);
+    for (const k of [-1, -0.5, 0, 0.5, 1]) {
+      const x = p.x - p.ty * k * T.hw, y = p.y + p.tx * k * T.hw, h = land(x, y);
+      if (!owned(Math.floor(x), Math.floor(y))) bad("You do not own this land yet");
+      if (h > (T.wall ? TOP : TOP + 1.6)) bad("The land is too high here. Keep to low ground.");
+      if (h < -0.4) wet++;
+      n++;
+      dug += Math.max(0, h + 1);
+    }
+  }
+  if (wet > n * 0.85) bad("There is already water here");
+  o.cost = Math.round(L * T.cost * (0.25 + 0.5 * dug / n));
+  // roads it crosses get a bridge
+  for (const s of list) {
+    const tw = ROADS[s.t].tw, m = Math.max(2, Math.ceil(s.g.L / 0.1));
+    if (s.g.X[0] < C.box[0] - T.hw - 12 || s.g.X[0] > C.box[2] + T.hw + 12 || s.g.Y[0] < C.box[1] - T.hw - 12 || s.g.Y[0] > C.box[3] + T.hw + 12) continue;
+    let from = -1, last = 0;
+    const end = () => {
+      const len = last - from;
+      if (len > (2 * (T.hw + tw) + 2) * 2.2) bad("A road runs along here");
+      if (s.k === 0) o.cross.push({ s, a: from, b: last });
+      from = -1;
+    };
+    for (let i = 0; i <= m; i++) {
+      const d = s.g.L * i / m;
+      along(s.g, d, q);
+      const f = project(g, q.x, q.y).d - T.hw;
+      if (f < tw + (T.wall ? 0.75 : 0.3)) {
+        if (from < 0) from = d;
+        last = d;
+        const h = high(s, d);
+        if (s.k === 2 && h > -0.6) bad("A tunnel is in the way");
+        if (s.k < 2 && s.ring) bad("A roundabout is in the way");
+        if (s.k === 0 && h < 0.22) bad("The road here lies too low for a bridge");
+      } else if (from >= 0) end();
+    }
+    if (from >= 0) end();
+  }
+  for (const n2 of net.n.values()) if (n2.arms.length !== 2 && n2.arms.some((e) => e.s.k < 2) && project(g, n2.x, n2.y).d < T.hw + 0.9) bad(n2.arms.length > 2 ? "A junction is in the way" : "A road ends here. Clear it first.");
+  const hit = new Set(), seen = new Set(), R = Math.ceil(T.hw + 1.5);
+  for (let d = 0; d <= L; d += 0.7) {
+    along(g, d, p);
+    for (let y = Math.floor(p.y) - R; y <= p.y + R; y++) for (let x = Math.floor(p.x) - R; x <= p.x + R; x++) if (inMap(x, y) && W.bid[idx(x, y)]) seen.add(W.bid[idx(x, y)]);
+  }
+  for (const e of [...[...seen].map((i) => C2.b.get(i)), ...frees]) if (e && runsInto(g, T.hw + (T.wall ? 0.85 : 0.4), box(e))) hit.add(e);
+  o.raze = [...hit];
+  const keep = o.raze.find((e) => e.s);
+  if (keep) bad(S[keep.s].n + " is in the way");
+  if (!o.why && !afford(o.cost)) bad("Not enough money");
+  return o;
+}
+
+const touched = (x, y, A) => {
+  for (let k = 0; k < 4; k++) {
+    const a = x - (k & 1), b = y - (k >> 1);
+    if (inMap(a, b) && (A === "bid" ? W.bid[idx(a, b)] : W.road[idx(a, b)] || W.edge[idx(a, b)] === 1)) return true;
+  }
+  return false;
+};
+
+const setH = (u, x, y, h) => {
+  const i = hi(x, y);
+  h = Math.round(h * 100) / 100;
+  if (Math.abs(W.H[i] - h) < 0.005) return;
+  if (!u.H.has(i)) u.H.set(i, W.H[i]);
+  W.H[i] = h;
+  edits.set(i, h);
+};
+
+const eachCorner = (c, reach, fn) => {
+  const g = wayShape(c), r = WAYS[c.t].hw + reach, [x0, y0, x1, y1] = c.box;
+  for (let y = Math.max(0, Math.ceil(y0 - r)); y <= Math.min(N, y1 + r); y++) for (let x = Math.max(0, Math.ceil(x0 - r)); x <= Math.min(N, x1 + r); x++) {
+    const p = project(g, x, y), f = p.d - WAYS[c.t].hw;
+    if (f < reach) fn(x, y, f, p);
+  }
+};
+
+export function buildWay(o) {
+  const u = keepUndo(), fresh = new Set(), T = WAYS[o.way], c = { ...o.c, id: net.nid++ };
+  for (const b of o.raze) removeB(b);
+  u.razed = o.raze.length;
+  // the roads first, while the ground is as it was
+  const by = new Map();
+  for (const q of o.cross) by.has(q.s) ? by.get(q.s).push(q) : by.set(q.s, [q]);
+  for (const [s0, cuts] of by) {
+    let s = s0, off = 0;
+    for (const q of cuts.sort((m, n) => m.a - n.a)) {
+      const part = (d) => { // splits s at d; gives [before, after]
+        const b = s.b, n = splitSeg(s, d);
+        return [...net.s.values()].filter((z) => z.a === n.id || z.b === n.id).sort((z) => z.b === b && z.a === n.id ? 1 : -1);
+      };
+      let a = q.a - off, b = q.b - off;
+      if (a > 0.35) {
+        const [x, y] = part(a);
+        fresh.add(x.id);
+        s = y;
+        off += a;
+        b -= a;
+      }
+      if (s.g.L - b > 0.35) {
+        const [x, y] = part(b);
+        x.k = 1;
+        fresh.add(x.id);
+        s = y;
+        off += b;
+      } else s.k = 1;
+      fresh.add(s.id);
+    }
+  }
+  net.cn.push(c);
+  const old = new Map();
+  eachCorner(c, 9, (x, y) => old.set(y * 1e3 + x, softLand(x, y, 2)));
+  eachCorner(c, 9, (x, y, f) => {
+    const h = W.H[hi(x, y)], all = channel(x, y, BED)?.f ?? 9;
+    if (T.wall) {
+      if (f < BED) return setH(u, x, y, Math.min(h, T.bed));
+      if (all < BED || h < 0.02 || touched(x, y, "bid") || touched(x, y, "road")) return;
+      const w = clamp(old.get(y * 1e3 + x), 0.36, 1.25), far = Math.max(0, f - 2);
+      setH(u, x, y, clamp(h, w - far * 0.3, w + far * 0.5));
+    } else {
+      if (touched(x, y, "bid") || f > 0.2 && touched(x, y, "road")) return;
+      const dip = fbm(x * 0.2, y * 0.2, 5) * 0.5;
+      setH(u, x, y, Math.min(h, f < 0 ? Math.max(T.bed, f * 0.95 - 0.05) : f < 1.2 ? f * 0.34 + dip * 0.2 : 0.4 + (f - 1.2) * (0.55 + dip)));
+    }
+  });
+  u.gone = applyNet(u, fresh);
+  clearBanks();
+  return u;
+}
+
+function clearBanks() {
+  for (const c of net.cn) {
+    const g = wayShape(c), r = WAYS[c.t].hw + (walled(c) ? 1 : 0.5), [x0, y0, x1, y1] = c.box;
+    for (let y = Math.max(0, Math.floor(y0 - r)); y <= Math.min(N - 1, y1 + r); y++) for (let x = Math.max(0, Math.floor(x0 - r)); x <= Math.min(N - 1, x1 + r); x++) if (project(g, x + 0.5, y + 0.5).d < r) W.zone[idx(x, y)] = W.tree[idx(x, y)] = 0;
+  }
+}
+
+// ---- filling one in again ----
+export function planFill(c) {
+  const g = wayShape(c), o = { fill: c, g, raze: [], why: "", cost: Math.round(g.L * WAYS[c.t].cost * 0.2) };
+  for (const b of C2.b.values()) if (b.s && S[b.s].dock && boxNear(g, WAYS[c.t].hw + 1.5, box(b))) o.why = S[b.s].n + " needs this water";
+  if (!o.why && !afford(o.cost)) o.why = "Not enough money";
+  return o;
+}
+const boxNear = (g, r, b) => runsInto(g, r, b);
+
+export function buildFill(o) {
+  const u = keepUndo(), c = o.fill, g = wayShape(c), T = WAYS[c.t], p = {}, fresh = new Set(), r = T.hw + (T.wall ? 1.6 : 2.2), to = [];
+  net.cn = net.cn.filter((q) => q !== c);
+  eachCorner(c, T.wall ? BED : 1.4, (x, y, f, q) => {
+    const e = channel(x, y, BED);
+    if (e && e.f < (walled(e.way) ? BED : 0.3)) return;
+    along(g, q.s, p);
+    const a = land(p.x - p.ty * r, p.y + p.tx * r), b = land(p.x + p.ty * r, p.y - p.tx * r), k = (q.side * q.d / r + 1) / 2;
+    if (Math.max(a, b) < 0) return; // open water at the mouth
+    to.push([x, y, lerp(a < 0 ? b * 0.5 : a, b < 0 ? a * 0.5 : b, a > 0 && b > 0 ? 1 - k : 0.5)]);
+  });
+  for (const [x, y, h] of to) if (h > W.H[hi(x, y)]) setH(u, x, y, h);
+  // bridges that no longer cross anything
+  for (const s of list) if (s.k === 1 && !s.hwy) {
+    along(s.g, s.g.L / 2, p);
+    let dry = project(g, p.x, p.y).d < T.hw + 2;
+    for (let i = 0; i <= 6 && dry; i++) {
+      along(s.g, s.g.L * i / 6, p);
+      if (Math.abs(high(s, s.g.L * i / 6) - land(p.x, p.y)) > 0.3 || land(p.x, p.y) < 0.05) dry = false;
+    }
+    if (dry) {
+      s.k = 0;
+      fresh.add(s.id);
+    }
+  }
+  u.gone = applyNet(u, fresh);
+  return u;
+}
+
+// ---- power lines and pipes ----
+// what an end of a line would join here: a building or street it fits, an end or the middle of another line, the grid
+export function snapLine(u, v, t, grid) {
+  const m = LINES[t].m, b = at(u, v);
+  if (b?.s && plugs(b.s, m)) return { x: b.x + b.w / 2, y: b.y + b.d / 2, b };
+  let best = null, bd = 1.1;
+  for (const l of net.li) if (LINES[l.t].m === m) for (const [x, y] of [[l.x0, l.y0], [l.x1, l.y1]]) {
+    const d = Math.hypot(x - u, y - v);
+    if (d < bd) {
+      bd = d;
+      best = { x, y, li: l, end: 1 };
+    }
+  }
+  if (best) return best;
+  for (const b2 of C2.b.values()) if (b2.s && plugs(b2.s, m)) {
+    const d = boxDist(box(b2), u, v);
+    if (d < bd) {
+      bd = d;
+      best = { x: b2.x + b2.w / 2, y: b2.y + b2.d / 2, b: b2 };
+    }
+  }
+  if (best) return best;
+  const l = net.li.length && lineAt(u, v, 0.8);
+  if (l && LINES[l.l.t].m === m) return { x: l.x, y: l.y, li: l.l };
+  if (m !== "power") {
+    const n = nearest(u, v, 1.6, (s) => s.k === 0 && (m === "oil" || ROADS[s.t].util));
+    if (n) {
+      const p = along(n.seg.g, n.s);
+      return { x: p.x, y: p.y, s: n.seg };
+    }
+  }
+  return grid ? { x: Math.floor(u) + 0.5, y: Math.floor(v) + 0.5 } : { x: u, y: v };
+}
+
+export function planLine(a, b, t) {
+  const T = LINES[t], L = Math.hypot(b.x - a.x, b.y - a.y), o = { line: t, a, b, L, raze: [], why: "", cost: 0 }, bad = (w) => o.why ||= w;
+  if (L < 1) return bad("Too short"), o;
+  o.g = curveTable(a, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, b);
+  const hit = new Set();
+  let wet = 0, n = 0;
+  for (let d = 0; d <= L; d += 0.25) {
+    const x = a.x + (b.x - a.x) * d / L, y = a.y + (b.y - a.y) * d / L;
+    if (!owned(Math.floor(x), Math.floor(y))) bad("You do not own this land yet");
+    if (land(x, y) < -0.2) wet++;
+    n++;
+    if (T.air) for (const [p, q] of [[-0.3, -0.3], [0.3, -0.3], [-0.3, 0.3], [0.3, 0.3]]) {
+      const e = at(x + p, y + q);
+      if (e && e !== a.b && e !== b.b) hit.add(e);
+    }
+  }
+  o.raze = [...hit];
+  const keep = o.raze.find((e) => e.s);
+  if (keep) bad(`${S[keep.s].n} is in the way. Go round it, or bury a cable.`);
+  o.cost = Math.round(L * T.cost * (1 + wet / n * (T.air ? 0.5 : 1.2)));
+  if (!o.why && !afford(o.cost)) bad("Not enough money");
+  return o;
+}
+
+export function buildLine(o) {
+  const u = keepUndo(), make = (t, x0, y0, x1, y1) => net.li.push({ id: net.nid++, t, x0: r3(x0), y0: r3(y0), x1: r3(x1), y1: r3(y1) });
+  for (const b of o.raze) removeB(b);
+  // where it meets the middle of another line, that one is cut in two so that they join
+  for (const e of [o.a, o.b]) if (e.li && !e.end) {
+    const l = net.li.find((q) => q.id === e.li.id);
+    if (!l || Math.hypot(e.x - l.x0, e.y - l.y0) < 0.3 || Math.hypot(e.x - l.x1, e.y - l.y1) < 0.3) continue;
+    net.li = net.li.filter((q) => q !== l);
+    make(l.t, l.x0, l.y0, e.x, e.y);
+    make(l.t, e.x, e.y, l.x1, l.y1);
+  }
+  make(o.line, o.a.x, o.a.y, o.b.x, o.b.y);
+  u.gone = applyNet(u, new Set());
+  return u;
+}
+
+export function cutLine(l) {
+  const u = keepUndo();
+  net.li = net.li.filter((q) => q !== l);
   u.gone = applyNet(u, new Set());
   return u;
 }

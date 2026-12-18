@@ -23,3 +23,22 @@ export function laneOff(T, i) {
   if (!T.b) return -T.hw + e + (2 * (T.hw - e) / T.f) * (i + 0.5);
   return T.med + (T.hw - e - T.med) / T.f * (i + 0.5);
 }
+
+// Rivers and canals. Never renumber either. hw: half the width of the water; wall: stone banks; bed: how deep.
+// ship: the biggest vessel that fits (1 small boats, 2 ferries and trawlers, 3 cargo ships).
+export const WAYS = [
+  null,
+  { id: 1, name: "Stream", hw: 1.5, cost: 70, bed: -0.9, ship: 1, text: "A small river with sandy banks." },
+  { id: 2, name: "River", hw: 3, cost: 160, bed: -1.3, ship: 2, text: "Wide enough for ferries and fishing boats." },
+  { id: 3, name: "Great river", hw: 5.5, cost: 340, bed: -1.7, ship: 3, lvl: 3, text: "Deep and wide: cargo ships can sail up it." },
+  { id: 4, name: "Canal", hw: 1, cost: 130, bed: -1, ship: 1, wall: 1, text: "Two tiles wide between stone quays. Homes along it gain value." },
+  { id: 5, name: "Broad canal", hw: 1.75, cost: 220, bed: -1.1, ship: 2, wall: 1, text: "Stone quays, and room for ferries and fishing boats." },
+  { id: 6, name: "Ship canal", hw: 3, cost: 420, bed: -1.5, ship: 3, wall: 1, lvl: 3, text: "Brings cargo ships deep into the city." }
+];
+
+// Lines and pipes. Never renumber. m: what they carry; cap: how much at most; air: on pylons, span tiles apart.
+// 1 to 5 were power lines and water pipes, held back for now: never use those numbers for anything else.
+// Lines of those kinds in a save are dropped when it loads.
+export const LINES = [null, null, null, null, null, null,
+  { id: 6, n: "Oil pipeline", m: "oil", cap: 900, u: "t", cost: 55, up: 0.6, text: "Joins wells and rigs to a refinery, tank, harbour or street. Piped wells give 10% more and need no trucks." }
+];

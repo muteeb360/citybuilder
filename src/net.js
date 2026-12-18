@@ -2,14 +2,21 @@
 // The road network: nodes joined by curved segments, at any angle and at different heights. Runs on the page and
 // in the worker, so no three.js here. Positions are in tiles (0..N); heights are world units.
 // A segment is a quadratic curve a -> (cx, cy) -> b. k: 0 on the ground, 1 bridge or flyover, 2 tunnel.
-import { G, M, N, clamp, idx, inMap, lerp, sstep } from "./util.js";
+import { G, M, N, clamp, idx, inMap, lerp, onSize, HALF, sstep } from "./util.js";
 import { W, corner, hi } from "./world.js";
-import { ROADS } from "./roadinfo.js";
+import { LINES, ROADS, WAYS } from "./roadinfo.js";
+import { wireTiles } from "./grid.js";
 
-export const net = { n: new Map(), s: new Map(), rb: [], nid: 1, ver: 1 };
+// cn: rivers and canals people dug, { id, t, x0, y0, cx, cy, x1, y1 }
+// li: power lines and pipes, { id, t, x0, y0, x1, y1 }, see grid.js
+export const net = { n: new Map(), s: new Map(), rb: [], cn: [], li: [], nid: 1, ver: 1 };
 export const LEVEL = 0.5, DEEP = 0.62, OVERWATER = 0.45, LIFT = 0.035;
-const PI = Math.PI, CELL = 4, CW = G / CELL;
-let hash = Array.from({ length: CW * CW }, () => []);
+const PI = Math.PI, CELL = 4;
+let CW, hash;
+onSize(() => {
+  CW = G / CELL;
+  hash = Array.from({ length: CW * CW }, () => []);
+});
 export let list = []; // segments in order; seg.i is the index
 
 // ---- heights of the land, in tile coordinates ----
@@ -18,13 +25,80 @@ export function land(u, v) {
   return (H[i] * (1 - a) + H[i + 1] * a) * (1 - b) + (H[i + q] * (1 - a) + H[i + q + 1] * a) * b;
 }
 export function softLand(u, v, r = 1.3) {
-  let s = land(u, v) * 2, n = 2;
+  const at = net.cn.length ? (a, b) => quay(a, b) ?? land(a, b) : land;
+  let s = at(u, v) * 2, n = 2;
   for (let k = 0; k < 8; k++) {
-    s += land(u + Math.cos(k * PI / 4) * r, v + Math.sin(k * PI / 4) * r);
+    s += at(u + Math.cos(k * PI / 4) * r, v + Math.sin(k * PI / 4) * r);
     n++;
   }
   return s / n;
 }
+
+// ---- rivers and canals ----
+export const BED = 0.75; // the ground is dug out this far beyond a stone bank, then drawn cut off at the bank
+export function wayShape(c) {
+  if (!c.g) {
+    c.g = curveTable({ x: c.x0, y: c.y0 }, { x: c.cx, y: c.cy }, { x: c.x1, y: c.y1 });
+    c.box = [Math.min(...c.g.X), Math.min(...c.g.Y), Math.max(...c.g.X), Math.max(...c.g.Y)];
+  }
+  return c.g;
+}
+// distance from the edge of the nearest channel, less than 0 inside one; most: look no further than this
+export function channel(u, v, most = 3, ok) {
+  let f = 1e9, way = null;
+  for (const c of net.cn) {
+    if (ok && !ok(c)) continue;
+    const g = wayShape(c), r = WAYS[c.t].hw + most, b = c.box;
+    if (u < b[0] - r || v < b[1] - r || u > b[2] + r || v > b[3] + r) continue;
+    const d = project(g, u, v).d - WAYS[c.t].hw;
+    if (d < f) {
+      f = d;
+      way = c;
+    }
+  }
+  return f > most ? null : { f, way };
+}
+export const walled = (c) => WAYS[c.t].wall;
+let bankV = "", bankM = new Map();
+// The height of the bank at a corner of the tile grid. Where the corner was dug out, that of the dry ground beside it.
+export function bankCorner(x, y) {
+  const v = net.ver + "," + W.ver.terrain;
+  if (v !== bankV) {
+    bankV = v;
+    bankM.clear();
+  }
+  const i = hi(x, y), at = channel(x, y, BED, walled);
+  if (!at || at.f >= BED) return W.H[i];
+  if (bankM.has(i)) return bankM.get(i);
+  let s = 0, w = 0, wet = 0;
+  for (let b = -3; b <= 3; b++) for (let a = -3; a <= 3; a++) {
+    const h = W.H[hi(clamp(x + a, -M, N + M), clamp(y + b, -M, N + M))];
+    if ((channel(x + a, y + b, BED, walled)?.f ?? 9) < BED) continue;
+    const q = 1 / (a * a + b * b) ** 2;
+    if (h < 0.05) {
+      wet += q;
+      continue;
+    }
+    s += h * q;
+    w += q;
+  }
+  let h = w > wet ? s / w : W.H[i]; // where the canal meets open water there is no bank
+  // never over a road that runs beside it
+  for (const r of around(x, y, 1.6)) if (r.k === 0) {
+    const p = project(r.g, x, y);
+    if (p.d < ROADS[r.t].tw + 1.1) h = Math.min(h, high(r, p.s) - LIFT);
+  }
+  bankM.set(i, h);
+  return h;
+}
+// the ground beside a stone bank; undefined when there is none near
+export function quay(u, v) {
+  const c = channel(u, v, 2.2, walled);
+  if (!c || c.f < 0) return void 0;
+  const x = Math.floor(u), y = Math.floor(v), a = u - x, b = v - y;
+  return (bankCorner(x, y) * (1 - a) + bankCorner(x + 1, y) * a) * (1 - b) + (bankCorner(x, y + 1) * (1 - a) + bankCorner(x + 1, y + 1) * a) * b;
+}
+W.quay = (u, v) => net.cn.length ? quay(u, v) : void 0;
 
 // ---- one segment's shape ----
 const bez = (p, a, c, b, t) => {
@@ -152,6 +226,8 @@ export function clearNet() {
   net.n.clear();
   net.s.clear();
   net.rb = [];
+  net.cn = [];
+  net.li = [];
   net.nid = 1;
 }
 
@@ -474,6 +550,15 @@ export function raster() {
     }
   }
   for (const o of net.rb) for (let y = Math.floor(o.y - o.r); y <= o.y + o.r; y++) for (let x = Math.floor(o.x - o.r); x <= o.x + o.r; x++) if (inMap(x, y) && Math.hypot(x + 0.5 - o.x, y + 0.5 - o.y) < o.r && !W.road[idx(x, y)]) W.edge[idx(x, y)] = 1;
+  wireTiles();
+  // 2: covered by a stone bank
+  for (const c of net.cn) if (walled(c)) {
+    const g = wayShape(c), r = WAYS[c.t].hw + 1.2, [x0, y0, x1, y1] = c.box;
+    for (let y = Math.max(0, Math.floor(y0 - r)); y <= Math.min(N - 1, y1 + r); y++) for (let x = Math.max(0, Math.floor(x0 - r)); x <= Math.min(N - 1, x1 + r); x++) {
+      const i = idx(x, y);
+      if (!W.road[i] && !W.edge[i] && project(g, x + 0.5, y + 0.5).d < WAYS[c.t].hw + 1) W.edge[i] = 2;
+    }
+  }
 }
 
 export function refreshNet() {
@@ -549,6 +634,8 @@ export function levelLand(segs, touch, cap) {
   for (const o of net.rb) if (o.fresh) for (let y = Math.ceil(o.y - o.r); y <= o.y + o.r; y++) for (let x = Math.ceil(o.x - o.r); x <= o.x + o.r; x++) if (Math.hypot(x - o.x, y - o.y) < o.r) add(x, y, o.h - LIFT + 0.03, 1);
   let n = 0;
   for (const [i, o] of want) {
+    const ch = net.cn.length && channel(o.x, o.y, BED);
+    if (ch && ch.f < (walled(ch.way) ? BED : 0.3) && W.H[i] < 0.1) continue; // never fill in a canal
     let h = lerp(W.H[i], o.h / o.w, Math.min(1, o.m));
     if (o.m < 1 && W.H[i] < -0.06 && h > -0.06) h = W.H[i]; // leave open water alone beyond the verge
     if (h > o.top) h = o.top;
@@ -873,17 +960,18 @@ export function fromTiles(road, hwy) {
       }
     }
   }
-  return outside(key.get(idx(0, 64)));
+  return outside(key.get(idx(0, HALF)));
 }
 
 // the regional highway, from the edge of the map to the edge of the region
 export function outside(n) {
   if (!n) return;
+  const Y = HALF + 0.5;
   let prev = n;
   for (let x = -7.5; x >= -56; x -= 8) {
-    const u = Math.max(-56, x), w = land(u, 64.5), wetMid = Math.min(land((prev.x + u) / 2, 64.5), land((prev.x + u) / 2 + 2, 64.5), land((prev.x + u) / 2 - 2, 64.5), w, land(prev.x, 64.5)) < -0.02;
-    const q = addNode(u, 64.5, Math.max(softLand(u, 64.5) + LIFT, w < 0.1 ? OVERWATER : 0.1));
-    addSeg(q, prev, (prev.x + u) / 2, 64.5, 3, wetMid ? 1 : 0, { hwy: 1 });
+    const u = Math.max(-56, x), w = land(u, Y), wetMid = Math.min(land((prev.x + u) / 2, Y), land((prev.x + u) / 2 + 2, Y), land((prev.x + u) / 2 - 2, Y), w, land(prev.x, Y)) < -0.02;
+    const q = addNode(u, Y, Math.max(softLand(u, Y) + LIFT, w < 0.1 ? OVERWATER : 0.1));
+    addSeg(q, prev, (prev.x + u) / 2, Y, 3, wetMid ? 1 : 0, { hwy: 1 });
     prev = q;
   }
   prev.out = 1;
@@ -897,7 +985,7 @@ export const gate = () => {
 // ---- saving ----
 const r3 = (v) => Math.round(v * 1000) / 1000;
 // v: 2 since bends are rounded and merging roads keep level; mend() in lay.js puts older ones right
-export const packNet = () => ({ v: 2, i: net.nid, n: [...net.n.values()].map((n) => [n.id, r3(n.x), r3(n.y), r3(n.h), n.lt || 0, n.out || 0]), s: [...net.s.values()].map((s) => [s.id, s.a, s.b, r3(s.cx), r3(s.cy), s.t, s.k, (s.hwy ? 1 : 0) + (s.ring ? 2 : 0), ...s.nm ? [s.nm] : []]), r: net.rb.map((o) => [r3(o.x), r3(o.y), r3(o.r), r3(o.h)]) });
+export const packNet = () => ({ v: 2, i: net.nid, n: [...net.n.values()].map((n) => [n.id, r3(n.x), r3(n.y), r3(n.h), n.lt || 0, n.out || 0]), s: [...net.s.values()].map((s) => [s.id, s.a, s.b, r3(s.cx), r3(s.cy), s.t, s.k, (s.hwy ? 1 : 0) + (s.ring ? 2 : 0), ...s.nm ? [s.nm] : []]), r: net.rb.map((o) => [r3(o.x), r3(o.y), r3(o.r), r3(o.h)]), ...net.cn.length ? { c: net.cn.map((c) => [c.id, c.t, r3(c.x0), r3(c.y0), r3(c.cx), r3(c.cy), r3(c.x1), r3(c.y1)]) } : {}, ...net.li.length ? { l: net.li.map((l) => [l.id, l.t, r3(l.x0), r3(l.y0), r3(l.x1), r3(l.y1)]) } : {} });
 
 export function unpackNet(o) {
   const old = new Map([...net.s].map(([k, s]) => [k, s.ld]));
@@ -905,6 +993,8 @@ export function unpackNet(o) {
   for (const [id, x, y, h, lt, out] of o.n) net.n.set(id, { id, x, y, h, ...lt ? { lt } : 0, ...out ? { out } : 0 });
   for (const [id, a, b, cx, cy, t, k, f, nm] of o.s) if (net.n.has(a) && net.n.has(b) && ROADS[t]) net.s.set(id, { id, a, b, cx, cy, t, k, ld: old.get(id) || [0, 0], ...f & 1 ? { hwy: 1 } : 0, ...f & 2 ? { ring: 1 } : 0, ...nm ? { nm } : 0 });
   net.rb = (o.r || []).map(([x, y, r, h]) => ({ x, y, r, h }));
+  net.cn = (o.c || []).map(([id, t, x0, y0, cx, cy, x1, y1]) => ({ id, t, x0, y0, cx, cy, x1, y1 }));
+  net.li = (o.l || []).filter((l) => LINES[l[1]]).map(([id, t, x0, y0, x1, y1]) => ({ id, t, x0, y0, x1, y1 }));
   let m = (o.i || 1) - 1;
   for (const k of net.n.keys()) if (k > m) m = k;
   for (const k of net.s.keys()) if (k > m) m = k;

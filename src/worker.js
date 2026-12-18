@@ -2,11 +2,13 @@
 // The worker's side of the simulation. It owns the real city, applies the page's edits in order, runs days
 // when told to, and answers each message with what changed. build.mjs wraps this file in a function that
 // takes `self`, so the same code can also run on the page if a browser refuses to start a worker.
-import { N, hash2, idx, clamp } from "./util.js";
+import { N, hash2, idx, clamp, setSize } from "./util.js";
 import { W, generate, refreshTiles } from "./world.js";
+import { SIZES } from "./land.js";
 import { sums } from "./check.js";
-import { C2, box, boxesMeet, cells, clash, dirty, ev, f, frees, grant, loan, pay, put2, record, removeB, reset, setB, unrecord } from "./city.js";
+import { C2, bond, box, boxesMeet, cells, clash, dirty, ev, f, frees, grant, loan, pay, put2, record, removeB, reset, setB, unrecord } from "./city.js";
 import { dayTick, fresh, prime, traffic_ } from "./sim.js";
+import { answer } from "./econ.js";
 import { planTown } from "./town.js";
 import { edits } from "./save.js";
 import { unpack } from "./restore.js";
@@ -14,8 +16,8 @@ import { fromTiles, list, packNet, refreshNet, settle, unpackNet } from "./net.j
 
 const IDS = 512;
 // values the page decides; everything else in the city state comes from here
-const OWN = ["name", "sandbox", "hard", "tax", "fund", "pol", "disasters", "goal", "areas"];
-const SEND = ["day", "money", "pop", "jobs", "jobsBy", "workers", "employed", "happy", "lvl", "edu", "loans", "dem", "util", "inc", "month", "last", "tour", "flow", "stats", "capf", "worst", "homes", "hBonus", "sew", "nid"];
+const OWN = ["name", "sandbox", "hard", "tax", "fund", "pol", "disasters", "goal", "areas", "deal"];
+const SEND = ["day", "money", "pop", "jobs", "jobsBy", "workers", "employed", "happy", "lvl", "edu", "loans", "dem", "util", "inc", "month", "last", "tour", "flow", "stats", "capf", "worst", "homes", "hBonus", "sew", "nid", "eco", "grid"];
 
 let log = [], touched = new Set(), pick = 0, quiet = true, histN = -1;
 const say = (...a) => quiet || log.push(a);
@@ -85,7 +87,7 @@ function full() {
   histN = C2.hist.length;
   const c = {};
   for (const k in C2) if (k !== "b") c[k] = C2[k];
-  return { full: 1, map: W.map, ids: ids(), c, H: W.H.slice(), net: packNet(), ld: loads(), zone: W.zone.slice(), tree: W.tree.slice(), burnt: W.burnt.slice(), own: W.own.slice(), hwy: W.hwy.slice(), edits: [...edits], b: [...C2.b.values()].map(record), f: maps(true) };
+  return { full: 1, map: W.map, size: N, land: W.gen, tree0: W.tree0, ids: ids(), c, H: W.H.slice(), net: packNet(), ld: loads(), zone: W.zone.slice(), tree: W.tree.slice(), burnt: W.burnt.slice(), own: W.own.slice(), hwy: W.hwy.slice(), edits: [...edits], b: [...C2.b.values()].map(record), f: maps(true) };
 }
 
 function load(s) {
@@ -101,16 +103,18 @@ function load(s) {
 const doing = {
   new(o) {
     edits.clear();
-    generate(o.map);
+    setSize(o.gen && SIZES[o.n] ? o.n : 128);
+    generate(o.map, o.gen);
     reset({ name: o.name || "New Brightwater", sandbox: o.mode === "sandbox", hard: o.mode === "hard" ? 1.3 : o.mode === "easy" ? 0.6 : 1, money: o.mode === "easy" ? 12e4 : o.mode === "hard" ? 45e3 : 7e4, seed: Math.random() * 1e6 | 0 });
-    if (o.start === "town") {
-      planTown(1);
+    if (o.start === "town" || o.start === "big") { // big: for speed tests only
+      planTown(o.start === "big" ? 2 : 1);
       C2.goal = 99;
     } else roads();
     return full();
   },
   title() {
     edits.clear();
+    setSize(128);
     generate("delta");
     reset({ sandbox: true, seed: 4, lvl: 10, name: "Brightwater" });
     planTown(2);
@@ -132,7 +136,7 @@ const doing = {
     refreshTiles();
     dirty.net = dirty.cov = dirty.lots = true;
     // a house may have gone up here a moment before the page heard about it: the road wins
-    for (const b of [...C2.b.values()]) if (clash(b)) removeB(b);
+    for (const b of [...C2.b.values()]) if (clash(b) || b.z && cells(b).some((i) => W.wire[i])) removeB(b);
   },
   height(a) {
     W.H.set(a);
@@ -168,6 +172,12 @@ const doing = {
   },
   loan(i) {
     loan(i);
+  },
+  bond(sum, rate) {
+    bond(sum, rate);
+  },
+  answer(id, yes) {
+    answer(id, yes);
   },
   fire(id, on) {
     const b = C2.b.get(id);
@@ -245,7 +255,7 @@ self.onmessage = (e) => {
         out.hist = C2.hist;
       }
       const b = pick && C2.b.get(pick);
-      if (b) out.sel = { id: b.id, t: b.t, val: b.val, sc: b.sc, need: b.need, out: b.out };
+      if (b) out.sel = { id: b.id, t: b.t, val: b.val, sc: b.sc, need: b.need, out: b.out, com: b.com, net: b.net, yield: b.yield, piped: b.piped };
     }
   } catch (err) {
     out = { ack: seq, gen, err: String(err && err.stack || err) };

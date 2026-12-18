@@ -1,11 +1,12 @@
 // Brightwater: city.js
 // City state and the rules for building. This runs on both sides: the page keeps a copy so clicks react at
 // once, and the simulation worker keeps the real one (see link.js and worker.js).
-import { N, clamp, hash2, idx, inMap } from "./util.js";
+import { N, clamp, hash2, idx, inMap, lerp, onSize, AN } from "./util.js";
 import { W, corner, lotHeight, nearWater, owned } from "./world.js";
-import { ROADS } from "./roadinfo.js";
-import { POLICIES, S, ZONES } from "./catalog.js";
-import { along, around, land, list, nearest, net, project } from "./net.js";
+import { LINES, ROADS, WAYS } from "./roadinfo.js";
+import { dockAt, sideOf } from "./nav.js";
+import { GOODS, POLICIES, S, ZONES } from "./catalog.js";
+import { along, around, land, list, nearest, net, project, walled, wayShape } from "./net.js";
 
 // On the page, hook.cmd sends each edit to the worker and hook.id hands out ids the worker has set aside.
 var hook = { cmd: null, id: null };
@@ -16,10 +17,12 @@ var ev = {};
 var call = (k, ...a) => ev[k] && ev[k](...a);
 var FIELDS = ["fire", "police", "health", "edu1", "edu2", "edu3", "transit", "park", "pol", "noise", "crime", "value", "traffic", "load"];
 var f = {};
-for (const k of FIELDS) f[k] = F32();
+onSize(() => {
+  for (const k of FIELDS) f[k] = F32();
+});
 
 function reset(o = {}) {
-  Object.assign(C2, { name: "New Brightwater", day: 0, money: 7e4, sandbox: false, hard: 1, b: /* @__PURE__ */ new Map(), nid: 1, pop: 0, jobs: 0, workers: 0, employed: 0, happy: 60, lvl: 1, edu: 0, tax: { R: 9, C: 9, I: 9, O: 9 }, fund: { safety: 100, health: 100, school: 100, parks: 100, transit: 100, roads: 100 }, pol: {}, loans: [], dem: { R: 60, C: 20, I: 30, O: 0 }, util: { pw: [0, 0], wa: [0, 0], se: [0, 0], tr: [0, 0] }, hist: [], inc: {}, month: {}, tour: 0, flow: 100, disasters: false, goal: 0, areas: 2, stats: { built: 0, fires: 0, best: 0 }, seed: 1 }, o);
+  Object.assign(C2, { name: "New Brightwater", day: 0, money: 7e4, sandbox: false, hard: 1, b: /* @__PURE__ */ new Map(), nid: 1, pop: 0, jobs: 0, workers: 0, employed: 0, happy: 60, lvl: 1, edu: 0, tax: { R: 9, C: 9, I: 9, O: 9 }, fund: { safety: 100, health: 100, school: 100, parks: 100, transit: 100, roads: 100 }, pol: {}, loans: [], dem: { R: 60, C: 20, I: 30, O: 0 }, util: { pw: [0, 0], wa: [0, 0], se: [0, 0], tr: [0, 0] }, hist: [], inc: {}, month: {}, tour: 0, flow: 100, disasters: false, goal: 0, areas: 2, stats: { built: 0, fires: 0, best: 0 }, seed: 1, eco: newEco(), deal: newDeal(), grid: {} }, o);
   for (const k of FIELDS) f[k].fill(0);
   frees.clear();
   dirty.net = dirty.cov = dirty.lots = true;
@@ -27,6 +30,9 @@ function reset(o = {}) {
   call("reseed");
 }
 
+// see econ.js. paid, felt: taxes as collected and as people feel them; in: how far an old city has met the new rules
+var newEco = () => ({ paid: { R: 9, C: 9, I: 9, O: 9 }, felt: { R: 9, C: 9, I: 9, O: 9 }, fund: { safety: 100, health: 100, school: 100, parks: 100, transit: 100, roads: 100 }, pol: {}, in: 1, cyc: 1, wage: 1, rent: 1, burden: 1, com: 20, sick: 0.03, prod: 1, spend: 1, cust: 1, goods: 1, local: 0, tour: 0, fish: 1, port: 0, shipped: 0, oil: {}, charm: 1, sights: 0, beds: 0, toll: 0, park: 0, cars: 0, credit: 70, imp: 0, px: {}, ph: {}, mood: {}, sold: {}, stock: {}, made: {}, dug: {}, done: {}, flow: {}, lines: {}, offers: [], deals: [], rep: {}, oid: 1, fair: 90, hist: [] });
+var newDeal = () => ({ hold: {}, toll: 0, park: 0, sellP: 1, sellW: 1 });
 var warned = {};
 var dirty = { net: true, cov: true, lots: true };
 var at = (x, y) => inMap(x = Math.floor(x), y = Math.floor(y)) ? C2.b.get(W.bid[idx(x, y)]) : void 0;
@@ -61,15 +67,17 @@ function capOf(b) {
 }
 
 var tier = (lv) => lv < 3 ? 0 : lv < 5 ? 1 : 2;
-var modelId = (b) => b.s ? "S_" + b.s : `${ZONES[b.z].k}_${b.w > b.d && 0 ? 0 : b.fw}x${b.fd}_t${tier(b.lv)}_v${b.v}`;
+var modelId = (b) => b.s ? "S_" + b.s + (S[b.s].ore ? ":" + b.v : "") : `${ZONES[b.z].k}_${b.w > b.d && 0 ? 0 : b.fw}x${b.fd}_t${tier(b.lv)}_v${b.v}`;
 var fits = (x, y, w, d) => {
   for (let j = y; j < y + d; j++) for (let i = x; i < x + w; i++) {
     if (!owned(i, j)) return "You do not own this land yet";
     const k = idx(i, j);
     if (W.water[k]) return "That is water";
     if (!W.build[k]) return "Too steep to build";
+    if (W.edge[k] === 2) return "A canal is in the way";
     if (W.road[k] || W.edge[k]) return "A road is in the way";
     if (W.over[k]) return "A bridge is in the way";
+    if (W.wire[k]) return "A power line is in the way";
     if (W.bid[k] || W.brim[k]) return "Something is already here";
   }
   return "";
@@ -98,12 +106,63 @@ function frontage(x, y, w, d) {
 // what stops a service building from going here; o: it stands at an angle, facing a curved road
 function canPlace(s, x, y, rot, o) {
   const c = S[s], [w, d] = !o && rot % 2 ? [c.d, c.w] : [c.w, c.d];
-  const e = o ? freeOk(x + w / 2, y + d / 2, w, d, rot) : fits(x, y, w, d);
+  const e = c.rig ? rigFits(x, y, w, d) : o ? freeOk(x + w / 2, y + d / 2, w, d, rot) : fits(x, y, w, d);
   if (e) return e;
   if (c.one && [...C2.b.values()].some((b) => b.s === s)) return "You can only build one";
+  if (c.ore) {
+    const spot = deposit(x + w / 2, y + d / 2, c.ore);
+    if (typeof spot === "string") return spot;
+  }
+  if (c.pool) {
+    const p = poolAt(x + w / 2, y + d / 2, c.pool);
+    if (p.why) return p.why;
+  }
   if (c.shore && !nearWater(Math.floor(x), Math.floor(y), Math.ceil(w), Math.ceil(d), o ? 2 : 1)) return "Must touch a shore";
-  if (!o && frontage(x, y, w, d) < 0) return "Must touch a street or avenue";
+  if (c.dock) {
+    if (o) return "Harbours must stand square to the water";
+    const a = dockAt(s, x, y, w, d, sideOf(rot));
+    if (typeof a === "string") return a;
+  }
+  if (!o && !c.off && !c.rig && frontage(x, y, w, d) < 0) return "Must touch a street or avenue";
   if (!afford(c.cost)) return "Not enough money";
+  return "";
+}
+
+// the mineral deposit a mine here would dig, or why it can not
+function deposit(x, y, kinds) {
+  let other = "";
+  for (let i = 0; i < W.dep.length; i++) {
+    const d = W.dep[i];
+    if (Math.hypot(d.x - x, d.y - y) > d.r) continue;
+    const name = GOODS[d.k].n.toLowerCase();
+    if (!kinds.includes(d.k)) other = d.k === "stone" ? "This is stone. Build a quarry here" : `This is ${name}. Build a mine here`;
+    else if ((C2.eco.dug[i] || 0) >= d.amt) other = `The ${name} here is used up`;
+    else return { ...d, i, left: d.amt - (C2.eco.dug[i] || 0) };
+  }
+  return other || "Must stand on a mineral deposit";
+}
+
+// the oil below a spot (W.pools also holds aquifers, not used for now), or why there is none to have: { i, p, left } or { why }
+function poolAt(x, y, k) {
+  let used = false;
+  for (let i = 0; i < W.pools.length; i++) {
+    const p = W.pools[i];
+    if (p.k !== k || Math.hypot(p.x - x, p.y - y) > p.r) continue;
+    if ((C2.eco.oil[i] || 0) >= p.amt) used = true;
+    else return { i, p, left: p.amt - (C2.eco.oil[i] || 0) };
+  }
+  return { why: used ? "The oil here is used up" : "No oil here. Look for the dark areas." };
+}
+
+// an oil rig wants open water
+function rigFits(x, y, w, d) {
+  for (let j = y; j < y + d; j++) for (let i = x; i < x + w; i++) {
+    if (!owned(i, j)) return "You do not own this water yet";
+    const k = idx(i, j);
+    if (!W.water[k] || Math.max(corner(i, j), corner(i + 1, j), corner(i, j + 1), corner(i + 1, j + 1)) > -0.5) return "Must stand in open water";
+    if (W.over[k]) return "A bridge is in the way";
+    if (W.bid[k]) return "Something is already here";
+  }
   return "";
 }
 
@@ -150,6 +209,7 @@ var cells = (b) => {
 };
 
 var baseOf = (b) => {
+  if (b.s && S[b.s].rig) return 0;
   if (!b.o) return lotHeight(b.x, b.y, b.w, b.d);
   const q = box(b);
   let m = -9;
@@ -193,6 +253,7 @@ function freeOk(cx, cy, w, d, rot, z) {
     if (!W.build[i]) return "Too steep to build";
     if (W.road[i] && W.road[i] < 4) return "A road is in the way";
     if (W.over[i]) return "A bridge is in the way";
+    if (W.wire[i]) return "A power line is in the way";
     if (W.bid[i]) return "Something is already here";
     if (z && W.zone[i] !== z) return "zone";
   }
@@ -239,6 +300,7 @@ function setB(b, show) {
     }
   }
   C2.b.set(b.id, b);
+  if (b.s && S[b.s].rig) W.rigs++;
   if (!show) return b;
   W.ver.tree++;
   dirty.net = dirty.lots = true;
@@ -256,12 +318,14 @@ function put2(b, rec) {
   return setB(b, true);
 }
 
+const KINDS = ["stone", "coal", "iron", "rare"];
 function place(s, x, y, rot, free, o = 0) {
   const c = S[s], [w, d] = !o && rot % 2 ? [c.d, c.w] : [c.w, c.d];
   if (!free) pay(c.cost, "Construction");
   C2.stats.built++;
   tell("built");
-  return put2({ s, x, y, w, d, fw: c.w, fd: c.d, rot, o, lv: 1, v: 0, pop: 0, job: 0, bt: free ? 1 : 0, pw: 1, wa: 1 });
+  const ore = c.ore && deposit(x + w / 2, y + d / 2, c.ore);
+  return put2({ s, x, y, w, d, fw: c.w, fd: c.d, rot, o, lv: 1, v: ore?.k ? KINDS.indexOf(ore.k) : 0, pop: 0, job: 0, bt: free ? 1 : 0, pw: 1, wa: 1 });
 }
 
 function removeB(b, burn) {
@@ -271,6 +335,7 @@ function removeB(b, burn) {
   }
   if (frees.delete(b)) for (const k of b.brush) W.brim[k]--;
   C2.b.delete(b.id);
+  if (b.s && S[b.s].rig) W.rigs++;
   tell("del", b.id, burn ? 1 : 0);
   dirty.net = dirty.lots = true;
   if (b.s) dirty.cov = true;
@@ -322,24 +387,39 @@ var avg = (b, k) => {
   return s / b.cells.length;
 };
 
-function monthly() {
-  const o = { R: 0, C: 0, I: 0, O: 0, power: 0, water: 0, waste: 0, safety: 0, health: 0, school: 0, parks: 0, transit: 0, marks: 0, roads: 0, policy: 0, staff: 0, loans: 0, visitors: 0 };
+// Money in and out over a month. ahead: where it is heading once taxes, funding and policies have settled.
+function monthly(ahead) {
+  const e = C2.eco, set = ahead ? C2.tax : e.paid, tax = {}, fund = ahead ? C2.fund : e.fund, pol = (k) => ahead ? C2.pol[k] ? 1 : 0 : e.pol[k] || 0;
+  const o = { R: 0, C: 0, I: 0, O: 0, visitors: 0, sales: 0, grid: 0, duty: 0, data: 0, fees: 0, buy: 0, power: 0, water: 0, waste: 0, safety: 0, health: 0, school: 0, parks: 0, transit: 0, trade: 0, port: 0, marks: 0, roads: 0, policy: 0, staff: 0, loans: 0 };
+  // the higher a tax, the more of it people find ways around
+  for (const k in set) tax[k] = set[k] * (1 - Math.max(0, set[k] - 9) * 0.028);
+  // what people and firms earn decides what a tax brings in
+  const g = (v, k = 1) => 1 + (v - 1) * k * e.in, inR = g(e.wage, 0.6), inC = g(e.cust, 0.45) * g(e.prod, 0.4) * g(e.cyc, 0.5), inI = g(e.prod, 0.8) * g(e.cyc, 0.8) * (1 + e.local * 0.05), inO = g(e.prod, 0.8) * g(e.cyc, 0.6);
   for (const b of C2.b.values()) {
     if (b.bt < 1 || b.ab) continue;
     if (b.s) {
       const c = S[b.s];
-      o[c.c] -= c.up * (C2.fund[c.c] ?? 100) / 100;
-      if (c.home) o.R += b.pop * C2.tax.R * 0.17;
-    } else if (b.z <= 2) o.R += b.pop * C2.tax.R * (0.132 + b.lv * 0.016);
-    else if (b.z <= 4) o.C += b.job * C2.tax.C * (0.2 + b.lv * 0.028) * (0.55 + b.hap / 160) * (C2.pol.shops ? 1.12 : 1);
-    else if (b.z === 5) o.I += b.job * C2.tax.I * (0.19 + b.lv * 0.02) * (C2.pol.green ? 0.9 : 1);
-    else o.O += b.job * C2.tax.O * (0.23 + b.lv * 0.032);
+      o[c.c] -= c.up * (fund[c.c] ?? 100) / 100;
+      if (c.home) o.R += b.pop * tax.R * 0.17 * inR;
+    } else if (b.z <= 2) o.R += b.pop * tax.R * (0.132 + b.lv * 0.016) * inR;
+    else if (b.z <= 4) o.C += b.job * tax.C * (0.2 + b.lv * 0.028) * (0.55 + b.hap / 160) * (1 + pol("shops") * 0.12) * inC;
+    else if (b.z === 5) o.I += b.job * tax.I * (0.19 + b.lv * 0.02) * (1 - pol("green") * 0.1) * inI;
+    else o.O += b.job * tax.O * (0.23 + b.lv * 0.032) * inO;
   }
-  for (const s of list) if (!s.hwy) o.roads -= ROADS[s.t].up * s.g.L * [1, 2.5, 3.5][s.k] * C2.fund.roads / 100;
-  for (const k in C2.pol) if (C2.pol[k]) o.policy -= C2.pop * POLICIES[k].per;
+  for (const s of list) if (!s.hwy) o.roads -= ROADS[s.t].up * s.g.L * [1, 2.5, 3.5][s.k] * fund.roads / 100;
+  for (const c of net.cn) if (walled(c)) o.port -= wayShape(c).L * WAYS[c.t].cost * 0.006; // quays need care
+  for (const l of net.li) o[{ power: "power", water: "water", sewer: "water", oil: "trade" }[LINES[l.t].m]] -= Math.hypot(l.x1 - l.x0, l.y1 - l.y0) * LINES[l.t].up;
+  for (const k in POLICIES) o.policy -= C2.pop * POLICIES[k].per * pol(k);
   for (const l of C2.loans) o.loans -= l.pay;
-  o.staff = -C2.pop * (0.1 + C2.pop / 6e4);
-  o.visitors = C2.tour * 0.9 * clamp(C2.happy / 70, 0.4, 1.2);
+  // a bigger city needs more staff, and they want the going wage
+  o.staff = -C2.pop * (0.1 + C2.pop / lerp(6e4, 4.6e4, e.in)) * g(e.wage, 0.7);
+  o.visitors = C2.tour * 0.9 * clamp(C2.happy / 70, 0.4, 1.2) * (1 + Math.min(4, e.beds) * 0.12);
+  o.sales = (e.flow.sale || 0) + (e.flow.deal || 0);
+  o.buy = -(e.flow.buy || 0);
+  o.grid = e.flow.grid || 0;
+  o.duty = e.flow.duty || 0;
+  o.data = e.flow.data || 0;
+  o.fees = (e.flow.toll || 0) + (e.flow.parking || 0);
   const diff = C2.hard === 1 ? 1 : C2.hard > 1 ? 0.86 : 1.2;
   for (const k of ["R", "C", "I", "O"]) o[k] *= diff;
   o.net = 0;
@@ -347,8 +427,12 @@ function monthly() {
   return o;
 }
 
-var areaPrice = () => Math.round(6e3 * 1.55 ** (C2.areas - 2));
-var areasAllowed = () => C2.sandbox ? 16 : 2 + Math.floor((C2.lvl - 1) * 1.5);
+// on bigger maps you may own more land, and the price climbs more gently
+var areaPrice = () => {
+  const n = C2.areas - 2;
+  return Math.round(AN > 4 ? 6e3 * 1.28 ** Math.min(n, 10) * 1.035 ** Math.max(0, n - 10) : 6e3 * 1.55 ** n);
+};
+var areasAllowed = () => C2.sandbox ? AN * AN : 2 + Math.floor((C2.lvl - 1) * (AN > 4 ? (AN * AN - 2) / 9 : 1.5));
 var unlocked = (l) => C2.sandbox || !l || C2.lvl >= l;
 var LOANS = [{ sum: 25e3, pay: 820, left: 36 }, { sum: 75e3, pay: 2450, left: 36 }, { sum: 2e5, pay: 5600, left: 48 }];
 
@@ -357,6 +441,14 @@ function loan(i) {
   C2.loans.push({ ...l });
   C2.money += l.sum;
   tell("loan", i);
+}
+
+// City bonds: the interest is paid monthly, the whole sum comes due after five years.
+var BONDS = [5e4, 15e4, 4e5];
+function bond(sum, rate) {
+  C2.loans.push({ sum, pay: Math.round(sum * rate / 1200), left: 60, end: sum, rate });
+  C2.money += sum;
+  tell("bond", sum, rate);
 }
 
 function ignite(b) {
@@ -391,4 +483,4 @@ function fireTick(dt) {
   }
 }
 
-export { C2 as C, setB, grant, hook, record, unrecord, warned, C2, CAPR, F32, FIELDS, LOANS, access, afford, areaPrice, areasAllowed, at, avg, boxDist, box, boxesMeet, call, canPlace, capOf, cells, clash, curved, date, def, dirty, earn, ev, f, facing, fireTick, fits, freeOk, frees, frontage, ignite, live, loan, modelId, monthly, pay, place, put2, removeB, reset, roadOk, runsInto, setRoad, tier, unlocked };
+export { poolAt, BONDS, bond, deposit, newEco, newDeal, C2 as C, setB, grant, hook, record, unrecord, warned, C2, CAPR, F32, FIELDS, LOANS, access, afford, areaPrice, areasAllowed, at, avg, boxDist, box, boxesMeet, call, canPlace, capOf, cells, clash, curved, date, def, dirty, earn, ev, f, facing, fireTick, fits, freeOk, frees, frontage, ignite, live, loan, modelId, monthly, pay, place, put2, removeB, reset, roadOk, runsInto, setRoad, tier, unlocked };

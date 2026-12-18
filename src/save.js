@@ -1,4 +1,5 @@
 // Brightwater: save.js
+import { N } from "./util.js";
 import { W } from "./world.js";
 import { C2 } from "./city.js";
 import { packNet } from "./net.js";
@@ -27,14 +28,16 @@ var unrle = (s, a) => {
     k += u[i];
   }
 };
-var KEYS2 = ["name", "day", "money", "sandbox", "hard", "nid", "happy", "lvl", "edu", "tax", "fund", "pol", "loans", "dem", "hist", "disasters", "goal", "areas", "stats", "seed", "pop", "jobs", "tour"];
+var KEYS2 = ["name", "day", "money", "sandbox", "hard", "nid", "happy", "lvl", "edu", "tax", "fund", "pol", "loans", "dem", "hist", "disasters", "goal", "areas", "stats", "seed", "pop", "jobs", "tour", "eco", "deal"];
 var edits = /* @__PURE__ */ new Map();
 
 function pack() {
   const c = {};
   for (const k of KEYS2) c[k] = C2[k];
   const r1 = (n) => Math.round(n * 10) / 10, r3 = (n) => Math.round(n * 1e4) / 1e4;
-  return { v: 1, map: W.map, at: Date.now(), c, net: packNet(), zone: rle(W.zone), tree: rle(W.tree), burnt: rle(W.burnt), own: [...W.own], h: [...edits].flatMap(([k, v]) => [k, Math.round(v * 100) / 100]), b: [...C2.b.values()].map((b) => [b.id, b.s || b.z, b.o ? r3(b.x) : b.x, b.o ? r3(b.y) : b.y, b.o ? r3(b.rot) : b.rot, b.lv, b.v, r1(b.pop), r1(b.job), r1(b.hap), b.ab ? 1 : 0, r1(b.bt), b.w, b.d, ...b.o ? [1] : []].join()).join(";") };
+  // a forest is mostly noise and packs badly: on the newer maps only changed tiles are kept
+  const wood = W.gen && W.tree0 ? W.tree.map((v, i) => v === W.tree0[i] ? 0 : v + 1) : W.tree;
+  return { v: 1, map: W.map, ...W.gen ? { n: N, gen: W.gen } : {}, at: Date.now(), c, net: packNet(), zone: rle(W.zone), tree: rle(wood), burnt: rle(W.burnt), own: [...W.own], h: [...edits].flatMap(([k, v]) => [k, Math.round(v * 100) / 100]), b: [...C2.b.values()].map((b) => [b.id, b.s || b.z, b.o ? r3(b.x) : b.x, b.o ? r3(b.y) : b.y, b.o ? r3(b.rot) : b.rot, b.lv, b.v, r1(b.pop), r1(b.job), r1(b.hap), b.ab ? 1 : 0, r1(b.bt), b.w, b.d, ...b.o ? [1] : []].join()).join(";") };
 }
 
 var PRE = "brightwater.save.";
@@ -58,6 +61,11 @@ async function connect() {
 }
 
 var busy = {};
+// The cloud copy has a size limit, so a save too long for it is zipped first.
+var LIMIT = 25e4;
+var through = async (bytes, s) => new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(s)).arrayBuffer());
+var zip = async (t) => "gz:" + b64(await through(new TextEncoder().encode(t), new CompressionStream("gzip")));
+var unzip = async (t) => t.startsWith("gz:") ? new TextDecoder().decode(await through(ub64(t.slice(3)), new DecompressionStream("gzip"))) : t;
 
 async function save(slot, s = pack()) {
   let ok = false;
@@ -67,11 +75,14 @@ async function save(slot, s = pack()) {
     ok = true;
   } catch {
   }
-  if (cloud && !busy[slot] && txt.length < 25e4) {
+  if (cloud && !busy[slot]) {
     busy[slot] = 1;
     try {
-      await cloud.collection(base).doc("slot-" + slot).set({ ...meta(s), data: txt });
-      ok = true;
+      const data = txt.length < LIMIT ? txt : await zip(txt);
+      if (data.length < LIMIT) {
+        await cloud.collection(base).doc("slot-" + slot).set({ ...meta(s), data });
+        ok = true;
+      }
     } catch {
     }
     busy[slot] = 0;
@@ -95,11 +106,11 @@ async function list() {
     const q = await Promise.race([cloud.collection(base).get(), new Promise((_, r) => setTimeout(r, 6e3))]);
     for (const d of q.docs) {
       const m = d.data(), k = d.id.replace("slot-", "");
-      if (SLOTS.includes(k) && (!out[k] || out[k].at < m.at)) out[k] = { name: m.name, pop: m.pop, day: m.day, at: m.at, map: m.map, get: () => JSON.parse(m.data) };
+      if (SLOTS.includes(k) && (!out[k] || out[k].at < m.at)) out[k] = { name: m.name, pop: m.pop, day: m.day, at: m.at, map: m.map, get: async () => JSON.parse(await unzip(m.data)) };
     }
   } catch {
   }
   return out;
 }
 
-export { KEYS2, SLOTS, connect, edits, list, pack, save, unrle };
+export { zip, unzip, KEYS2, SLOTS, connect, edits, list, pack, save, unrle };
