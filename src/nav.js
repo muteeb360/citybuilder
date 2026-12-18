@@ -8,6 +8,7 @@ import { ROADS } from "./roadinfo.js";
 import { along, channel, high, land, list, net, walled } from "./net.js";
 import { S } from "./catalog.js";
 import { C2 } from "./city.js";
+import { rails } from "./rail.js";
 
 // Sizes of ship. need: tiles of open water to each side of the middle; under: lowest bridge they fit beneath;
 // beam: half their width; len: half their length.
@@ -47,7 +48,7 @@ function survey() {
     if (wide[i]) wide[i] = Math.min(wide[i], at(x + 1, y) + 1, at(x, y + 1) + 1, at(x + 1, y + 1) + 1.4, at(x - 1, y + 1) + 1.4);
   }
   const p = {};
-  for (const s of list) if (s.k === 1) {
+  for (const s of [...list, ...rails]) if (s.k === 1) {
     const r = ROADS[s.t].tw + 0.5;
     for (let d = 0; d <= s.g.L; d += 0.5) {
       along(s.g, d, p);

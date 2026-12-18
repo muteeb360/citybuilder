@@ -11,7 +11,8 @@ import { along, curveTable, channel, high, land, list, nearest, net, nodeNear, r
 import { LINES, ROADS, WAYS } from "./roadinfo.js";
 import { joint, lineAt } from "./grid.js";
 import { HUE, clearLines, drawLines } from "./lines.js";
-import { arcTo, buildCut, buildRing, buildRoad, buildUpgrade, heading, lift, planCut, planRing, planRoad, planUpgrade, snap as snapRoad, toggleLights, undoNet, buildFill, buildWay, planFill, planWay, snapWay, wayHeading, buildLine, cutLine, planLine, snapLine } from "./lay.js";
+import { arcTo, buildCut, buildRing, buildRoad, buildUpgrade, heading, lift, planCut, planRing, planRoad, planUpgrade, snap as snapRoad, toggleLights, undoNet, buildFill, buildWay, planFill, planWay, snapWay, wayHeading, buildLine, cutLine, planLine, snapLine, buildRail, planRail, railHeading, snapRail } from "./lay.js";
+import { isRail, rails, railed } from "./rail.js";
 import { berth, ferryLines, sideOf } from "./nav.js";
 import { perfFrame, perfOn, showPerf } from "./perf.js";
 import { fresh, govern, onStep } from "./smooth.js";
@@ -245,6 +246,7 @@ function doUndo() {
   if (!u) return;
   if (u.nu) {
     undoNet(u.nu);
+    for (const [s, x, y, rot, o] of u.nu.back || []) if (!canPlace(s, x, y, rot, o) || canPlace(s, x, y, rot, o) === "Not enough money") place(s, x, y, rot, true, o);
     rp = [];
     hovD = true;
   }
@@ -280,7 +282,8 @@ function setTool(t) {
   showTiles(null);
   showRoad(null);
   cost(null);
-  if (t?.k === "road" && t.way === void 0 && t.line === void 0) G2.road.m === "up" && (t.up = true);
+  if (t?.k === "road" && isRail(t.t) && (G2.road.m === "up" || G2.road.m === "ring")) G2.road.m = "line"; // tracks have no upgrade or roundabout
+  else if (t?.k === "road" && t.way === void 0 && t.line === void 0) G2.road.m === "up" && (t.up = true);
   R.gridT = t ? t.k === "road" || t.k === "place" || t.k === "land" ? 0.8 : 1 : 0;
   R.zoneT = t && (t.k === "zone" || t.k === "road" || t.k === "place") ? 1 : 0;
   if (t?.k === "place") {
@@ -378,6 +381,7 @@ var strip = (s, col, a, b) => ({ g: s.g, tw: ROADS[s.t].tw, col, a, b, h: (d) =>
 
 function roadSet(k, v) {
   const r = G2.road;
+  if (k === "m") sure = "";
   if (k === "lv") v = clamp(v, -1, 3);
   if (k === "m" && v !== r.m) rp = [];
   r[k] = v;
@@ -572,6 +576,13 @@ function lineUp(p, moved) {
 function roadPoint(p) {
   const u = p.wx + HALF, v = p.wz + HALF, r = G2.road, t = r.m === "ring" ? r.big ? 11 : 10 : G2.tool.t, free = keys.has("shift"), g = r.grid && !free;
   const deck = p.wy !== void 0 && p.wy > softLand(u, v, 0.5) + 0.25;
+  if (isRail(t)) {
+    if (r.lv && !deck) {
+      const q = snapRail(u, v, false, Math.max(0.1, softLand(u, v)) + lift(r.lv));
+      if (q.node) return q;
+    }
+    return snapRail(u, v, g, deck ? p.wy : softLand(u, v));
+  }
   if (r.lv && !deck) {
     // a road end in the air or underground is easy to miss: look for one at the height being built
     const q = snapRoad(u, v, t, false, Math.max(0.1, softLand(u, v)) + lift(r.lv));
@@ -583,6 +594,18 @@ function roadPoint(p) {
 function roadPlan(b) {
   const r = G2.road, t = G2.tool.t, a = rp[0];
   let c = null;
+  if (isRail(t)) {
+    // a track always leaves a track it joins in line with it
+    if (r.m === "curve" && rp.length > 1) return planRail(a, rp[1], b, t, r.lv);
+    const d = railHeading(a, b) || (r.m === "flow" ? null : null);
+    if (!d) return planRail(a, null, b, t, r.lv);
+    const ex = b.x - a.x, ey = b.y - a.y, l = Math.hypot(ex, ey) || 1;
+    if (Math.abs(ex / l * d.y - ey / l * d.x) < 0.01 && ex * d.x + ey * d.y > 0) return planRail(a, null, b, t, r.lv);
+    c = arcTo(a, d, b);
+    const o = planRail(a, c, b, t, r.lv);
+    if (!c) o.why ||= "Trains cannot turn back on themselves";
+    return o;
+  }
   if (r.m === "curve") {
     if (rp.length < 2) return planRoad(a, null, b, t, r.lv);
     c = rp[1];
@@ -603,7 +626,7 @@ function roadHover(p) {
   if (G2.tool.way !== void 0) return wayHover(p);
   const r = G2.road, t = G2.tool;
   rplan = null;
-  const under = list.filter((s) => s.k === 2).map((s) => strip(s, [0.35, 0.55, 0.95]));
+  const under = [...list, ...rails].filter((s) => s.k === 2).map((s) => strip(s, [0.35, 0.55, 0.95]));
   if (!p?.in) {
     showRoad(under);
     showTiles(null);
@@ -611,6 +634,14 @@ function roadHover(p) {
     return;
   }
   const u = p.wx + HALF, v = p.wz + HALF;
+  if (r.m === "lights") {
+    const n = nodeNear(u, v, 0.9, (q) => q.kind === "cross" && q.ctl > 0 && q.ctl < 4 && q.arms.filter((a) => a.T.b || a.end).length > 1);
+    rplan = n ? { lights: n, cost: n.ctl === 1 ? 0 : 150, why: "" } : null;
+    showRoad(under, n && { x: n.x, y: n.y, h: n.h, r: 0.6, col: [1, 0.85, 0.3] });
+    showTiles(null);
+    cost(rplan?.cost ?? null, n ? n.ctl === 1 ? "Click to take the traffic lights down" : "Click to put up traffic lights" : "Point at a junction", px, py);
+    return;
+  }
   if (r.m === "up") {
     const n = nodeNear(u, v, 0.4, (q) => q.kind === "cross" && q.ctl > 0 && q.ctl < 4 && q.arms.filter((a) => a.T.b || a.end).length > 1);
     if (n) {
@@ -626,10 +657,11 @@ function roadHover(p) {
       cost(null);
       return;
     }
-    const o = rplan = planUpgrade(hit.seg, t.t), same = o.why === "same";
-    showRoad([...under, strip(o.segs[0], same ? DIM : o.why ? NO : OK)]);
+    const o = rplan = planUpgrade(hit.seg, t.t), same = o.why === "same", keep = o.raze.filter((b) => b.s), zn = o.raze.length - keep.length;
+    showRoad([...under, ...o.segs.map((s) => strip(s, same ? DIM : o.why ? NO : keep.length ? [1, 0.7, 0.25] : OK))]);
     razeTiles(o);
-    same ? cost(0, "Already " + (/^[aeiou]/i.test(ROADS[t.t].name) ? "an " : "a ") + ROADS[t.t].name.toLowerCase(), px, py) : cost(o.cost, o.why || (o.flip ? "Click to turn it round" : ""), px, py);
+    const what = [zn && `${zn} building${zn > 1 ? "s" : ""} will go`, keep.length && `${[...new Set(keep.map((b) => S[b.s].n))].join(", ")} will be pulled down. Click twice to go ahead`].filter(Boolean).join(". ");
+    same ? cost(0, "Already " + (/^[aeiou]/i.test(ROADS[t.t].name) ? "an " : "a ") + ROADS[t.t].name.toLowerCase(), px, py) : cost(o.cost, o.why || (o.flip ? "Click to turn it round" : what), px, py);
     return;
   }
   const b = roadPoint(p), H = b.h ?? Math.max(0, softLand(b.x, b.y)) + lift(r.lv);
@@ -673,7 +705,7 @@ function roadDown(p) {
     return;
   }
   const m = G2.road.m;
-  if (m === "up" || m === "ring") {
+  if (m === "up" || m === "ring" || m === "lights") {
     roadHover(p);
     return;
   }
@@ -687,12 +719,21 @@ function roadUp(p, moved) {
   if (G2.tool.way !== void 0) return wayUp(p, moved);
   const r = G2.road;
   if (!p?.in) return;
-  if (r.m === "up" || r.m === "ring") {
+  if (r.m === "up" || r.m === "ring" || r.m === "lights") {
     if (moved && touch2) return;
     roadHover(p);
     const o = rplan;
     if (!o || o.why === "same") return;
     if (roadFail(o)) return;
+    // special buildings in the way: only on a second click
+    const keep = o.raze?.filter((b) => b.s) || [], key = keep.map((b) => b.id).join() + ":" + (o.segs?.[0]?.id ?? "");
+    if (keep.length && sure !== key) {
+      sure = key;
+      const names = [...new Set(keep.map((b) => "the " + S[b.s].n.toLowerCase()))];
+      toast(`Click again to upgrade and pull down ${names.length > 1 ? names.slice(0, -1).join(", ") + " and " + names.at(-1) : names[0]}.`, "warn", "tool");
+      return;
+    }
+    sure = "";
     finishRoad(o, o.lights ? toggleLights(o.lights) : r.m === "up" ? buildUpgrade(o) : buildRing(o));
     return;
   }
@@ -715,6 +756,14 @@ function roadUp(p, moved) {
     return;
   }
   const drag2 = rnew && moved, to = o.segs[o.segs.length - 1];
+  if (o.rail) {
+    finishRoad(o, buildRail(o));
+    const n = [...net.rn.values()].find((q) => Math.hypot(q.x - to.B.p.x, q.y - to.B.p.y) < 0.2 && Math.abs(q.h - to.hb) < 0.4);
+    rp = drag2 || !n || n.arms.length > 1 ? [] : [{ x: n.x, y: n.y, h: n.h, node: n, rail: 1 }];
+    rnew = false;
+    hovD = true;
+    return;
+  }
   finishRoad(o, buildRoad(o));
   // carry on from the end, unless it ran into another road
   const end = { x: to.B.p.x, y: to.B.p.y, h: to.hb }, n = [...net.n.values()].find((q) => Math.hypot(q.x - end.x, q.y - end.y) < 0.2 && Math.abs(q.h - end.h) < 0.4);
@@ -723,6 +772,7 @@ function roadUp(p, moved) {
   hovD = true;
 }
 
+var sure = "";
 function roadFail(o) {
   if (!o.why) return false;
   toast(o.why, "warn", "tool");
@@ -1423,7 +1473,11 @@ var GOALS = [
   ["Run a works that turns raw materials into goods", () => cnt(["furniture", "foodworks", "steel", "electronics"]), 1e4, "trade"],
   ["Put boats on the water: a fishing harbour, or two ferry stops", () => Math.max(cnt("fishery"), ferryLines([...C2.b.values()].filter((b) => b.s === "ferry" && b.bt >= 1)).length), 4e3, "port"],
   ["Open a cargo harbour and trade by sea", () => W.gen?.type === "desert" || W.gen?.type === "lake" || W.map === "lake" ? 1 : cnt("harbour"), 12e3, "port"],
-  ["Strike oil: drill an oil well over a dark patch in the Underground view", () => cnt("oilwell") + cnt("oilrig"), 9e3, "trade"]
+  ["Strike oil: drill an oil well over a dark patch in the Underground view", () => cnt("oilwell") + cnt("oilrig"), 9e3, "trade"],
+  ["Open a railway: two stations joined by track", () => {
+    const B = [...C2.b.values()].filter((b) => b.s && S[b.s].stop).map((b) => (b.st = S[b.s].stop, b)), ok = railed(B).ok;
+    return B.filter((b) => b.s === "station" && ok.has(b.id)).length / 2;
+  }, 15e3, "transit"]
 ];
 
 function goals() {

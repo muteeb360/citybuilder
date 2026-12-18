@@ -7,6 +7,7 @@ import { LEVELS, S, ZONES } from "./catalog.js";
 import { along, gate, list, nearest, net, route } from "./net.js";
 import { berthOf, ferryLines } from "./nav.js";
 import { commuted, economy, reseed } from "./econ.js";
+import { railed } from "./rail.js";
 import { C2, F32, access, avg, call, capOf, curved, dirty, earn, ev, f, facing, freeOk, ignite, live, monthly, put2, removeB, tier, warned } from "./city.js";
 
 var R2 = rng(1);
@@ -129,6 +130,8 @@ function bySea(a, b) {
   return null;
 }
 
+var stations = () => [...C2.b.values()].filter((b) => b.s && S[b.s].stop && live(b)).map((b) => (b.st = S[b.s].stop, b));
+export { stations };
 function coverage() {
   for (const k of ["fire", "police", "health", "edu1", "edu2", "edu3", "transit", "park"]) f[k].fill(0);
   const by = {}, sails = new Set();
@@ -136,6 +139,7 @@ function coverage() {
   for (const l of ferries) sails.add(l.a.id).add(l.b.id);
   for (const b of C2.b.values()) if (b.s && live(b)) {
     if (b.s === "ferry" && !sails.has(b.id)) continue; // one stop alone takes nobody anywhere
+    if (S[b.s].stop && !railed(stations()).ok.has(b.id)) continue;
     const c = S[b.s], fund = (C2.eco.fund[c.c] ?? 100) / 100, ok = b.pw && b.wa ? 1 : 0.35;
     if (c.cov) {
       const k = b.s;
@@ -552,7 +556,7 @@ function dayTick() {
         b.job += clamp((b.pw && b.wa ? n : n * 0.3) * clamp(emp * 1.15, 0.15, 1) - b.job, -n * 0.02, n * 0.03);
         jobs.I += b.job;
         if ((d + b.id) % 4 === 0) {
-          const pr = S[b.s].rig ? b.piped ? b.job < n * 0.4 && b.age > 40 ? "workers" : "" : "pipe" : !b.net || S[b.s].make && b.net !== far && !quays.some((q) => q.net === b.net) ? "road" : S[b.s].dock && !berthOf(b).ok ? "sea" : !b.pw ? "power" : !b.wa ? "water" : b.job < n * 0.4 && b.age > 40 ? "workers" : "";
+          const pr = S[b.s].rig ? b.piped ? b.job < n * 0.4 && b.age > 40 ? "workers" : "" : "pipe" : S[b.s].stop && !railed(stations()).ok.has(b.id) ? S[b.s].stop > 1 ? "freight" : "rail" : !b.net || S[b.s].make && b.net !== far && !quays.some((q) => q.net === b.net) ? "road" : S[b.s].dock && !berthOf(b).ok ? "sea" : !b.pw ? "power" : !b.wa ? "water" : b.job < n * 0.4 && b.age > 40 ? "workers" : "";
           b.age = (b.age || 0) + 1;
           if (pr !== b.prob) {
             b.prob = pr;

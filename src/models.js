@@ -878,6 +878,22 @@ var M_ = {
     for (let i = 0; i < 4; i++) g.box(0.95 + (i % 2) * 0.28, i > 1 ? 0.13 : 0, 0.75, 0.13, 0.13, 0.34, R3.pick(C), { fx: F.METAL, fh: 0.13, cw: 0.05 });
     sign(g, -0.2, 0.43, 0.03, 0.8, 0.09, "#6fb1ff");
   },
+  // a goods yard: tracks along the back (-z), a crane over them, containers, and the street in front (+z)
+  freight(g) {
+    const C = ["#b5523a", "#2f6d8c", "#c9922e", "#4f7f5a", "#8a3f6a", "#d9d6cc"], R3 = rng(5);
+    lot(g, 4, 2, "#8d8a80", 0);
+    g.box(0, 0, -0.62, 3.94, 0.06, 0.7, "#a9a598");
+    for (let i = 0; i < 9; i++) for (let j = 0; j < 1 + (i % 3 === 0 ? 1 : 0); j++) g.box(-1.75 + i * 0.4, 0.06 + j * 0.13, -0.45 + (i % 2) * 0.22, 0.36, 0.12, 0.16, R3.pick(C), { fx: F.METAL, fh: 0.12, cw: 0.06 });
+    // a gantry crane on legs
+    for (const x of [-0.5, 1.1]) for (const z of [-0.98, 0.0]) g.box(x, 0, z, 0.05, 0.62, 0.05, "#e0b43a", { keep: 1 });
+    for (const x of [-0.5, 1.1]) g.box(x, 0.6, -0.49, 0.06, 0.06, 1.04, "#e0b43a", { keep: 1 });
+    g.box(0.3, 0.62, -0.49, 1.7, 0.05, 0.08, "#e0b43a", { keep: 1 });
+    g.box(0.3, 0.52, -0.7, 0.14, 0.09, 0.12, "#3a3f42");
+    g.box(-1.3, 0, 0.45, 1.1, 0.32, 0.6, "#e7e2d6", { fx: F.WIN, fh: 0.32, cw: 0.2, top: "#6f7478" });
+    g.box(0.9, 0, 0.5, 1.6, 0.36, 0.5, "#c9cfd1", { fx: F.METAL, fh: 0.36, cw: 0.12, top: "#7d8589" });
+    for (const x of [0.3, 1.5]) g.at(x, 5e-3, 0.88, 1.57, () => vehicle.truck(g));
+    sign(g, -1.3, 0.24, 0.76, 0.6, 0.08, "#e0b43a");
+  },
   // oil
   oilwell(g) {
     lot(g, 1, 1, "#97907d", 0);
@@ -1459,6 +1475,28 @@ var M_ = {
     g.tree(-0.36, 0.34, 0.9);
     bench(g, -0.1, 0.42);
   },
+  // the platform along the back (-z), where the track runs; the street in front (+z)
+  station(g) {
+    lot(g, 4, 2, "#b8b2a4", 0);
+    g.box(0, 0, -0.68, 3.94, 0.09, 0.62, "#c9c3b4", { top: "#cfc9ba" });
+    g.box(0, 0.09, -0.97, 3.94, 3e-3, 0.04, "#f2c230");
+    // canopy on posts
+    for (let i = 0; i < 7; i++) g.box(-1.65 + i * 0.55, 0.09, -0.62, 0.035, 0.36, 0.035, "#4e5a60", { keep: 1 });
+    g.box(0, 0.45, -0.7, 3.7, 0.035, 0.5, "#6f8f97", { top: "#d9dcd8" });
+    g.box(0, 0.45, -0.94, 3.7, 0.07, 0.02, "#2f6d8c");
+    for (const x of [-1.2, -0.2, 0.8]) bench(g, x, -0.55);
+    for (const x of [-1.45, 0.3, 1.5]) sign(g, x, 0.32, -0.9, 0.22, 0.06, "#ffffff");
+    // the hall
+    g.box(0, 0, 0.1, 1.6, 0.5, 0.75, "#d9c7a6", { fx: F.SHOP, cw: 0.18, fh: 0.5 });
+    g.gable(0, 0.5, 0.1, 1.7, 0.24, 0.85, "#8c4a3a", { wall: "#d9c7a6" });
+    g.box(0, 0.5, 0.49, 0.26, 0.26, 0.04, "#d9c7a6");
+    g.box(0, 0.56, 0.515, 0.15, 0.15, 0.01, "#f4f1e8");
+    g.box(0, 0.63, 0.522, 0.01, 0.06, 4e-3, "#26313a");
+    for (const s of [-1, 1]) g.box(s * 1.35, 0, 0.15, 0.9, 0.3, 0.55, "#e7dcc6", { fx: F.WIN, cw: 0.15, fh: 0.3, top: "#8c4a3a" });
+    sign(g, 0, 0.42, 0.49, 0.7, 0.08, "#2f6d8c");
+    g.box(0, 2e-3, 0.75, 1.2, 4e-3, 0.4, "#9c978b");
+    for (const x of [-1.7, 1.7]) g.tree(x, 0.75, 0.9);
+  },
   airport(g) {
     lot(g, 7, 4, "#8fa262");
     g.box(0, 2e-3, 1.2, 6.8, 6e-3, 0.7, "#45484a");
@@ -1935,6 +1973,40 @@ var vehicle = {
     g.box(-0.34, -0.1, 0, 0.06, 0.17, 0.06, "#a63a27", { keep: 1 });
     g.box(-0.355, -0.34, 0, 0.012, 0.25, 0.012, "#3a3f42");
     g.box(0.31, -0.16, 0, 0.09, 0.2, 0.1, "#3a3f42", { keep: 1 });
+  },
+  // trains point along +z; 0 is the top of the rails. A coach is 0.95 long.
+  loco(g) {
+    const R = "#c23b2a", W2 = "#f1efe8";
+    g.box(0, -0.06, 0, 0.26, 0.06, 0.9, "#2b2d2f", { keep: 1 });
+    g.box(0, 0, -0.06, 0.3, 0.3, 0.8, R, { fx: F.METAL, cw: 0.1, fh: 0.3, top: "#5b5f62", keep: 1 });
+    g.box(0, 0.11, -0.06, 0.302, 0.05, 0.8, W2, { keep: 1 });
+    // the cab, with a sloping nose
+    g.quad([-0.15, 0.3, 0.34], [0.15, 0.3, 0.34], [0.15, 0.08, 0.47], [-0.15, 0.08, 0.47], "#1d2a33");
+    g.box(0, 0, 0.405, 0.3, 0.08, 0.13, R, { keep: 1 });
+    for (const s of [-1, 1]) g.quad([s * 0.15, 0.3, 0.34], [s * 0.15, 0.08, 0.47], [s * 0.15, 0.08, 0.34], [s * 0.15, 0.3, 0.34], R);
+    for (const x of [-0.08, 0.08]) g.box(x, 0.05, 0.47, 0.04, 0.025, 0.01, "#fff6c0", { fx: F.LAMP });
+    g.box(0, 0.3, -0.1, 0.16, 0.03, 0.3, "#3a3f42");
+  },
+  coach(g) {
+    g.box(0, -0.06, 0, 0.26, 0.06, 0.9, "#2b2d2f", { keep: 1 });
+    g.box(0, 0, 0, 0.3, 0.28, 0.9, "#eceae4", { fx: F.WIN, cw: 0.11, fh: 0.28, top: "#9aa0a3", keep: 1 });
+    g.box(0, 0.035, 0, 0.302, 0.04, 0.9, "#c23b2a", { keep: 1 });
+    g.box(0, 0.28, 0, 0.24, 0.025, 0.86, "#b5bbbe");
+  },
+  wagon(g) {
+    const C = ["#b5523a", "#2f6d8c", "#c9922e", "#4f7f5a"];
+    g.box(0, -0.06, 0, 0.26, 0.06, 0.9, "#2b2d2f", { keep: 1 });
+    g.box(0, 0, 0, 0.28, 0.04, 0.92, "#4b4f52", { keep: 1 });
+    g.box(0, 0.04, 0.22, 0.27, 0.24, 0.44, C[0], { fx: F.METAL, fh: 0.24, cw: 0.06, keep: 1 });
+    g.box(0, 0.04, -0.23, 0.27, 0.24, 0.42, C[1], { fx: F.METAL, fh: 0.24, cw: 0.06, keep: 1 });
+  },
+  // a level crossing: the post, and the arm that swings down from its top
+  gatepost(g) {
+    g.box(0, 0, 0, 0.04, 0.22, 0.04, "#e9e6dd", { keep: 1 });
+    g.box(0, 0.12, 0.022, 0.07, 0.05, 0.01, "#d8402a", { fx: F.LAMP });
+  },
+  gatearm(g) {
+    for (let i = 0; i < 5; i++) g.box(0.05 + i * 0.1, -0.012, 0, 0.1, 0.024, 0.018, i % 2 ? "#f4f2ec" : "#d8402a", { keep: 1 });
   },
   blade(g) {
     for (let i = 0; i < 3; i++) {

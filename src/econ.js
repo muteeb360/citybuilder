@@ -10,6 +10,7 @@ import { GOODS, MARKET, S, TOWNS } from "./catalog.js";
 import { gate, list } from "./net.js";
 import { berthOf, waters } from "./nav.js";
 import { groups, links } from "./grid.js";
+import { railed } from "./rail.js";
 import { C2, avg, call, dirty, earn, live, monthly, poolAt } from "./city.js";
 
 let R = rng(3);
@@ -103,7 +104,8 @@ function society(homes) {
   // visitors come for the sights, and stay away from smoke, crime and jams
   const charm = clamp(0.72 + a.park * 0.4 + (C2.happy - 50) * 0.008 - a.pol * 1.3 - a.crime * 0.7 - clamp(80 - C2.flow, 0, 60) * 0.004 - e.toll * 0.03, 0.2, 1.4);
   e.charm = charm;
-  e.tour = go(e.tour, (e.sights || 0) * lerp(1, charm, e.in) * lerp(1, e.cyc, 0.5), 130);
+  const byTrain = [...C2.b.values()].filter((b) => b.s === "station" && b.st && railed([...C2.b.values()].filter((q) => q.st)).out.has(b.id)).length;
+  e.tour = go(e.tour, (e.sights || 0) * lerp(1, charm, e.in) * lerp(1, e.cyc, 0.5) * (1 + Math.min(0.3, byTrain * 0.12)), 130);
   C2.tour = e.tour;
 }
 
@@ -151,7 +153,7 @@ function trade() {
     if (c.make || c.earn) plants.push([b, c]);
     store += c.store || 0;
   }
-  const depot = has.depot, cap = 300 + (depot || 0) * 900 + (has.harbour || 0) * 1500, made = {}, wants = {}, due = new Set(e.deals.map((o) => o.g)); // goods promised to another town are not used up at home
+  const depot = has.depot, cap = 300 + (depot || 0) * 900 + (has.harbour || 0) * 1500 + (has.freight || 0) * 1200, made = {}, wants = {}, due = new Set(e.deals.map((o) => o.g)); // goods promised to another town are not used up at home
   // harbours at work: ships take what trucks would, at better prices and in bigger loads
   const ports = new Set();
   let big = 0;
@@ -167,7 +169,17 @@ function trade() {
   for (const [k, g] of gang) if (k[0] === "r" && (+k.slice(1) === way || ports.has(+k.slice(1)))) exits.add(g);
   // oil, fuel and plastics can wait in tanks for a better price
   const roomFor = (g) => cap + (g === "oil" || g === "fuel" || g === "plastics" ? store : 0);
-  const ship = Math.min(1, big), open = way || ports.size, full = depot || ship > 0.3;
+  // freight terminals that trains can reach from the region: like a small harbour each
+  const R2 = railed([...C2.b.values()].filter((b) => b.s && S[b.s].stop && live(b)).map((b) => (b.st = S[b.s].stop, b)));
+  let rail = 0;
+  for (const b of C2.b.values()) if (b.s === "freight" && b.net && R2.out.has(b.id)) {
+    const n = clamp(b.job / S.freight.jobs, 0, 1) * (b.pw && b.wa ? 1 : 0.15);
+    b.eff = n;
+    rail += n;
+    if (n > 0.05) ports.add(b.net);
+  }
+  e.rail = rail;
+  const ship = Math.min(1, big + rail * 0.5), open = way || ports.size, full = depot || ship > 0.3;
   e.ports = big;
   e.port = go(e.port || 0, ship, 30);
   // raw materials first, then the works that use them

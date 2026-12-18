@@ -145,13 +145,13 @@ function openCat(k) {
   if (k === "roads") h = [1, 4, 2, 5, 6, 8, 3, 9, 7].map((i) => ROADS[i]).map((r) => card("road", r.id, r.name, money(r.cost) + " a tile", roadPic(r.id), r.lvl || 0, 0, r.text)).join("");
   else if (k === "zones") h = ZONES.slice(1).map((z, i) => card("zone", i + 1, z.name, z.den, `<i class="zp" style="--z:${ZCOL[i + 1]}">${zonePic(i + 1)}</i>`, z.lvl, 0, z.text)).join("") + card("zone", 0, "Clear zone", "removes zoning", `<i class="zp" style="--z:#c9cfcc">${ic2("close", 30)}</i>`, 0, 0, "Erase zoning from empty land.");
   else if (k === "land") h = card("area", 1, "Buy district", money(areaPrice()), ic2("zones", 38), 0, 0, "Expand onto neighbouring land.") + [["tree", "Plant trees", "§12 a tile", "parks"], ["up", "Raise land", "§35 a tile", "land"], ["down", "Lower land", "§35 a tile", "water"], ["flat", "Level land", "§35 a tile", "menu"]].map((a) => card("land", a[0], a[1], a[2], ic2(a[3], 38), 0, 0, { tree: "Soaks up smoke and lifts land value.", up: "Hold to build hills.", down: "Dig below sea level to make water.", flat: "Smooths slopes to the height where you start." }[a[0]])).join("") + [["meteor", "Meteor"], ["tornado", "Tornado"], ["quake", "Earthquake"]].map((a) => card("disaster", a[0], a[1], "disaster", ic2("disaster", 38), 0, 0, "Cause trouble on purpose. Cannot be undone.")).join("");
-  else h = (k === "port" ? WAYS.slice(1).map((w) => card("way", w.id, w.name, money(w.cost) + " a tile", wayPic(w), w.lvl || 0, 0, w.text)).join("") + card("way", 0, "Fill in", "a river or canal you dug", ic2("close", 34), 0, 0, "Turns a river or canal you dug back into land.") : "") + Object.entries(S).filter(([, s]) => s.c === k).map(([id, s]) => card("svc", id, s.n, money(s.cost), thumbs[id] ? `<img alt="" src="${thumbs[id]}">` : `<img alt="" data-t="${id}">`, s.lvl, s.cost, s.t)).join("");
+  else h = (k === "transit" ? [12, 13].map((i) => ROADS[i]).map((r) => card("road", r.id, r.name, money(r.cost) + " a tile", railPic(r), r.lvl || 0, 0, r.text)).join("") : "") + (k === "port" ? WAYS.slice(1).map((w) => card("way", w.id, w.name, money(w.cost) + " a tile", wayPic(w), w.lvl || 0, 0, w.text)).join("") + card("way", 0, "Fill in", "a river or canal you dug", ic2("close", 34), 0, 0, "Turns a river or canal you dug back into land.") : "") + Object.entries(S).filter(([, s]) => s.c === k).map(([id, s]) => card("svc", id, s.n, money(s.cost), thumbs[id] ? `<img alt="" src="${thumbs[id]}">` : `<img alt="" data-t="${id}">`, s.lvl, s.cost, s.t)).join("");
   if (LINEUP[k]) {
     // pipelines come after the wells and rigs they join
     const L = LINEUP[k].map((i) => LINES[i]).map((l) => card("grid", l.id, l.n, money(l.cost) + " a tile", linePic(l), l.lvl || 0, 0, l.text)).join("") + card("grid", 0, "Take away", "a pipeline", ic2("close", 34), 0, 0, "Click an oil pipeline to take it away.");
     h = k === "trade" ? h.replace(/(<button class="card" data-a="svc" data-v="refinery")/, L + "$1") : h + L;
   }
-  $2("#tray").innerHTML = `${k === "roads" || LINEUP[k] || k === "port" ? '<div id="rb"></div>' : ""}<div class="row">${h}</div><p id="tip"></p>`;
+  $2("#tray").innerHTML = `${k === "roads" || LINEUP[k] || k === "port" || k === "transit" ? '<div id="rb"></div>' : ""}<div class="row">${h}</div><p id="tip"></p>`;
   $2("#tray").hidden = false;
   // the legend of a view sits just above the tray, however tall that is
   sized ||= new ResizeObserver(([e]) => e.target.offsetHeight && document.documentElement.style.setProperty("--tray", e.target.offsetHeight + "px"));
@@ -162,14 +162,14 @@ function openCat(k) {
     thumbs[im.dataset.t] = u;
     im.src = u;
   }));
-  const t = { roads: "Click or drag to lay a road.", zones: "Drag a box beside a street. Buildings arrive when there is demand.", land: "Expand, plant and shape the land.", port: "Dig rivers and canals, or open a harbour. Harbours must stand on the water and touch a road." }[k];
+  const t = { roads: "Click or drag to lay a road.", zones: "Drag a box beside a street. Buildings arrive when there is demand.", land: "Expand, plant and shape the land.", port: "Dig rivers and canals, or open a harbour. Harbours must stand on the water and touch a road.", transit: "Lay a railway, then put stations along it with a street in front. A track run to the edge of the map joins the region." }[k];
   tipD = t || "Pick a building, then click a spot that touches a street.";
   tip(tipD);
   if (k === "roads") {
     setTool({ k: "road", t: 1 });
     roadBar();
   }
-  if (k === "port" || LINEUP[k]) roadBar();
+  if (k === "port" || k === "transit" || LINEUP[k]) roadBar();
 }
 
 var tipD = "";
@@ -204,10 +204,20 @@ var roadPic = (t) => {
 };
 
 // drawing modes, height and snapping for the road tools
-var MODES = [["line", "Straight", "M4 20 20 4", "Click to start, click to finish. The next stretch carries on from there."], ["curve", "Curve", "M4 20C4 8 10 4 20 4", "Three clicks: the start, the way it should bend, the end."], ["flow", "Follow", "M3 20h6c7 0 5-14 12-14", "Carries on smoothly from the end of another road, or peels off the side of one like a slip road."], ["ring0", "Roundabout", "M12 6a6 6 0 1 0 .01 0M12 2v4M12 18v4", "Click a crossing to turn it into a roundabout. No lights, no waiting."], ["ring1", "Big roundabout", "M12 4a8 8 0 1 0 .01 0M12 8a4 4 0 1 0 .01 0", "Two lanes round a planted middle, for avenues."], ["up", "Upgrade", "M12 20V5M6 11l6-6 6 6", "Click a stretch of road to change it to the type picked below, or a junction to add or remove traffic lights."]];
+var MODES = [["line", "Straight", "M4 20 20 4", "Click to start, click to finish. The next stretch carries on from there."], ["curve", "Curve", "M4 20C4 8 10 4 20 4", "Three clicks: the start, the way it should bend, the end."], ["flow", "Follow", "M3 20h6c7 0 5-14 12-14", "Carries on smoothly from the end of another road, or peels off the side of one like a slip road."], ["ring0", "Roundabout", "M12 6a6 6 0 1 0 .01 0M12 2v4M12 18v4", "Click a crossing to turn it into a roundabout. No lights, no waiting."], ["ring1", "Big roundabout", "M12 4a8 8 0 1 0 .01 0M12 8a4 4 0 1 0 .01 0", "Two lanes round a planted middle, for avenues."], ["up", "Upgrade", "M12 20V5M6 11l6-6 6 6", "Click a road to change the whole stretch between junctions to the type picked below. Buildings in the way are cleared."], ["lights", "Lights", "M9 3h6v18H9zM12 7h.01M12 12h.01M12 17h.01", "Click a junction to put up traffic lights, or to take them down again for give-way signs."]];
 var sized = null;
+var railPic = (T) => {
+  let h = '<path fill="#8fa26d" d="M0 0h88v60H0z"/>', y0 = T.tracks > 1 ? [21, 39] : [30];
+  h += `<path fill="#8a8277" d="M0 ${y0[0] - 13}h88v${y0.at(-1) - y0[0] + 26}H0z"/>`;
+  for (const y of y0) {
+    for (let x = 3; x < 88; x += 7) h += `<path fill="#a7a197" d="M${x} ${y - 9}h4v18h-4z"/>`;
+    h += `<path stroke="#3d3b39" stroke-width="2.4" d="M0 ${y - 5}h88M0 ${y + 5}h88"/>`;
+  }
+  return `<svg viewBox="0 0 88 60" width="88" height="60">${h}</svg>`;
+};
 var LINEUP = { trade: [6] };
 var linePic = () => '<svg viewBox="0 0 88 60" width="88" height="60"><path fill="#7fa356" d="M0 0h88v18H0z"/><path fill="#8a6f4e" d="M0 18h88v42H0z"/><path fill="none" stroke="#00000033" stroke-width="14" d="M-4 42h96"/><path fill="none" stroke="#8d5bc0" stroke-width="10" d="M-4 40h96"/><path fill="none" stroke="#ffffff66" stroke-width="2" d="M-4 37h96"/></svg>';
+var RAILHOW = { line: "Click to start, click to finish. From the end of a track it carries straight on, and from the side of one it branches off.", curve: "Three clicks: the start, the way it should bend, the end. Trains need wide curves.", flow: "Carries on smoothly from the end of a track, or branches off the side of one." };
 var WAYHOW = { line: "Click to start, click to finish. Roads in its way get a bridge.", curve: "Three clicks: the start, the way it should bend, the end.", flow: "Carries on smoothly from the end of another channel." };
 var wayPic = (w) => `<svg viewBox="0 0 88 60" width="88" height="60"><path fill="${w.wall ? "#b9b6ac" : "#7fa356"}" d="M0 0h88v60H0z"/>${w.wall ? `<path stroke="#d9d3c4" stroke-width="${12 + w.hw * 9}" d="M0 30h88"/><path stroke="#2d7d9c" stroke-width="${6 + w.hw * 9}" d="M0 30h88"/>` : `<path fill="none" stroke="#dcc894" stroke-width="${9 + w.hw * 6.500}" d="M-4 36c30-22 56 14 98-12"/><path fill="none" stroke="#2d7d9c" stroke-width="${3 + w.hw * 6.500}" d="M-4 36c30-22 56 14 98-12"/>`}</svg>`;
 var roadBar = () => {
@@ -218,6 +228,13 @@ var roadBar = () => {
     e.hidden = !on;
     e.innerHTML = `<div class="seg2"><button data-a="rg" aria-pressed="${G3.road.grid}" title="Keep ends to the tile grid (G). Hold Shift to place freely.">Snap to grid</button></div>`;
     if (on !== void 0) tip(on ? LINES[on].text + " Click to start, then click for each stretch." : "Click an oil pipeline to take it away.");
+    return;
+  }
+  if (cat === "transit") {
+    const on = G3.tool?.k === "road", m = ["curve", "flow"].includes(G3.road.m) ? G3.road.m : "line", lv = ["Tunnel", "Ground", "Bridge", "High bridge", "Highest"][G3.road.lv + 1];
+    e.hidden = !on;
+    e.innerHTML = `<div class="seg2" role="group" aria-label="How to draw">${MODES.slice(0, 3).map(([k, n, d, t]) => `<button data-a="rm" data-v="${k}" aria-pressed="${m === k}" title="${t}"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="${d}"/></svg>${n}</button>`).join("")}</div><div class="seg2" role="group" aria-label="Height"><button data-a="rl" data-v="-1" aria-label="Lower" title="Lower (Page Down)">−</button><output>${lv}</output><button data-a="rl" data-v="1" aria-label="Higher" title="Higher (Page Up)">+</button></div><div class="seg2"><button data-a="rg" aria-pressed="${G3.road.grid}" title="Keep ends to the tile grid (G). Hold Shift to place freely.">Snap to grid</button></div>`;
+    if (on) tip(ROADS[G3.tool.t].text + " " + RAILHOW[m]);
     return;
   }
   if (cat === "port") {
@@ -341,7 +358,7 @@ function inspect(b, quiet) {
   open("insp", h + `</div><footer><button class="btn red" data-a="raze-sel">Bulldoze${s ? " and recover " + money(s.cost * 0.25) : ""}</button></footer>`);
 }
 
-var PR = { road: "No street connection.", power: "No electricity.", water: "No running water.", trash: "Garbage is not being collected.", sewage: "Sewage is backing up.", workers: "Cannot find enough workers.", sad: "Close to moving out.", sea: "Ships cannot get here. The water must be wide enough, with no low bridge on the way to the open sea.", pipe: "Its oil has no way ashore. Lay an oil pipeline to a street or a works, or open a cargo harbour." };
+var PR = { road: "No street connection.", power: "No electricity.", water: "No running water.", trash: "Garbage is not being collected.", sewage: "Sewage is backing up.", workers: "Cannot find enough workers.", sad: "Close to moving out.", sea: "Ships cannot get here. The water must be wide enough, with no low bridge on the way to the open sea.", pipe: "Its oil has no way ashore. Lay an oil pipeline to a street or a works, or open a cargo harbour.", rail: "No trains yet. Join it by track to another station, or run the track to the edge of the map.", freight: "No trains yet. Run its track to the edge of the map, where the railway joins the region." };
 var prob = (b) => b.s && b.prob === "road" ? `<p class="al">${b.net === 0 ? PR.road : "Not joined by road to the highway, so its goods can not leave."}</p>` : b.prob === "sea" && b.s && berthOf(b).why ? `<p class="al">${berthOf(b).why.replace(/\.?$/, ".")}</p>` : b.prob && PR[b.prob] ? `<p class="al">${PR[b.prob]}</p>` : b.s && (!b.pw || !b.wa) ? `<p class="al">${b.pw ? PR.water : PR.power}</p>` : "";
 
 function hint2(b) {

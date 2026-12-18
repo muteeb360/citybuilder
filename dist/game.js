@@ -227,16 +227,16 @@
   var near = [];
   var deposits = (map, gen3, size) => {
     if (near[0] === map && near[1] === gen3 && near[2] === size) return near[3];
-    const key3 = gen3 ? size + JSON.stringify(gen3) : map;
-    if (!deps[key3]) deps[key3] = findOres(map, gen3, size);
-    near = [map, gen3, size, deps[key3]];
-    return deps[key3];
+    const key4 = gen3 ? size + JSON.stringify(gen3) : map;
+    if (!deps[key4]) deps[key4] = findOres(map, gen3, size);
+    near = [map, gen3, size, deps[key4]];
+    return deps[key4];
   };
   var findOres = (map, gen3, size) => {
-    const hf = size / 2, oy = hf - 64, at3 = surface(map, gen3, size), s = gen3 ? gen3.seed : MAPS[map].seed, r = rng(s * 977 + 5), L2 = [], flat = (x, y) => {
+    const hf = size / 2, oy = hf - 64, at4 = surface(map, gen3, size), s = gen3 ? gen3.seed : MAPS[map].seed, r = rng(s * 977 + 5), L2 = [], flat = (x, y) => {
       let a = 9, b = -9;
       for (let v = -2; v <= 2; v += 2) for (let u = -2; u <= 2; u += 2) {
-        const h = at3(Math.round(x + u), Math.round(y + v));
+        const h = at4(Math.round(x + u), Math.round(y + v));
         a = Math.min(a, h);
         b = Math.max(b, h);
       }
@@ -257,11 +257,11 @@
   var deps = {};
   var wells = [];
   var findPools = (map, gen3, size) => {
-    const at3 = surface(map, gen3, size), s = gen3 ? gen3.seed : MAPS[map].seed, r = rng(s * 613 + 17), L2 = [], hf = size / 2, oy = hf - 64, many = (size / 128) ** 1.6, ore = gen3 ? gen3.ore / 50 : 1, dep = deposits(map, gen3, size), dry = gen3?.type === "desert";
+    const at4 = surface(map, gen3, size), s = gen3 ? gen3.seed : MAPS[map].seed, r = rng(s * 613 + 17), L2 = [], hf = size / 2, oy = hf - 64, many = (size / 128) ** 1.6, ore = gen3 ? gen3.ore / 50 : 1, dep = deposits(map, gen3, size), dry = gen3?.type === "desert";
     const add = (k, n3, sea, a, b, area) => {
       for (let q = 0; q < n3; q++) for (let i = 0; i < 260; i++) {
-        const [x0, y0, x1, y1] = !q && area ? area : [7, 7, size - 8, size - 8], x = r.i(x0, x1), y = r.i(y0, y1), R3 = r.r(a, b), h = at3(x, y);
-        if (sea ? Math.max(h, at3(x + 3, y), at3(x - 3, y), at3(x, y + 3), at3(x, y - 3)) > -0.9 : h < 0.15 || h > 3.5) continue;
+        const [x0, y0, x1, y1] = !q && area ? area : [7, 7, size - 8, size - 8], x = r.i(x0, x1), y = r.i(y0, y1), R3 = r.r(a, b), h = at4(x, y);
+        if (sea ? Math.max(h, at4(x + 3, y), at4(x - 3, y), at4(x, y + 3), at4(x, y - 3)) > -0.9 : h < 0.15 || h > 3.5) continue;
         if (L2.some((d) => Math.hypot(d.x - x, d.y - y) < (d.k === k ? d.r + R3 + 2 : (d.r + R3) * 0.5)) || k === "oil" && !sea && dep.some((d) => Math.hypot(d.x - x, d.y - y) < d.r + R3 * 0.7) || k === "oil" && !sea && Math.hypot(x - 46, y - hf) < 12) continue;
         L2.push({ k, x: x + 0.5, y: y + 0.5, r: +R3.toFixed(2), amt: Math.round(R3 * R3 * (k === "water" ? 13 : sea ? 620 : 150) / 50) * 50, ...sea ? { sea: 1 } : {} });
         break;
@@ -377,6 +377,7 @@
     canGo: () => canGo,
     channel: () => channel,
     clearNet: () => clearNet,
+    cover: () => cover,
     curveTable: () => curveTable,
     derive: () => derive,
     dropSeg: () => dropSeg,
@@ -407,6 +408,7 @@
     round: () => round,
     route: () => route,
     settle: () => settle,
+    slow: () => slow,
     softLand: () => softLand,
     splitSeg: () => splitSeg,
     turnTo: () => turnTo,
@@ -429,8 +431,12 @@
     { id: 8, name: "Ramp", cost: 90, up: 0.7, cap: 1500, sp: 1.6, hw: 0.17, tw: 0.25, f: 1, b: 0, med: 0, cls: 2, zone: 0, util: 1, text: "One lane, one way. Links highways and flyovers to the streets below." },
     { id: 9, name: "One-way highway", cost: 210, up: 1.4, cap: 4100, sp: 2.8, hw: 0.4, tw: 0.48, f: 3, b: 0, med: 0, cls: 3, zone: 0, util: 1, lvl: 3, text: "Three fast lanes in one direction. Build two side by side, with ramps for exits." },
     { id: 10, name: "Roundabout", cost: 120, up: 0.9, cap: 1300, sp: 0.95, hw: 0.2, tw: 0.36, f: 1, b: 0, med: 0, cls: 2, walk: 1, zone: 0, util: 1, hide: 1, text: "" },
-    { id: 11, name: "Large roundabout", cost: 170, up: 1.3, cap: 2400, sp: 1.1, hw: 0.3, tw: 0.46, f: 2, b: 0, med: 0, cls: 2, walk: 1, zone: 0, util: 1, hide: 1, text: "" }
+    { id: 11, name: "Large roundabout", cost: 170, up: 1.3, cap: 2400, sp: 1.1, hw: 0.3, tw: 0.46, f: 2, b: 0, med: 0, cls: 2, walk: 1, zone: 0, util: 1, hide: 1, text: "" },
+    // railways: a network of their own (rail.js). gauge: half the distance between the rails; rmin: tightest curve.
+    { id: 12, name: "Railway", rail: 1, tracks: 1, cost: 150, up: 0.9, cap: 0, sp: 3, hw: 0.26, tw: 0.4, f: 0, b: 0, med: 0, cls: 0, zone: 0, util: 0, hide: 1, gauge: 0.1, rmin: 3.5, text: "A single track. Trains pass each other at stations." },
+    { id: 13, name: "Double track", rail: 1, tracks: 2, cost: 260, up: 1.5, cap: 0, sp: 3.4, hw: 0.5, tw: 0.66, f: 0, b: 0, med: 0, cls: 0, zone: 0, util: 0, hide: 1, gauge: 0.1, rmin: 4.5, lvl: 3, text: "Two tracks side by side: trains run both ways at once, at higher speed." }
   ];
+  var trackOff = (T2) => T2.tracks > 1 ? [-0.24, 0.24] : [0];
   function laneOff(T2, i) {
     const e = T2.cls > 2 ? 0.03 : 0.012;
     if (!T2.b) return -T2.hw + e + 2 * (T2.hw - e) / T2.f * (i + 0.5);
@@ -495,6 +501,7 @@
     garden: { c: "parks", n: "Botanical garden", w: 3, d: 3, cost: 11e3, up: 160, park: [13, 0.95], lvl: 5, t: "Glasshouse and flower beds. Lifts a whole district." },
     bus: { c: "transit", n: "Bus depot", w: 2, d: 2, cost: 6e3, up: 220, cov: ["transit", 28, 0.7], lvl: 3, t: "Takes about a third of trips off nearby roads." },
     metro: { c: "transit", n: "Metro station", w: 1, d: 1, cost: 9e3, up: 260, cov: ["transit", 16, 1], lvl: 5, t: "Best in pairs: each station serves the streets around it." },
+    station: { c: "transit", n: "Railway station", w: 4, d: 2, cost: 12e3, up: 240, cov: ["transit", 30, 0.95], stop: 1, jobs: 12, lvl: 3, t: "Trains stop here. It needs a street in front and a straight track along its back, and another station down the line." },
     airport: { c: "transit", n: "Airport", w: 7, d: 4, cost: 95e3, up: 1600, noise: [12, 0.8], tour: 900, lvl: 8, one: 1, t: "Planes, visitors and noise. Boosts shops and offices." },
     quarry: { c: "trade", n: "Quarry", w: 3, d: 3, cost: 7500, up: 190, ore: ["stone"], make: ["stone", 0], jobs: 35, noise: [6, 0.4], pol: [5, 0.2], t: "Digs stone out of a stone deposit. The deposit runs out one day." },
     mine: { c: "trade", n: "Mine", w: 3, d: 3, cost: 11e3, up: 260, ore: ["coal", "iron", "rare"], make: ["coal", 0], jobs: 60, noise: [6, 0.35], pol: [7, 0.35], lvl: 2, t: "Brings up whatever lies below: coal, iron or rare metals." },
@@ -506,6 +513,7 @@
     furniture: { c: "trade", n: "Furniture works", w: 3, d: 2, cost: 14e3, up: 320, use: { timber: 60 }, make: ["furniture", 44], jobs: 55, noise: [4, 0.25], lvl: 3, t: "Turns timber into furniture worth far more." },
     foodworks: { c: "trade", n: "Food works", w: 3, d: 3, cost: 14e3, up: 300, use: { crops: 75 }, alt: { crops: "fish" }, make: ["food", 54], jobs: 60, noise: [4, 0.2], lvl: 3, t: "Turns crops or fish into packed food." },
     steel: { c: "trade", n: "Steelworks", w: 4, d: 3, cost: 36e3, up: 780, use: { iron: 80, coal: 50 }, make: ["steel", 78], jobs: 140, pol: [10, 0.8], noise: [7, 0.5], lvl: 5, t: "Iron and coal in, steel out. Pays well and smokes a lot." },
+    freight: { c: "trade", n: "Freight terminal", w: 4, d: 2, cost: 16e3, up: 300, stop: 2, jobs: 30, noise: [4, 0.3], lvl: 4, t: "Loads goods onto trains: more room to store them and better prices, like a small harbour. Needs a street in front, a straight track behind, and the track must run on to the edge of the map." },
     oilwell: { c: "trade", n: "Oil well", w: 1, d: 1, cost: 6500, up: 110, pool: "oil", make: ["oil", 46], jobs: 8, noise: [3, 0.25], pol: [3, 0.14], lvl: 2, t: "A nodding pump over an oil field. The field runs dry one day." },
     oilrig: { c: "trade", n: "Oil rig", w: 3, d: 3, rig: 1, cost: 72e3, up: 1250, pool: "oil", make: ["oil", 360], jobs: 60, lvl: 6, t: "Drills under the sea. Its oil comes ashore by pipeline, or by tanker if you have a cargo harbour." },
     refinery: { c: "trade", n: "Refinery", w: 4, d: 3, cost: 34e3, up: 640, use: { oil: 150 }, make: ["fuel", 115], jobs: 90, pol: [9, 0.7], noise: [6, 0.4], lvl: 4, t: "Turns oil into fuel. Smokes day and night." },
@@ -652,6 +660,256 @@
     warned: () => warned
   });
 
+  // src/rail.js
+  var rail_exports = {};
+  __export(rail_exports, {
+    addRail: () => addRail,
+    addRailNode: () => addRailNode,
+    aroundRail: () => aroundRail,
+    cuts: () => cuts,
+    deriveRails: () => deriveRails,
+    dropRail: () => dropRail,
+    edgeOf: () => edgeOf,
+    isRail: () => isRail,
+    nearestRail: () => nearestRail,
+    packRails: () => packRails,
+    railNodeNear: () => railNodeNear,
+    railed: () => railed,
+    rails: () => rails,
+    rasterRails: () => rasterRails,
+    shapeRail: () => shapeRail,
+    splitRail: () => splitRail,
+    stationTrack: () => stationTrack,
+    unpackRails: () => unpackRails
+  });
+  var isRail = (t3) => !!ROADS[t3]?.rail;
+  var rails = [];
+  var hash = [];
+  var CELL = 4;
+  var PI = Math.PI;
+  var CW = 0;
+  var cellOf = (v) => clamp((v + M) / CELL | 0, 0, CW - 1);
+  function aroundRail(u, v, r = 0) {
+    const out = /* @__PURE__ */ new Set();
+    if (!CW) return out;
+    for (let y = cellOf(v - r); y <= cellOf(v + r); y++) for (let x = cellOf(u - r); x <= cellOf(u + r); x++) for (const s of hash[y * CW + x]) out.add(s);
+    return out;
+  }
+  function nearestRail(u, v, max, ok) {
+    let b = null;
+    for (const s of aroundRail(u, v, max + 1)) {
+      if (ok && !ok(s)) continue;
+      const p = project(s.g, u, v);
+      if (p.d <= max && (!b || p.d < b.d)) b = { ...p, seg: s };
+    }
+    return b;
+  }
+  function railNodeNear(u, v, r, ok) {
+    let b = null, bd = r;
+    for (const s of aroundRail(u, v, r + 1)) for (const n3 of [net.rn.get(s.a), net.rn.get(s.b)]) {
+      const d = Math.hypot(n3.x - u, n3.y - v);
+      if (d < bd && (!ok || ok(n3))) {
+        bd = d;
+        b = n3;
+      }
+    }
+    return b;
+  }
+  function shapeRail(s) {
+    const a = net.rn.get(s.a), b = net.rn.get(s.b), key4 = `${a.x},${a.y},${s.cx},${s.cy},${b.x},${b.y}`;
+    if (s.key !== key4) {
+      s.key = key4;
+      s.g = curveTable(a, { x: s.cx, y: s.cy }, b);
+    }
+    return s.g;
+  }
+  function addRailNode(x, y, h) {
+    const n3 = { id: net.nid++, x, y, h };
+    net.rn.set(n3.id, n3);
+    return n3;
+  }
+  function addRail(a, b, cx, cy, t3, k = 0) {
+    const s = { id: net.nid++, a: a.id, b: b.id, cx, cy, t: t3, k, ld: [0, 0] };
+    net.rs.set(s.id, s);
+    return s;
+  }
+  var mid = (p, q, t3) => ({ x: p.x + (q.x - p.x) * t3, y: p.y + (q.y - p.y) * t3 });
+  function splitRail(s, d, param2) {
+    const a = net.rn.get(s.a), b = net.rn.get(s.b), c = { x: s.cx, y: s.cy }, t3 = param2(a, c, b, shapeRail(s), d), p = mid(a, c, t3), q = mid(c, b, t3), m = mid(p, q, t3);
+    const n3 = addRailNode(m.x, m.y, s.ha === void 0 ? a.h + (b.h - a.h) * t3 : high(s, d));
+    net.rs.delete(s.id);
+    const s1 = addRail(a, n3, p.x, p.y, s.t, s.k), s2 = addRail(n3, b, q.x, q.y, s.t, s.k);
+    for (const z of [s1, s2]) shapeRail(z);
+    s1.ha = a.h;
+    s1.hb = s2.ha = n3.h;
+    s2.hb = b.h;
+    s1.ma = s1.mb = s2.ma = s2.mb = 0;
+    return n3;
+  }
+  function dropRail(s) {
+    net.rs.delete(s.id);
+    for (const id of [s.a, s.b]) {
+      let used = false;
+      for (const q of net.rs.values()) if (q.a === id || q.b === id) {
+        used = true;
+        break;
+      }
+      if (!used) net.rn.delete(id);
+    }
+  }
+  var turn = (a, b) => {
+    let d = b - a;
+    while (d > PI) d -= 2 * PI;
+    while (d < -PI) d += 2 * PI;
+    return d;
+  };
+  function deriveRails() {
+    CW = G / CELL;
+    hash = Array.from({ length: CW * CW }, () => []);
+    rails = [...net.rs.values()];
+    for (const n3 of net.rn.values()) n3.arms = [];
+    for (const s of rails) {
+      const g = shapeRail(s), a = net.rn.get(s.a), b = net.rn.get(s.b), T2 = ROADS[s.t];
+      s.ha = a.h;
+      s.hb = b.h;
+      s.trim = [0, 0];
+      s.side = [[0, 0], [0, 0]];
+      s.slip = s.face = 0;
+      a.arms.push({ s, end: 0, dx: g.TX[0], dy: g.TY[0], ang: Math.atan2(g.TY[0], g.TX[0]), T: T2 });
+      b.arms.push({ s, end: 1, dx: -g.TX[g.m], dy: -g.TY[g.m], ang: Math.atan2(-g.TY[g.m], -g.TX[g.m]), T: T2 });
+      let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+      for (let q = 0; q <= g.m; q++) {
+        x0 = Math.min(x0, g.X[q]);
+        x1 = Math.max(x1, g.X[q]);
+        y0 = Math.min(y0, g.Y[q]);
+        y1 = Math.max(y1, g.Y[q]);
+      }
+      for (let y = cellOf(y0 - T2.tw); y <= cellOf(y1 + T2.tw); y++) for (let x = cellOf(x0 - T2.tw); x <= cellOf(x1 + T2.tw); x++) hash[y * CW + x].push(s);
+    }
+    for (const n3 of net.rn.values()) {
+      const A2 = n3.arms, d = A2.length;
+      for (const p of A2) p.gr = ((p.end ? p.s.ha : p.s.hb) - n3.h) / p.s.g.L;
+      let main = A2.length === 2 ? [A2[0], A2[1]] : null, best = 0.5;
+      if (d > 2) for (let i = 0; i < d; i++) for (let j = i + 1; j < d; j++) {
+        const u = Math.abs(turn(A2[i].ang + PI, A2[j].ang));
+        if (u < best) {
+          best = u;
+          main = [A2[i], A2[j]];
+        }
+      }
+      n3.kind = d === 1 ? "end" : d === 2 ? "run" : "switch";
+      for (const p of A2) {
+        const m = d === 1 ? p.gr : main ? (main[0].gr - main[1].gr) / 2 * (p.dx * (main[0].dx - main[1].dx) + p.dy * (main[0].dy - main[1].dy)) / 2 : 0;
+        if (p.end) p.s.mb = -m;
+        else p.s.ma = m;
+      }
+    }
+    for (const s of list) s.xs = null;
+    for (const s of rails) {
+      s.xs = [];
+      if (s.k) continue;
+      const near3 = /* @__PURE__ */ new Set();
+      for (let d = 0; d <= s.g.L + 1; d += 1.5) {
+        const p = along(s.g, d);
+        for (const r of around(p.x, p.y, 1.5)) if (r.k === 0) near3.add(r);
+      }
+      for (const r of near3) for (const c of cuts(s.g, r.g)) {
+        if (Math.abs(high(s, c.a) - high(r, c.b)) > 0.2) continue;
+        const e = along(s.g, c.a), f2 = along(r.g, c.b), sin = Math.max(0.3, Math.abs(e.tx * f2.ty - e.ty * f2.tx));
+        const x = { rail: s, road: r, d: c.a, sd: c.b, x: e.x, y: e.y, rw: ROADS[r.t].tw / sin, tw: ROADS[s.t].tw / sin };
+        s.xs.push(x);
+        (r.xs ||= []).push(x);
+      }
+    }
+  }
+  function cuts(g, h) {
+    const out = [];
+    for (let i = 0; i < g.m; i++) {
+      const ax = g.X[i], ay = g.Y[i], ex = g.X[i + 1] - ax, ey = g.Y[i + 1] - ay;
+      for (let j = 0; j < h.m; j++) {
+        const cx = h.X[j], cy = h.Y[j], dx = h.X[j + 1] - cx, dy = h.Y[j + 1] - cy, cr = ex * dy - ey * dx;
+        if (Math.abs(cr) < 1e-9) continue;
+        const t3 = ((cx - ax) * dy - (cy - ay) * dx) / cr, w = ((cx - ax) * ey - (cy - ay) * ex) / cr;
+        if (t3 < -1e-6 || t3 > 1 + 1e-6 || w < -1e-6 || w > 1 + 1e-6) continue;
+        const a = (i + t3) / g.m * g.L, b = (j + w) / h.m * h.L;
+        if (!out.some((o) => Math.abs(o.a - a) < 0.3)) out.push({ a, b });
+      }
+    }
+    return out;
+  }
+  function rasterRails() {
+    const p = {};
+    for (const s of rails) {
+      const T2 = ROADS[s.t], L2 = s.g.L, n3 = Math.max(1, Math.ceil(L2 / 0.22)), r = Math.ceil(T2.tw + 0.8), seen = /* @__PURE__ */ new Set();
+      s.tiles = [];
+      s.clear = [];
+      s.grid = 0;
+      for (let q = 0; q <= n3; q++) {
+        along(s.g, L2 * q / n3, p);
+        const cx = Math.floor(p.x), cy = Math.floor(p.y);
+        for (let y = cy - r; y <= cy + r; y++) for (let x = cx - r; x <= cx + r; x++) {
+          if (!inMap(x, y)) continue;
+          const i = idx(x, y), d = Math.hypot(x + 0.5 - p.x, y + 0.5 - p.y);
+          if (d < T2.tw + 0.55 && s.k < 2 && !s.clear.includes(i)) s.clear.push(i);
+          if (d < T2.tw + 0.12) {
+            if (!seen.has(i)) {
+              seen.add(i);
+              s.tiles.push(i);
+            }
+            if (s.k === 0 && !W.road[i]) W.road[i] = 3;
+            if (s.k === 1) W.over[i] = 1;
+          }
+        }
+      }
+    }
+  }
+  var FRONT = [[0, 1], [1, 0], [0, -1], [-1, 0]];
+  function stationTrack(x, y, w, d, rot) {
+    const cx = x + w / 2, cy = y + d / 2, [fx, fy] = FRONT[Math.round(rot) % 4], half = Math.abs(fx) * w / 2 + Math.abs(fy) * d / 2;
+    let best = null;
+    for (const s of aroundRail(cx, cy, half + 2)) {
+      if (s.k) continue;
+      const p = project(s.g, cx, cy), T2 = ROADS[s.t], e = along(s.g, p.s);
+      if (p.d > half + T2.tw + 0.45 || p.d < half + T2.tw - 0.3 || Math.abs(e.tx * fy - e.ty * fx) < 0.97) continue;
+      if ((e.x - cx) * fx + (e.y - cy) * fy > -0.4) continue;
+      if (p.s < 0.6 || p.s > s.g.L - 0.6 && !(net.rn.get(s.b).arms?.length === 2)) continue;
+      if (!best || p.d < best.dist) best = { s, d: p.s, dist: p.d };
+    }
+    return best;
+  }
+  var railKey = "";
+  var railSet = { ok: /* @__PURE__ */ new Set(), out: /* @__PURE__ */ new Set() };
+  var edgeOf = (n3) => n3.arms?.length === 1 && (n3.x < 1.2 || n3.y < 1.2 || n3.x > N - 1.2 || n3.y > N - 1.2);
+  function railed(B) {
+    const st = B.filter((b) => b.st), k = net.ver + ":" + st.map((b) => b.id + "." + b.st).join();
+    if (k === railKey) return railSet;
+    const P3 = /* @__PURE__ */ new Map(), f2 = (q) => {
+      while (P3.has(q) && P3.get(q) !== q) q = P3.get(q);
+      return q;
+    };
+    for (const s of net.rs.values()) {
+      const a = f2(s.a), b = f2(s.b);
+      if (a !== b) P3.set(a, b);
+    }
+    const edge2 = new Set([...net.rn.values()].filter(edgeOf).map((n4) => f2(n4.id))), at4 = /* @__PURE__ */ new Map(), n3 = /* @__PURE__ */ new Map();
+    for (const b of st) {
+      const q = stationTrack(b.x, b.y, b.w, b.d, b.rot);
+      if (!q) continue;
+      const g = f2(q.s.a) + ":" + b.st;
+      at4.set(b.id, g);
+      n3.set(g, (n3.get(g) || 0) + 1);
+    }
+    railKey = k;
+    const out = new Set([...at4].filter(([, g]) => edge2.has(+g.split(":")[0])).map(([id]) => id));
+    railSet = { ok: new Set([...at4].filter(([id, g]) => n3.get(g) > 1 || out.has(id)).map(([id]) => id)), out };
+    return railSet;
+  }
+  var packRails = (r33) => net.rs.size ? { rn: [...net.rn.values()].map((n3) => [n3.id, r33(n3.x), r33(n3.y), r33(n3.h)]), rs: [...net.rs.values()].map((s) => [s.id, s.a, s.b, r33(s.cx), r33(s.cy), s.t, s.k]) } : {};
+  function unpackRails(o) {
+    net.rn = new Map((o.rn || []).map(([id, x, y, h]) => [id, { id, x, y, h }]));
+    net.rs = new Map((o.rs || []).filter((q) => net.rn.has(q[1]) && net.rn.has(q[2]) && isRail(q[5])).map(([id, a, b, cx, cy, t3, k]) => [id, { id, a, b, cx, cy, t: t3, k, ld: [0, 0] }]));
+  }
+
   // src/nav.js
   var nav_exports = {};
   __export(nav_exports, {
@@ -664,7 +922,7 @@
     ferryLines: () => ferryLines,
     field: () => field,
     fitsAt: () => fitsAt,
-    mid: () => mid,
+    mid: () => mid2,
     navKey: () => navKey,
     rounded: () => rounded,
     seaway: () => seaway,
@@ -675,7 +933,7 @@
   });
   var SHIP = [null, { need: 1, under: 0, beam: 0.1, len: 0.3 }, { need: 2, under: 0.6, beam: 0.24, len: 0.85 }, { need: 3, under: 1.25, beam: 0.42, len: 2.3 }];
   var cell = (u, v) => clamp(Math.floor(v + M), 0, G - 1) * G + clamp(Math.floor(u + M), 0, G - 1);
-  var mid = (i) => ({ x: i % G - M + 0.5, y: (i / G | 0) - M + 0.5 });
+  var mid2 = (i) => ({ x: i % G - M + 0.5, y: (i / G | 0) - M + 0.5 });
   var FAR = 1e9;
   var MOVES = [[1, 0, 10], [-1, 0, 10], [0, 1, 10], [0, -1, 10], [1, 1, 14], [1, -1, 14], [-1, 1, 14], [-1, -1, 14]];
   var key = "";
@@ -701,17 +959,17 @@
       }
     }
     for (const b of C2.b.values()) if (b.s && S[b.s].rig) for (let y = b.y; y < b.y + b.d; y++) for (let x = b.x; x < b.x + b.w; x++) wide[(y + M) * G + x + M] = 0;
-    const at3 = (x, y) => x < 0 || y < 0 || x >= G || y >= G ? 9 : wide[y * G + x];
+    const at4 = (x, y) => x < 0 || y < 0 || x >= G || y >= G ? 9 : wide[y * G + x];
     for (let y = 0; y < G; y++) for (let x = 0; x < G; x++) {
       const i = y * G + x;
-      if (wide[i]) wide[i] = Math.min(wide[i], at3(x - 1, y) + 1, at3(x, y - 1) + 1, at3(x - 1, y - 1) + 1.4, at3(x + 1, y - 1) + 1.4);
+      if (wide[i]) wide[i] = Math.min(wide[i], at4(x - 1, y) + 1, at4(x, y - 1) + 1, at4(x - 1, y - 1) + 1.4, at4(x + 1, y - 1) + 1.4);
     }
     for (let y = G - 1; y >= 0; y--) for (let x = G - 1; x >= 0; x--) {
       const i = y * G + x;
-      if (wide[i]) wide[i] = Math.min(wide[i], at3(x + 1, y) + 1, at3(x, y + 1) + 1, at3(x + 1, y + 1) + 1.4, at3(x - 1, y + 1) + 1.4);
+      if (wide[i]) wide[i] = Math.min(wide[i], at4(x + 1, y) + 1, at4(x, y + 1) + 1, at4(x + 1, y + 1) + 1.4, at4(x - 1, y + 1) + 1.4);
     }
     const p = {};
-    for (const s of list) if (s.k === 1) {
+    for (const s of [...list, ...rails]) if (s.k === 1) {
       const r = ROADS[s.t].tw + 0.5;
       for (let d = 0; d <= s.g.L; d += 0.5) {
         along(s.g, d, p);
@@ -777,7 +1035,7 @@
     const out = [];
     if (D[i] >= FAR) return out;
     for (let g = 0; g < 4e3; g++) {
-      out.push(mid(i));
+      out.push(mid2(i));
       if (D[i] === 0) break;
       const x = i % G, y = i / G | 0;
       let b = i;
@@ -999,6 +1257,10 @@
       if (p.why) return p.why;
     }
     if (c.shore && !nearWater(Math.floor(x), Math.floor(y), Math.ceil(w), Math.ceil(d), o ? 2 : 1)) return "Must touch a shore";
+    if (c.stop) {
+      if (o) return "A station must stand square to a straight street";
+      if (!stationTrack(x, y, w, d, rot)) return "Needs a straight track along its back";
+    }
     if (c.dock) {
       if (o) return "Harbours must stand square to the water";
       const a = dockAt(s, x, y, w, d, sideOf(rot));
@@ -1172,13 +1434,13 @@
     return setB(b, true);
   }
   var KINDS = ["stone", "coal", "iron", "rare"];
-  function place(s, x, y, rot, free2, o = 0) {
+  function place(s, x, y, rot, free3, o = 0) {
     const c = S[s], [w, d] = !o && rot % 2 ? [c.d, c.w] : [c.w, c.d];
-    if (!free2) pay(c.cost, "Construction");
+    if (!free3) pay(c.cost, "Construction");
     C2.stats.built++;
     tell("built");
     const ore = c.ore && deposit(x + w / 2, y + d / 2, c.ore);
-    return put2({ s, x, y, w, d, fw: c.w, fd: c.d, rot, o, lv: 1, v: ore?.k ? KINDS.indexOf(ore.k) : 0, pop: 0, job: 0, bt: free2 ? 1 : 0, pw: 1, wa: 1 });
+    return put2({ s, x, y, w, d, fw: c.w, fd: c.d, rot, o, lv: 1, v: ore?.k ? KINDS.indexOf(ore.k) : 0, pop: 0, job: 0, bt: free3 ? 1 : 0, pw: 1, wa: 1 });
   }
   function removeB(b, burn) {
     for (const k of cells(b)) {
@@ -1250,6 +1512,7 @@
       else o.O += b.job * tax.O * (0.23 + b.lv * 0.032) * inO;
     }
     for (const s of list) if (!s.hwy) o.roads -= ROADS[s.t].up * s.g.L * [1, 2.5, 3.5][s.k] * fund.roads / 100;
+    for (const s of net.rs.values()) o.transit -= ROADS[s.t].up * (s.g?.L || 0) * [1, 2.5, 3.5][s.k] * fund.transit / 100;
     for (const c of net.cn) if (walled(c)) o.port -= wayShape(c).L * WAYS[c.t].cost * 6e-3;
     for (const l of net.li) o[{ power: "power", water: "water", sewer: "water", oil: "trade" }[LINES[l.t].m]] -= Math.hypot(l.x1 - l.x0, l.y1 - l.y0) * LINES[l.t].up;
     for (const k in POLICIES) o.policy -= C2.pop * POLICIES[k].per * pol(k);
@@ -1359,18 +1622,18 @@
   }
 
   // src/net.js
-  var net = { n: /* @__PURE__ */ new Map(), s: /* @__PURE__ */ new Map(), rb: [], cn: [], li: [], nid: 1, ver: 1 };
+  var net = { n: /* @__PURE__ */ new Map(), s: /* @__PURE__ */ new Map(), rb: [], cn: [], li: [], rn: /* @__PURE__ */ new Map(), rs: /* @__PURE__ */ new Map(), nid: 1, ver: 1 };
   var LEVEL = 0.5;
   var DEEP = 0.62;
   var OVERWATER = 0.45;
   var LIFT = 0.035;
-  var PI = Math.PI;
-  var CELL = 4;
-  var CW;
-  var hash;
+  var PI2 = Math.PI;
+  var CELL2 = 4;
+  var CW2;
+  var hash3;
   onSize(() => {
-    CW = G / CELL;
-    hash = Array.from({ length: CW * CW }, () => []);
+    CW2 = G / CELL2;
+    hash3 = Array.from({ length: CW2 * CW2 }, () => []);
   });
   var list = [];
   function land(u, v) {
@@ -1378,10 +1641,10 @@
     return (H[i] * (1 - a) + H[i + 1] * a) * (1 - b) + (H[i + q] * (1 - a) + H[i + q + 1] * a) * b;
   }
   function softLand(u, v, r = 1.3) {
-    const at3 = net.cn.length ? (a, b) => quay(a, b) ?? land(a, b) : land;
-    let s = at3(u, v) * 2, n3 = 2;
+    const at4 = net.cn.length ? (a, b) => quay(a, b) ?? land(a, b) : land;
+    let s = at4(u, v) * 2, n3 = 2;
     for (let k = 0; k < 8; k++) {
-      s += at3(u + Math.cos(k * PI / 4) * r, v + Math.sin(k * PI / 4) * r);
+      s += at4(u + Math.cos(k * PI2 / 4) * r, v + Math.sin(k * PI2 / 4) * r);
       n3++;
     }
     return s / n3;
@@ -1417,8 +1680,8 @@
       bankV = v;
       bankM.clear();
     }
-    const i = hi(x, y), at3 = channel(x, y, BED, walled);
-    if (!at3 || at3.f >= BED) return W.H[i];
+    const i = hi(x, y), at4 = channel(x, y, BED, walled);
+    if (!at4 || at4.f >= BED) return W.H[i];
     if (bankM.has(i)) return bankM.get(i);
     let s = 0, w = 0, wet2 = 0;
     for (let b = -3; b <= 3; b++) for (let a = -3; a <= 3; a++) {
@@ -1512,10 +1775,10 @@
     }
     return { d: Math.sqrt(bd), s: bs, side: side2 };
   }
-  var cellOf = (v) => clamp((v + M) / CELL | 0, 0, CW - 1);
+  var cellOf2 = (v) => clamp((v + M) / CELL2 | 0, 0, CW2 - 1);
   function around(u, v, r = 0) {
     const out = /* @__PURE__ */ new Set();
-    for (let y = cellOf(v - r); y <= cellOf(v + r); y++) for (let x = cellOf(u - r); x <= cellOf(u + r); x++) for (const s of hash[y * CW + x]) out.add(s);
+    for (let y = cellOf2(v - r); y <= cellOf2(v + r); y++) for (let x = cellOf2(u - r); x <= cellOf2(u + r); x++) for (const s of hash3[y * CW2 + x]) out.add(s);
     return out;
   }
   function nearest(u, v, max, ok) {
@@ -1557,6 +1820,8 @@
     net.rb = [];
     net.cn = [];
     net.li = [];
+    net.rn = /* @__PURE__ */ new Map();
+    net.rs = /* @__PURE__ */ new Map();
     net.nid = 1;
   }
   function addNode(x, y, h, more) {
@@ -1569,7 +1834,7 @@
     net.s.set(s.id, s);
     return s;
   }
-  var mid2 = (p, q, t3) => ({ x: lerp(p.x, q.x, t3), y: lerp(p.y, q.y, t3) });
+  var mid3 = (p, q, t3) => ({ x: lerp(p.x, q.x, t3), y: lerp(p.y, q.y, t3) });
   function param(a, c, b, g, d) {
     const p = along(g, d);
     if (g.straight) return clamp(d / g.L, 0, 1);
@@ -1596,11 +1861,11 @@
     return clamp((lo + up) / 2, 0, 1);
   }
   function piece(a, c, b, t0, t1) {
-    const at3 = (t3, u) => mid2(mid2(a, c, t3), mid2(c, b, t3), u);
-    return [at3(t0, t0), at3(t0, t1), at3(t1, t1)];
+    const at4 = (t3, u) => mid3(mid3(a, c, t3), mid3(c, b, t3), u);
+    return [at4(t0, t0), at4(t0, t1), at4(t1, t1)];
   }
   function splitSeg(s, d, h) {
-    const a = net.n.get(s.a), b = net.n.get(s.b), c = { x: s.cx, y: s.cy }, t3 = param(a, c, b, shapeOf(s), d), p = mid2(a, c, t3), q = mid2(c, b, t3), m = mid2(p, q, t3), y = h ?? (s.ha === void 0 ? lerp(a.h, b.h, t3) : high(s, d));
+    const a = net.n.get(s.a), b = net.n.get(s.b), c = { x: s.cx, y: s.cy }, t3 = param(a, c, b, shapeOf(s), d), p = mid3(a, c, t3), q = mid3(c, b, t3), m = mid3(p, q, t3), y = h ?? (s.ha === void 0 ? lerp(a.h, b.h, t3) : high(s, d));
     const n3 = addNode(m.x, m.y, y), more = { hwy: s.hwy, ring: s.ring, nm: s.nm, ld: s.ld.slice() };
     net.s.delete(s.id);
     const s1 = addSeg(a, n3, p.x, p.y, s.t, s.k, more), s2 = addSeg(n3, b, q.x, q.y, s.t, s.k, { ...more, ld: s.ld.slice() });
@@ -1614,9 +1879,9 @@
     return n3;
   }
   function shapeOf(s) {
-    const a = net.n.get(s.a), b = net.n.get(s.b), key3 = `${a.x},${a.y},${s.cx},${s.cy},${b.x},${b.y}`;
-    if (s.key !== key3) {
-      s.key = key3;
+    const a = net.n.get(s.a), b = net.n.get(s.b), key4 = `${a.x},${a.y},${s.cx},${s.cy},${b.x},${b.y}`;
+    if (s.key !== key4) {
+      s.key = key4;
       s.g = curveTable(a, { x: s.cx, y: s.cy }, b);
     }
     return s.g;
@@ -1634,8 +1899,8 @@
   }
   var turnTo = (a, b) => {
     let d = b - a;
-    while (d > PI) d -= 2 * PI;
-    while (d < -PI) d += 2 * PI;
+    while (d > PI2) d -= 2 * PI2;
+    while (d < -PI2) d += 2 * PI2;
     return d;
   };
   var pA = {};
@@ -1666,7 +1931,7 @@
     return most;
   }
   function derive() {
-    hash = Array.from({ length: CW * CW }, () => []);
+    hash3 = Array.from({ length: CW2 * CW2 }, () => []);
     list = [...net.s.values()];
     for (const n3 of net.n.values()) n3.arms = [];
     let i = 0;
@@ -1685,7 +1950,7 @@
         y0 = Math.min(y0, g.Y[q]);
         y1 = Math.max(y1, g.Y[q]);
       }
-      for (let y = cellOf(y0 - T2.tw); y <= cellOf(y1 + T2.tw); y++) for (let x = cellOf(x0 - T2.tw); x <= cellOf(x1 + T2.tw); x++) hash[y * CW + x].push(s);
+      for (let y = cellOf2(y0 - T2.tw); y <= cellOf2(y1 + T2.tw); y++) for (let x = cellOf2(x0 - T2.tw); x <= cellOf2(x1 + T2.tw); x++) hash3[y * CW2 + x].push(s);
       s.trim = [0, 0];
       s.side = [0, 0];
       s.slip = s.face = 0;
@@ -1702,10 +1967,10 @@
         let off = 0.4;
         for (let q = 0; q < d; q++) {
           let th2 = A2[(q + 1) % d].ang - A2[q].ang;
-          if (th2 <= 0) th2 += 2 * PI;
+          if (th2 <= 0) th2 += 2 * PI2;
           if (th2 < 0.75) n3.slips++;
           for (let e = q + 1; e < d; e++) {
-            const u = Math.abs(turnTo(A2[q].ang + PI, A2[e].ang)) - (A2[q].T.cls + A2[e].T.cls) * 0.03;
+            const u = Math.abs(turnTo(A2[q].ang + PI2, A2[e].ang)) - (A2[q].T.cls + A2[e].T.cls) * 0.03;
             if (u < off) {
               off = u;
               main = [A2[q], A2[e]];
@@ -1726,7 +1991,7 @@
       n3.ring = A2.some((p) => p.s.ring);
       n3.bend = 0;
       if (d === 2) {
-        n3.bend = Math.abs(turnTo(A2[0].ang + PI, A2[1].ang));
+        n3.bend = Math.abs(turnTo(A2[0].ang + PI2, A2[1].ang));
         const same = A2[0].s.t === A2[1].s.t;
         n3.kind = n3.bend < 0.05 && same ? "run" : same ? "bend" : "join";
         for (const p of A2) {
@@ -1743,7 +2008,7 @@
         for (let q = 0; q < d; q++) {
           const p = A2[q], r = A2[(q + 1) % d];
           let th2 = r.ang - p.ang;
-          if (th2 <= 0) th2 += 2 * PI;
+          if (th2 <= 0) th2 += 2 * PI2;
           p.next = th2;
           if (th2 > 2.95) continue;
           if (th2 < 0.75) {
@@ -1775,7 +2040,7 @@
         for (const p of A2) if (p.sg < 0) {
           let q = null, b = 0.75;
           for (const r of A2) if (r !== p && r.sg < 0) {
-            const e = Math.abs(turnTo(p.ang + PI, r.ang));
+            const e = Math.abs(turnTo(p.ang + PI2, r.ang));
             if (e < b) {
               b = e;
               q = r;
@@ -1797,6 +2062,7 @@
       for (const e of [0, 1]) if (s.side[e]) s.side[e] = s.side[e].map((v) => Math.min(v, t3[e]));
       else s.side[e] = [t3[e], t3[e]];
     }
+    deriveRails();
   }
   function control(n3) {
     if (n3.kind !== "cross") return 0;
@@ -1847,6 +2113,7 @@
         }
       }
     }
+    rasterRails();
     for (const o of net.rb) for (let y = Math.floor(o.y - o.r); y <= o.y + o.r; y++) for (let x = Math.floor(o.x - o.r); x <= o.x + o.r; x++) if (inMap(x, y) && Math.hypot(x + 0.5 - o.x, y + 0.5 - o.y) < o.r && !W.road[idx(x, y)]) W.edge[idx(x, y)] = 1;
     wireTiles();
     for (const c of net.cn) if (walled(c)) {
@@ -1891,13 +2158,13 @@
       }
     };
     const all = new Set(segs);
-    for (const s of segs) for (let i = 0; i <= s.g.m; i++) for (const o of around(s.g.X[i], s.g.Y[i], 3)) all.add(o);
+    for (const s of segs) for (let i = 0; i <= s.g.m; i++) for (const o of [...around(s.g.X[i], s.g.Y[i], 3), ...aroundRail(s.g.X[i], s.g.Y[i], 3)]) all.add(o);
     const mine = new Set(segs);
     const near3 = /* @__PURE__ */ new Set();
     for (const s of segs) if (s.k < 2) each(s, ROADS[s.t].tw + 3, (x, y) => near3.add(hi(x, y)));
     const mouths = /* @__PURE__ */ new Map();
     for (const s of all) if (s.k === 0) for (const id of [s.a, s.b]) {
-      const n4 = net.n.get(id);
+      const n4 = (isRail(s.t) ? net.rn : net.n).get(id);
       for (const a of n4.arms) if (a.s.k === 2) {
         const t3 = a.s.trim[a.end], m = { x: n4.x + a.dx * t3, y: n4.y + a.dy * t3, dx: a.dx, dy: a.dy };
         mouths.has(s) ? mouths.get(s).push(m) : mouths.set(s, [m]);
@@ -1939,7 +2206,7 @@
       touch3(i, Math.round(h * 100) / 100);
       n3++;
     }
-    return n3 + uncover(all, touch3);
+    return n3 + cover([...all], touch3) + uncover(all, touch3);
   }
   var ROOM = 0.026;
   function uncover(segs, touch3) {
@@ -1974,13 +2241,47 @@
     }
     return n3;
   }
+  var ROOF = 0.36;
+  function cover(segs, touch3) {
+    const p = {};
+    let n3 = 0;
+    for (const s of segs) if (s.k === 2) {
+      const T2 = ROADS[s.t], L2 = s.g.L, m = Math.max(1, Math.ceil(L2 / 0.25)), nodes = isRail(s.t) ? net.rn : net.n;
+      const open2 = [s.a, s.b].map((id) => nodes.get(id)?.arms?.some((a) => a.s.k !== 2));
+      for (let i = 0; i <= m; i++) {
+        const d = L2 * i / m;
+        if (open2[0] && d < 1.8 || open2[1] && d > L2 - 1.8) continue;
+        pointAt(s, d, p);
+        const want = Math.round((p.h + ROOF) * 100) / 100;
+        for (const o of [-1, -0.5, 0, 0.5, 1]) {
+          const fx = p.x - p.ty * o * (T2.tw + 0.2), fy = p.y + p.tx * o * (T2.tw + 0.2);
+          for (const cy of [Math.floor(fy), Math.ceil(fy)]) for (const cx of [Math.floor(fx), Math.ceil(fx)]) {
+            const j = hi(cx, cy);
+            if (W.H[j] === void 0 || W.H[j] < -0.02 || W.H[j] >= want) continue;
+            let busy2 = false;
+            for (const [a, b] of [[0, 0], [-1, 0], [0, -1], [-1, -1]]) if (inMap(cx + a, cy + b) && W.bid[idx(cx + a, cy + b)]) busy2 = true;
+            const over = (q) => q.k < 2 && project(q.g, cx, cy).d < ROADS[q.t].tw + 0.7;
+            if (busy2 || nearest(cx, cy, 1.6, over) || nearestRail(cx, cy, 1.6, over)) continue;
+            touch3(j, want);
+            n3++;
+          }
+        }
+      }
+    }
+    return n3;
+  }
   function round() {
     for (const n3 of net.n.values()) {
       n3.x = r3(n3.x);
       n3.y = r3(n3.y);
       n3.h = r3(n3.h);
     }
-    for (const s of net.s.values()) {
+    for (const n3 of net.rn.values()) {
+      n3.x = r3(n3.x);
+      n3.y = r3(n3.y);
+      n3.h = r3(n3.h);
+    }
+    for (const s of [...net.s.values(), ...net.rs.values()]) {
       s.cx = r3(s.cx);
       s.cy = r3(s.cy);
     }
@@ -1997,7 +2298,7 @@
     const [p, q] = n3.arms, S1 = p.s, S2 = q.s, T2 = p.T.tw <= q.T.tw ? p.T : q.T, W2 = Math.max(p.T.tw, q.T.tw);
     if (n3.arms.length !== 2 || n3.out || S1 === S2 || S1.ring || S2.ring || S1.hwy || S2.hwy || S1.k === 2 !== (S2.k === 2)) return null;
     if (!p.T.b !== !q.T.b || !p.T.b && p.end === q.end) return null;
-    const bend = Math.abs(turnTo(p.ang + PI, q.ang));
+    const bend = Math.abs(turnTo(p.ang + PI2, q.ang));
     if (bend < 0.05 || bend > 2.5) return null;
     const tan = Math.tan(bend / 2), t3 = Math.min((W2 + 1.6) * tan, S1.g.L - 0.3, S2.g.L - 0.3);
     if (t3 < 0.12 || t3 / tan < W2 + 0.2 || !ok(n3.x, n3.y, W2 + 1)) return null;
@@ -2093,17 +2394,17 @@
     const next2 = () => {
       for (const n3 of net.n.values()) if (n3.slips && !n3.ring) {
         for (const p of n3.arms) if (p.slip) {
-          const q = n3.arms[(n3.arms.indexOf(p) + 1) % n3.arms.length], key3 = n3.id + (p.dx * 7 + q.dx).toFixed(2);
-          if (tried.has(key3)) continue;
-          tried.add(key3);
+          const q = n3.arms[(n3.arms.indexOf(p) + 1) % n3.arms.length], key4 = n3.id + (p.dx * 7 + q.dx).toFixed(2);
+          if (tried.has(key4)) continue;
+          tried.add(key4);
           return [n3, p, q];
         }
       }
     };
     for (let guard = 0; guard < 80; guard++) {
-      const at3 = next2();
-      if (!at3) break;
-      const [n3, p, q] = at3, [x, y] = !q.s.hwy && (p.s.hwy || !p.main && q.main === false && q.s.id > p.s.id || p.main && !q.main) ? [q, p] : [p, q], before2 = packNet(), was = tight(), done = [];
+      const at4 = next2();
+      if (!at4) break;
+      const [n3, p, q] = at4, [x, y] = !q.s.hwy && (p.s.hwy || !p.main && q.main === false && q.s.id > p.s.id || p.main && !q.main) ? [q, p] : [p, q], before2 = packNet(), was = tight(), done = [];
       if (x.s.hwy || x.s.ring) continue;
       let arm = x, good2 = false;
       for (let k = 0; k < 6; k++) {
@@ -2178,10 +2479,10 @@
       return lo < -0.06 ? Math.max(a + LIFT, OVERWATER) : a + LIFT;
     };
     const wet2 = (x, y) => !!W.water[idx(x, y)];
-    const key3 = /* @__PURE__ */ new Map(), node = (x, y) => {
+    const key4 = /* @__PURE__ */ new Map(), node = (x, y) => {
       const i = idx(x, y);
-      let n3 = key3.get(i);
-      if (!n3) key3.set(i, n3 = addNode(x + 0.5, y + 0.5, H(x, y)));
+      let n3 = key4.get(i);
+      if (!n3) key4.set(i, n3 = addNode(x + 0.5, y + 0.5, H(x, y)));
       return n3;
     };
     const arms = (x, y) => D.filter(([a, b]) => R3(x + a, y + b)).length;
@@ -2196,7 +2497,7 @@
     for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
       if (!R3(x, y) || !stop(x, y)) continue;
       for (const [a, b] of D) {
-        let X = x, Y = y, from = node(x, y), run2 = 0, water = wet2(x, y), t3 = 0, hw = 0;
+        let X = x, Y = y, from = node(x, y), run3 = 0, water = wet2(x, y), t3 = 0, hw = 0;
         if (!R3(x + a, y + b)) continue;
         if (done.has(idx(x, y) * 8 + D.indexOf(D.find((d) => d[0] === a && d[1] === b)))) continue;
         const path = [[x, y]];
@@ -2213,21 +2514,21 @@
         let px2 = x, py3 = y;
         for (let i = 1; i < path.length; i++) {
           const [cx, cy] = path[i];
-          run2++;
+          run3++;
           water ||= wet2(cx, cy);
           const end = i === path.length - 1, nextWet = !end && !wet2(cx, cy) && (wet2(...path[i + 1]) || wet2(...path[i - 1]));
-          if (!end && run2 < 5 && !nextWet) continue;
+          if (!end && run3 < 5 && !nextWet) continue;
           const to = node(cx, cy);
           addSeg(from, to, (px2 + cx + 1) / 2, (py3 + cy + 1) / 2, t3, water ? 1 : 0, hw ? { hwy: 1 } : 0);
           from = to;
           px2 = cx;
           py3 = cy;
-          run2 = 0;
+          run3 = 0;
           water = wet2(cx, cy);
         }
       }
     }
-    return outside(key3.get(idx(0, HALF)));
+    return outside(key4.get(idx(0, HALF)));
   }
   function outside(n3) {
     if (!n3) return;
@@ -2246,7 +2547,7 @@
     return null;
   };
   var r3 = (v) => Math.round(v * 1e3) / 1e3;
-  var packNet = () => ({ v: 2, i: net.nid, n: [...net.n.values()].map((n3) => [n3.id, r3(n3.x), r3(n3.y), r3(n3.h), n3.lt || 0, n3.out || 0]), s: [...net.s.values()].map((s) => [s.id, s.a, s.b, r3(s.cx), r3(s.cy), s.t, s.k, (s.hwy ? 1 : 0) + (s.ring ? 2 : 0), ...s.nm ? [s.nm] : []]), r: net.rb.map((o) => [r3(o.x), r3(o.y), r3(o.r), r3(o.h)]), ...net.cn.length ? { c: net.cn.map((c) => [c.id, c.t, r3(c.x0), r3(c.y0), r3(c.cx), r3(c.cy), r3(c.x1), r3(c.y1)]) } : {}, ...net.li.length ? { l: net.li.map((l) => [l.id, l.t, r3(l.x0), r3(l.y0), r3(l.x1), r3(l.y1)]) } : {} });
+  var packNet = () => ({ v: 2, i: net.nid, n: [...net.n.values()].map((n3) => [n3.id, r3(n3.x), r3(n3.y), r3(n3.h), n3.lt || 0, n3.out || 0]), s: [...net.s.values()].map((s) => [s.id, s.a, s.b, r3(s.cx), r3(s.cy), s.t, s.k, (s.hwy ? 1 : 0) + (s.ring ? 2 : 0), ...s.nm ? [s.nm] : []]), r: net.rb.map((o) => [r3(o.x), r3(o.y), r3(o.r), r3(o.h)]), ...net.cn.length ? { c: net.cn.map((c) => [c.id, c.t, r3(c.x0), r3(c.y0), r3(c.cx), r3(c.cy), r3(c.x1), r3(c.y1)]) } : {}, ...net.li.length ? { l: net.li.map((l) => [l.id, l.t, r3(l.x0), r3(l.y0), r3(l.x1), r3(l.y1)]) } : {}, ...packRails(r3) });
   function unpackNet(o) {
     const old = new Map([...net.s].map(([k, s]) => [k, s.ld]));
     clearNet();
@@ -2255,9 +2556,12 @@
     net.rb = (o.r || []).map(([x, y, r, h]) => ({ x, y, r, h }));
     net.cn = (o.c || []).map(([id, t3, x0, y0, cx, cy, x1, y1]) => ({ id, t: t3, x0, y0, cx, cy, x1, y1 }));
     net.li = (o.l || []).filter((l) => LINES[l[1]]).map(([id, t3, x0, y0, x1, y1]) => ({ id, t: t3, x0, y0, x1, y1 }));
+    unpackRails(o);
     let m = (o.i || 1) - 1;
     for (const k of net.n.keys()) if (k > m) m = k;
     for (const k of net.s.keys()) if (k > m) m = k;
+    for (const k of net.rs.keys()) if (k > m) m = k;
+    for (const k of net.rn.keys()) if (k > m) m = k;
     net.nid = m + 1;
   }
   var cost = new Float32Array(0);
@@ -2299,7 +2603,7 @@
   };
   var slow = (s, d, jam) => {
     const T2 = ROADS[s.t], c = jam ? s.ld[d] / (T2.cap * (T2.b ? 0.5 : 1)) : 0;
-    return (1 + 2.2 * Math.min(1.6, c) ** 2) / T2.sp;
+    return (1 + 2.2 * Math.min(1.6, c) ** 2) / T2.sp + (jam === 2 && s.lv ? s.lv[d] : 0);
   };
   var canGo = (s, d) => d === 0 || ROADS[s.t].b > 0;
   var sideOk = (e, d) => !e.side || ROADS[e.s.t].med === 0 && ROADS[e.s.t].b > 0 || ROADS[e.s.t].b === 0 || (d === 0 ? e.side > 0 : e.side < 0);
@@ -2353,6 +2657,7 @@
         const q = a.s.i * 2 + e, k = slow(a.s, e, jam);
         const dx = d ? -s.g.TX[0] : s.g.TX[s.g.m], dy = d ? -s.g.TY[0] : s.g.TY[s.g.m], cr = dx * a.dy - dy * a.dx, dt = dx * a.dx + dy * a.dy;
         let t3 = n3.kind === "cross" ? n3.ring ? 0.1 : dt > 0.7 ? 0.25 : cr > 0 ? 0.5 : 0.9 : 0;
+        if (jam === 2 && n3.kind === "cross") t3 += n3.ctl === 1 ? 0.5 : n3.ctl === 3 ? 0.4 : n3.ctl === 2 && !(n3.arms.find((x) => x.s === s)?.main ?? ROADS[s.t].cls >= Math.max(...n3.arms.map((x) => x.T.cls))) ? 0.35 : 0;
         if (dt < -0.85) t3 += 4;
         if (goal2(q)) {
           const ng2 = g + t3 + (e === 0 ? to.p : a.s.g.L - to.p) * k + (sideOk(to, e) ? 0 : 6);
@@ -3340,6 +3645,21 @@
       for (let i = 0; i < 4; i++) g.box(0.95 + i % 2 * 0.28, i > 1 ? 0.13 : 0, 0.75, 0.13, 0.13, 0.34, R3.pick(C3), { fx: F.METAL, fh: 0.13, cw: 0.05 });
       sign(g, -0.2, 0.43, 0.03, 0.8, 0.09, "#6fb1ff");
     },
+    // a goods yard: tracks along the back (-z), a crane over them, containers, and the street in front (+z)
+    freight(g) {
+      const C3 = ["#b5523a", "#2f6d8c", "#c9922e", "#4f7f5a", "#8a3f6a", "#d9d6cc"], R3 = rng(5);
+      lot(g, 4, 2, "#8d8a80", 0);
+      g.box(0, 0, -0.62, 3.94, 0.06, 0.7, "#a9a598");
+      for (let i = 0; i < 9; i++) for (let j = 0; j < 1 + (i % 3 === 0 ? 1 : 0); j++) g.box(-1.75 + i * 0.4, 0.06 + j * 0.13, -0.45 + i % 2 * 0.22, 0.36, 0.12, 0.16, R3.pick(C3), { fx: F.METAL, fh: 0.12, cw: 0.06 });
+      for (const x of [-0.5, 1.1]) for (const z of [-0.98, 0]) g.box(x, 0, z, 0.05, 0.62, 0.05, "#e0b43a", { keep: 1 });
+      for (const x of [-0.5, 1.1]) g.box(x, 0.6, -0.49, 0.06, 0.06, 1.04, "#e0b43a", { keep: 1 });
+      g.box(0.3, 0.62, -0.49, 1.7, 0.05, 0.08, "#e0b43a", { keep: 1 });
+      g.box(0.3, 0.52, -0.7, 0.14, 0.09, 0.12, "#3a3f42");
+      g.box(-1.3, 0, 0.45, 1.1, 0.32, 0.6, "#e7e2d6", { fx: F.WIN, fh: 0.32, cw: 0.2, top: "#6f7478" });
+      g.box(0.9, 0, 0.5, 1.6, 0.36, 0.5, "#c9cfd1", { fx: F.METAL, fh: 0.36, cw: 0.12, top: "#7d8589" });
+      for (const x of [0.3, 1.5]) g.at(x, 5e-3, 0.88, 1.57, () => vehicle.truck(g));
+      sign(g, -1.3, 0.24, 0.76, 0.6, 0.08, "#e0b43a");
+    },
     // oil
     oilwell(g) {
       lot(g, 1, 1, "#97907d", 0);
@@ -3912,6 +4232,26 @@
       g.tree(-0.36, 0.34, 0.9);
       bench(g, -0.1, 0.42);
     },
+    // the platform along the back (-z), where the track runs; the street in front (+z)
+    station(g) {
+      lot(g, 4, 2, "#b8b2a4", 0);
+      g.box(0, 0, -0.68, 3.94, 0.09, 0.62, "#c9c3b4", { top: "#cfc9ba" });
+      g.box(0, 0.09, -0.97, 3.94, 3e-3, 0.04, "#f2c230");
+      for (let i = 0; i < 7; i++) g.box(-1.65 + i * 0.55, 0.09, -0.62, 0.035, 0.36, 0.035, "#4e5a60", { keep: 1 });
+      g.box(0, 0.45, -0.7, 3.7, 0.035, 0.5, "#6f8f97", { top: "#d9dcd8" });
+      g.box(0, 0.45, -0.94, 3.7, 0.07, 0.02, "#2f6d8c");
+      for (const x of [-1.2, -0.2, 0.8]) bench(g, x, -0.55);
+      for (const x of [-1.45, 0.3, 1.5]) sign(g, x, 0.32, -0.9, 0.22, 0.06, "#ffffff");
+      g.box(0, 0, 0.1, 1.6, 0.5, 0.75, "#d9c7a6", { fx: F.SHOP, cw: 0.18, fh: 0.5 });
+      g.gable(0, 0.5, 0.1, 1.7, 0.24, 0.85, "#8c4a3a", { wall: "#d9c7a6" });
+      g.box(0, 0.5, 0.49, 0.26, 0.26, 0.04, "#d9c7a6");
+      g.box(0, 0.56, 0.515, 0.15, 0.15, 0.01, "#f4f1e8");
+      g.box(0, 0.63, 0.522, 0.01, 0.06, 4e-3, "#26313a");
+      for (const s of [-1, 1]) g.box(s * 1.35, 0, 0.15, 0.9, 0.3, 0.55, "#e7dcc6", { fx: F.WIN, cw: 0.15, fh: 0.3, top: "#8c4a3a" });
+      sign(g, 0, 0.42, 0.49, 0.7, 0.08, "#2f6d8c");
+      g.box(0, 2e-3, 0.75, 1.2, 4e-3, 0.4, "#9c978b");
+      for (const x of [-1.7, 1.7]) g.tree(x, 0.75, 0.9);
+    },
     airport(g) {
       lot(g, 7, 4, "#8fa262");
       g.box(0, 2e-3, 1.2, 6.8, 6e-3, 0.7, "#45484a");
@@ -4385,6 +4725,39 @@
       g.box(-0.355, -0.34, 0, 0.012, 0.25, 0.012, "#3a3f42");
       g.box(0.31, -0.16, 0, 0.09, 0.2, 0.1, "#3a3f42", { keep: 1 });
     },
+    // trains point along +z; 0 is the top of the rails. A coach is 0.95 long.
+    loco(g) {
+      const R3 = "#c23b2a", W2 = "#f1efe8";
+      g.box(0, -0.06, 0, 0.26, 0.06, 0.9, "#2b2d2f", { keep: 1 });
+      g.box(0, 0, -0.06, 0.3, 0.3, 0.8, R3, { fx: F.METAL, cw: 0.1, fh: 0.3, top: "#5b5f62", keep: 1 });
+      g.box(0, 0.11, -0.06, 0.302, 0.05, 0.8, W2, { keep: 1 });
+      g.quad([-0.15, 0.3, 0.34], [0.15, 0.3, 0.34], [0.15, 0.08, 0.47], [-0.15, 0.08, 0.47], "#1d2a33");
+      g.box(0, 0, 0.405, 0.3, 0.08, 0.13, R3, { keep: 1 });
+      for (const s of [-1, 1]) g.quad([s * 0.15, 0.3, 0.34], [s * 0.15, 0.08, 0.47], [s * 0.15, 0.08, 0.34], [s * 0.15, 0.3, 0.34], R3);
+      for (const x of [-0.08, 0.08]) g.box(x, 0.05, 0.47, 0.04, 0.025, 0.01, "#fff6c0", { fx: F.LAMP });
+      g.box(0, 0.3, -0.1, 0.16, 0.03, 0.3, "#3a3f42");
+    },
+    coach(g) {
+      g.box(0, -0.06, 0, 0.26, 0.06, 0.9, "#2b2d2f", { keep: 1 });
+      g.box(0, 0, 0, 0.3, 0.28, 0.9, "#eceae4", { fx: F.WIN, cw: 0.11, fh: 0.28, top: "#9aa0a3", keep: 1 });
+      g.box(0, 0.035, 0, 0.302, 0.04, 0.9, "#c23b2a", { keep: 1 });
+      g.box(0, 0.28, 0, 0.24, 0.025, 0.86, "#b5bbbe");
+    },
+    wagon(g) {
+      const C3 = ["#b5523a", "#2f6d8c", "#c9922e", "#4f7f5a"];
+      g.box(0, -0.06, 0, 0.26, 0.06, 0.9, "#2b2d2f", { keep: 1 });
+      g.box(0, 0, 0, 0.28, 0.04, 0.92, "#4b4f52", { keep: 1 });
+      g.box(0, 0.04, 0.22, 0.27, 0.24, 0.44, C3[0], { fx: F.METAL, fh: 0.24, cw: 0.06, keep: 1 });
+      g.box(0, 0.04, -0.23, 0.27, 0.24, 0.42, C3[1], { fx: F.METAL, fh: 0.24, cw: 0.06, keep: 1 });
+    },
+    // a level crossing: the post, and the arm that swings down from its top
+    gatepost(g) {
+      g.box(0, 0, 0, 0.04, 0.22, 0.04, "#e9e6dd", { keep: 1 });
+      g.box(0, 0.12, 0.022, 0.07, 0.05, 0.01, "#d8402a", { fx: F.LAMP });
+    },
+    gatearm(g) {
+      for (let i = 0; i < 5; i++) g.box(0.05 + i * 0.1, -0.012, 0, 0.1, 0.024, 0.018, i % 2 ? "#f4f2ec" : "#d8402a", { keep: 1 });
+    },
     blade(g) {
       for (let i = 0; i < 3; i++) {
         const a = i * 2.0944, c = Math.cos(a), s = Math.sin(a), P3 = (r, w, z) => [c * r - s * w, s * r + c * w, z];
@@ -4462,8 +4835,8 @@
   }
   var made = /* @__PURE__ */ new Map();
   function model(id, lod = 0) {
-    const key3 = lod ? id + "@" + lod : id;
-    let m = made.get(key3);
+    const key4 = lod ? id + "@" + lod : id;
+    let m = made.get(key4);
     if (m) return m;
     LOD = lod;
     try {
@@ -4471,7 +4844,7 @@
     } finally {
       LOD = 0;
     }
-    made.set(key3, m);
+    made.set(key4, m);
     return m;
   }
   function make(id) {
@@ -4607,14 +4980,14 @@
   var forget = () => last = null;
   function look(cam, dirL, sunDir, sunTarget, ext, span) {
     const p = cam.position, q = cam.quaternion;
-    const step3 = clamp(span * 0.012, 0.12, 1.2), turn2 = 0.02;
-    if (last && !last.force && p.distanceTo(last.p) < step3 && 2 * Math.acos(Math.min(1, Math.abs(q.dot(last.q)))) < turn2 && Math.abs(cam.fov - last.fov) < 0.8 && last.asp === cam.aspect && last.sun.distanceTo(sunDir) < 0.02 && last.t.distanceTo(sunTarget) < step3 * 2 && Math.abs(last.ext - ext) < ext * 0.05) return false;
+    const step3 = clamp(span * 0.012, 0.12, 1.2), turn4 = 0.02;
+    if (last && !last.force && p.distanceTo(last.p) < step3 && 2 * Math.acos(Math.min(1, Math.abs(q.dot(last.q)))) < turn4 && Math.abs(cam.fov - last.fov) < 0.8 && last.asp === cam.aspect && last.sun.distanceTo(sunDir) < 0.02 && last.t.distanceTo(sunTarget) < step3 * 2 && Math.abs(last.ext - ext) < ext * 0.05) return false;
     last = { p: p.clone(), q: q.clone(), fov: cam.fov, asp: cam.aspect, sun: sunDir.clone(), t: sunTarget.clone(), ext };
     V.x = p.x;
     V.y = p.y;
     V.z = p.z;
     V.pad = step3 * 1.5;
-    V.turn = turn2 + 0.012;
+    V.turn = turn4 + 0.012;
     V.k = Math.tan(cam.fov * Math.PI / 360) / 0.344;
     fr.setFromProjectionMatrix(pm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse), cam.coordinateSystem);
     V.planes = fr.planes;
@@ -5016,9 +5389,9 @@
       this.key = "";
     }
     // lists: [Uint32Array | [start, count]], offset by base
-    set(parts2, key3) {
-      if (key3 === this.key) return;
-      this.key = key3;
+    set(parts2, key4) {
+      if (key4 === this.key) return;
+      this.key = key4;
       let n3 = 0;
       for (const p of parts2) n3 += p.length === 2 && !p.buffer ? p[1] : p.length;
       const g = this.mesh.geometry;
@@ -5100,13 +5473,14 @@
       }
     };
     for (let t3 = 1; t3 < ROADS.length; t3++) {
-      const T2 = ROADS[t3], w = Math.round(2 * T2.hw * PX), mid3 = x + PAD + w / 2, half = t3 === 10 || t3 === 11;
+      if (ROADS[t3].rail) continue;
+      const T2 = ROADS[t3], w = Math.round(2 * T2.hw * PX), mid4 = x + PAD + w / 2, half = t3 === 10 || t3 === 11;
       g.fillStyle = T2.cls > 2 ? "#5a5c5d" : T2.cls ? "#525454" : "#5c5a55";
       g.fillRect(x, 0, w + 2 * PAD, TH);
       speck(x, w + 2 * PAD, t3);
       const line = (o, wd, col, dash) => {
         g.fillStyle = col;
-        const X = mid3 + o * PX - wd * PX / 2;
+        const X = mid4 + o * PX - wd * PX / 2;
         if (!dash) g.fillRect(X, 0, wd * PX, TH);
         else for (let v = 0; v < PERIOD - 0.01; v += dash * 2) g.fillRect(X, (v + dash / 2) * V1, wd * PX, dash * V1);
       };
@@ -5116,7 +5490,7 @@
       if (T2.med) {
         if (T2.cls > 2) {
           g.fillStyle = "#6d6e6c";
-          g.fillRect(mid3 - T2.med * 0.5 * PX, 0, T2.med * PX, TH);
+          g.fillRect(mid4 - T2.med * 0.5 * PX, 0, T2.med * PX, TH);
         }
         for (const s of [-1, 1]) line(s * (T2.med + 6e-3), 0.012, Y1);
       }
@@ -5324,6 +5698,96 @@
       for (let i = 0; i < T2.f; i++) arrow(o, p, laneOff(T2, i));
     });
   }
+  var BALLAST = [0.2, 0.185, 0.17];
+  var SLEEPER = [0.4, 0.34, 0.28];
+  var STEEL = [0.2, 0.19, 0.18];
+  var SHINE = [0.62, 0.62, 0.64];
+  var GAUGE = 0.085;
+  function railSeg(s, b, o) {
+    const T2 = ROADS[s.t], L2 = s.g.L, offs = trackOff(T2), bw = T2.tw * 0.74, top2 = 0.035;
+    const gaps = (s.xs || []).map((x) => [x.d - x.rw - 0.04, x.d + x.rw + 0.04]);
+    const inGap = (d) => gaps.some(([a, e]) => d > a && d < e);
+    const runs = [];
+    let from = 0;
+    for (const [a, e] of gaps.slice().sort((p, q) => p[0] - q[0])) {
+      if (a > from + 1e-3) runs.push([from, Math.min(a, L2)]);
+      from = Math.max(from, e);
+    }
+    if (from < L2 - 1e-3) runs.push([from, L2]);
+    for (const far2 of [false, true]) {
+      for (const [ra, rb] of runs) {
+        const S2 = steps(s, ra, rb, !far2);
+        let p = section(s, S2[0]);
+        for (let i = 1; i < S2.length; i++) {
+          const q = section(s, S2[i]);
+          if (inBlock(b, (p.x + q.x) / 2, (p.y + q.y) / 2)) {
+            o.quad(far2, p.at(-bw, top2), p.at(bw, top2), q.at(bw, top2), q.at(-bw, top2), UP2, BALLAST);
+            for (const k of [1, -1]) {
+              const n3 = k > 0 ? p.r : p.l, back2 = k > 0 ? p.l : p.r;
+              if (s.k === 0) o.quad(far2, p.at(k * bw, top2), p.at(k * T2.tw, -0.06), q.at(k * T2.tw, -0.06), q.at(k * bw, top2), [n3[0] * 0.6, 0.8, n3[2] * 0.6], BALLAST, 0.9);
+              else if (s.k === 1) {
+                o.quad(far2, p.at(k * bw, top2), p.at(k * T2.tw, top2), q.at(k * T2.tw, top2), q.at(k * bw, top2), UP2, DECKC, 0.9);
+                deck(o, far2, p.at(k * T2.tw, top2), q.at(k * T2.tw, top2), n3, back2, T2, 0.06, S2[i] - S2[i - 1]);
+              } else {
+                o.quad(far2, p.at(k * bw, top2), p.at(k * T2.tw, top2), q.at(k * T2.tw, top2), q.at(k * bw, top2), UP2, CONC, 0.8);
+                o.wall(far2, p.at(k * T2.tw), q.at(k * T2.tw), top2, BORE, back2, CONC, 1.5);
+              }
+            }
+            under(o, far2, s, T2, p, q);
+            for (const off of offs) {
+              if (far2) {
+                o.quad(far2, p.at(off - GAUGE - 0.01, top2 + 0.012), p.at(off + GAUGE + 0.01, top2 + 0.012), q.at(off + GAUGE + 0.01, top2 + 0.012), q.at(off - GAUGE - 0.01, top2 + 0.012), UP2, STEEL, 1.2);
+                continue;
+              }
+              for (const g of [-GAUGE, GAUGE]) {
+                const A2 = p.at(off + g - 8e-3, top2 + 0.04), B2 = p.at(off + g + 8e-3, top2 + 0.04), C3 = q.at(off + g + 8e-3, top2 + 0.04), D = q.at(off + g - 8e-3, top2 + 0.04);
+                o.quad(far2, A2, B2, C3, D, UP2, SHINE);
+                o.wall(far2, p.at(off + g + 8e-3), q.at(off + g + 8e-3), top2 + 0.012, top2 + 0.04, p.r, STEEL);
+                o.wall(far2, p.at(off + g - 8e-3), q.at(off + g - 8e-3), top2 + 0.012, top2 + 0.04, p.l, STEEL);
+              }
+            }
+          }
+          p = q;
+        }
+        if (!far2) for (let d = ra + 0.07; d < rb; d += 0.13) {
+          const p2 = section(s, d);
+          if (!inBlock(b, p2.x, p2.y)) continue;
+          for (const off of offs) {
+            const f2 = (u, v) => [p2.x - p2.ty * u + p2.tx * v, p2.h + top2 + 0.012, p2.y + p2.tx * u + p2.ty * v];
+            o.quad(false, f2(off - 0.16, -0.025), f2(off + 0.16, -0.025), f2(off + 0.16, 0.025), f2(off - 0.16, 0.025), UP2, SLEEPER);
+          }
+        }
+      }
+      for (const [ga, gb] of gaps) {
+        const a = Math.max(0, ga), e = Math.min(L2, gb);
+        if (e - a < 0.02) continue;
+        const p = section(s, a), q = section(s, e);
+        if (!inBlock(b, (p.x + q.x) / 2, (p.y + q.y) / 2)) continue;
+        for (const off of offs) for (const g of [-GAUGE, GAUGE]) o.quad(far2, p.at(off + g - 0.012, 6e-3), p.at(off + g + 0.012, 6e-3), q.at(off + g + 0.012, 6e-3), q.at(off + g - 0.012, 6e-3), UP2, far2 ? STEEL : SHINE, far2 ? 1 : 0.8);
+        if (!far2) for (const off of offs) o.quad(false, p.at(off - 0.13, 4e-3), p.at(off + 0.13, 4e-3), q.at(off + 0.13, 4e-3), q.at(off - 0.13, 4e-3), UP2, [0.4, 0.4, 0.39]);
+      }
+    }
+    if (s.k === 1) {
+      o.bridge = true;
+      const n3 = Math.max(1, Math.round(L2 / 2.4));
+      for (let i = 0; i < n3; i++) pier(o, b, section(s, L2 * (i + 0.5) / n3), T2, s);
+    }
+  }
+  function railNode(n3, b, o) {
+    if (!inBlock(b, n3.x, n3.y)) return;
+    const A2 = n3.arms;
+    if (A2.length === 1 && A2[0].s.k < 2) {
+      const p = A2[0], T2 = p.T, c = -p.dy, s = p.dx;
+      for (const far2 of [false, true]) for (const off of trackOff(T2)) {
+        const x = n3.x - p.dy * off + p.dx * 0.12, y = n3.y + p.dx * off + p.dy * 0.12;
+        o.box(far2, x, n3.h + 0.03, y, 0.14, 0.05, 0.12, c, -s, [0.62, 0.2, 0.14]);
+        if (!far2) o.box(far2, x - p.dx * 0.06, n3.h + 0.12, y - p.dy * 0.06, 0.16, 0.012, 0.02, c, -s, [0.92, 0.9, 0.86]);
+      }
+    }
+    if (A2.some((p) => p.s.k === 2) && A2.some((p) => p.s.k !== 2)) {
+      for (const p of A2) if (p.s.k === 2) portal(n3, p, o);
+    }
+  }
   function arrow(o, p, off) {
     const P3 = (f2, r) => [p.x + p.tx * f2 - p.ty * (off + r), p.h + 3e-3, p.y + p.ty * f2 + p.tx * (off + r)];
     o.flat(P3(-0.14, -8e-3), P3(-0.14, 8e-3), P3(0.04, 8e-3), P3(0.04, -8e-3), 1);
@@ -5395,9 +5859,9 @@
     return [x / l * sg, 0, z / l * sg];
   };
   function bendOf(n3) {
-    const [p, q] = n3.arms, sp = p.s, sq = q.s, m = mouth(p), w = mouth(q), flip = p.end === 0, a = flip ? w : m, b = flip ? m : w;
+    const [p, q] = n3.arms, sp = p.s, sq = q.s, m = mouth(p), w = mouth(q), flip2 = p.end === 0, a = flip2 ? w : m, b = flip2 ? m : w;
     if (sp.k === sq.k) return [arcSeg(a, n3, b, sp.t, sp.k, sp)];
-    const half = (u, v) => ({ x: (u.x + v.x) / 2, y: (u.y + v.y) / 2 }), c = { ...half(half(a, n3), half(n3, b)), h: (a.h + b.h) / 2 }, A2 = flip ? sq : sp, B = flip ? sp : sq;
+    const half = (u, v) => ({ x: (u.x + v.x) / 2, y: (u.y + v.y) / 2 }), c = { ...half(half(a, n3), half(n3, b)), h: (a.h + b.h) / 2 }, A2 = flip2 ? sq : sp, B = flip2 ? sp : sq;
     return [arcSeg(a, half(a, n3), c, A2.t, A2.k === 2 ? 0 : A2.k, A2), arcSeg(c, half(n3, b), b, B.t, B.k === 2 ? 0 : B.k, B)];
   }
   function arcSeg(a, c, b, t3, k, like) {
@@ -5457,7 +5921,7 @@
     let a = null, b = null;
     for (let i = 0; i <= n3; i++) {
       const m = mouth(p, t3 * i / n3), w = mouth(q, t3 * i / n3), c = blend(p, q, m.at(p.T.hw)), d = blend(q, p, w.at(-q.T.hw));
-      const open2 = (d[0] - c[0]) * -m.dy + (d[2] - c[2]) * m.dx > 0, mid3 = lerp3(c, d, 0.5);
+      const open2 = (d[0] - c[0]) * -m.dy + (d[2] - c[2]) * m.dx > 0, mid4 = lerp3(c, d, 0.5);
       if (open2 && a) {
         if (!far2) o.flat(a, b, d, c);
         if (up) o.quad(far2, low2(a), low2(b), low2(d), low2(c), DOWN, CONC, 0.7);
@@ -5467,8 +5931,8 @@
         if (ch > 0.01) o.wall(far2, c, d, 0, ch, f2, tint(p.T, p.s.k), 1.25);
         if (up) o.wall(far2, c, d, -0.1, 0, f2.map((v) => -v), CONC, 1.25);
       }
-      a = open2 ? c : mid3;
-      b = open2 ? d : mid3;
+      a = open2 ? c : mid4;
+      b = open2 ? d : mid4;
     }
   }
   var lerp3 = (a, b, f2) => [lerp(a[0], b[0], f2), lerp(a[1], b[1], f2), lerp(a[2], b[2], f2)];
@@ -5635,6 +6099,10 @@
         M3.push({ near: [...around(n3.x + p.dx * t3, n3.y + p.dy * t3, 4)].filter((s) => s.k < 2), x: n3.x + p.dx * t3, y: n3.y + p.dy * t3, h: n3.h, dx: p.dx, dy: p.dy, w: p.T.tw, g: Math.max(0, (high(o2.s, o2.end ? o2.s.g.L - 1.5 : Math.min(1.5, o2.s.g.L)) - n3.h) / 1.5) });
       }
     }
+    for (const n3 of net.rn.values()) for (const p of n3.arms) if (p.s.k === 2 && n3.arms.some((q) => q.s.k !== 2)) {
+      const o2 = n3.arms.find((q) => q.s.k !== 2);
+      M3.push({ near: [...around(n3.x, n3.y, 4), ...rails].filter((s) => s.k < 2 && s !== o2.s && Math.hypot(s.g.X[0] - n3.x, s.g.Y[0] - n3.y) < 12), x: n3.x, y: n3.y, h: n3.h, dx: p.dx, dy: p.dy, w: p.T.tw, g: Math.max(0, (high(o2.s, o2.end ? o2.s.g.L - 1.5 : Math.min(1.5, o2.s.g.L)) - n3.h) / 1.5) });
+    }
     const local = (m, u, v) => {
       const a = u - m.x, b = v - m.y;
       return [a * m.dx + b * m.dy, Math.abs(-a * m.dy + b * m.dx)];
@@ -5666,12 +6134,12 @@
       if (T2.has(id) || f2 < -1.8 || f2 > 2 || r > m.w + 1.6) continue;
       T2.add(id);
       const H = [land(x, y), land(x + 1, y), land(x, y + 1), land(x + 1, y + 1)], raw = (u, v) => v >= u ? H[0] + (H[2] - H[0]) * v + (H[3] - H[2]) * u : H[0] + (H[1] - H[0]) * u + (H[3] - H[1]) * v;
-      const at3 = (u, v) => shape2(x + u, y + v, raw(u, v)), any = (u, v) => shape2(u, v, land(u, v));
+      const at4 = (u, v) => shape2(x + u, y + v, raw(u, v)), any = (u, v) => shape2(u, v, land(u, v));
       for (let j = 0; j < K; j++) for (let i = 0; i < K; i++) {
         const c = [i / K, j / K, (i + 1) / K, (j + 1) / K];
         if (inside2(x + (c[0] + c[2]) / 2, y + (c[1] + c[3]) / 2)) continue;
         for (const [u, v] of [[0, 1], [0, 3], [2, 3], [0, 1], [2, 3], [2, 1]].map(([a, b]) => [c[a], c[b]])) {
-          P3.push(x + u - HALF, at3(u, v), y + v - HALF);
+          P3.push(x + u - HALF, at4(u, v), y + v - HALF);
           const e = 0.12, X = x + u, Y = y + v, dx = (any(X - e, Y) - any(X + e, Y)) / (2 * e), dz = (any(X, Y - e) - any(X, Y + e)) / (2 * e), l = Math.hypot(dx, 1, dz);
           N2.push(dx / l, 1 / l, dz / l);
         }
@@ -5734,8 +6202,8 @@
     // redo: blocks whose ground height changed
     build(redo) {
       const D = /* @__PURE__ */ new Set(), now = blocks.map(() => 0), S2 = blocks.map(() => /* @__PURE__ */ new Set()), J = blocks.map(() => []), I2 = blocks.map(() => []), Q4 = blocks.map(() => []), p = {};
-      for (const s of list) {
-        const h = hashS([s.key, s.t, s.k, s.ring, s.slip, s.side.flat().map(r2), r2(s.ha), r2(s.hb), r2(s.ma), r2(s.mb), r2(s.trim[0]), r2(s.trim[1])].join()), n3 = Math.ceil(s.g.L / 1) + 1;
+      for (const s of [...list, ...rails]) {
+        const h = hashS([s.key, s.t, s.k, s.ring, s.slip, (s.xs || []).map((x) => r2(x.d) + "/" + r2(x.rw)).join(":"), s.side.flat().map(r2), r2(s.ha), r2(s.hb), r2(s.ma), r2(s.mb), r2(s.trim[0]), r2(s.trim[1])].join()), n3 = Math.ceil(s.g.L / 1) + 1;
         s.sg_ = h;
         for (let i = 0; i <= n3; i++) {
           along(s.g, s.g.L * i / n3, p);
@@ -5749,6 +6217,12 @@
         const b = blockAt(n3.x - HALF, n3.y - HALF).id;
         J[b].push(n3);
         now[b] = now[b] + hashS(n3.ctl + "," + n3.arms.map((a) => a.s.sg_ + a.end).join()) * 3 | 0;
+      }
+      const RN = blocks.map(() => []);
+      for (const n3 of net.rn.values()) {
+        const b = blockAt(n3.x - HALF, n3.y - HALF).id;
+        RN[b].push(n3);
+        now[b] = now[b] + hashS(n3.arms.map((a) => a.s.sg_ + a.end).join()) * 11 | 0;
       }
       for (const r of net.rb) {
         const b = blockAt(r.x - HALF, r.y - HALF).id;
@@ -5766,7 +6240,8 @@
       if (!D.size) return false;
       for (const id of D) {
         const b = blocks[id], o = new Out();
-        for (const s of S2[id]) segment(s, b, o);
+        for (const s of S2[id]) (isRail(s.t) ? railSeg : segment)(s, b, o);
+        for (const n3 of RN[id]) railNode(n3, b, o);
         for (const n3 of J[id]) junction(n3, b, o);
         for (const r of I2[id]) island(r, o);
         for (const q of Q4[id]) drawQuay(q, o);
@@ -5790,16 +6265,16 @@
       }
       const fill = (n3, keys2, size) => {
         const r = new Float32Array(n3 / 3 * size);
-        let at3 = 0;
+        let at4 = 0;
         for (const o of this.blk) if (o) for (const k of keys2) {
-          r.set(o[k], at3);
-          at3 += o[k].length;
+          r.set(o[k], at4);
+          at4 += o[k].length;
         }
         return new THREE.BufferAttribute(r, size);
       };
-      const set = (P3, at3) => {
+      const set = (P3, at4) => {
         const g = new THREE.BufferGeometry();
-        for (const k in at3) g.setAttribute(k, at3[k]);
+        for (const k in at4) g.setAttribute(k, at4[k]);
         P3.mesh.geometry.dispose();
         P3.mesh.geometry = g;
         P3.key = "";
@@ -6522,7 +6997,7 @@ if(d.y<0.)c=mix(c,uHor*.6,smoothstep(0.,-.25,d.y)); gl_FragColor=vec4(c,1.);
         let m = 0;
         for (let y = 1; y < BS; y++) for (let x = 1; x < BS; x++) {
           if (!(x % s) && !(y % s)) continue;
-          const X = x - x % s, Y = y - y % s, u = x % s / s, v = y % s / s, at3 = (i, j) => H[base2 + (Y + j * s) * Qn + X + i * s], h = v >= u ? at3(0, 0) + (at3(0, 1) - at3(0, 0)) * v + (at3(1, 1) - at3(0, 1)) * u : at3(0, 0) + (at3(1, 0) - at3(0, 0)) * u + (at3(1, 1) - at3(1, 0)) * v;
+          const X = x - x % s, Y = y - y % s, u = x % s / s, v = y % s / s, at4 = (i, j) => H[base2 + (Y + j * s) * Qn + X + i * s], h = v >= u ? at4(0, 0) + (at4(0, 1) - at4(0, 0)) * v + (at4(1, 1) - at4(0, 1)) * u : at4(0, 0) + (at4(1, 0) - at4(0, 0)) * u + (at4(1, 1) - at4(1, 0)) * v;
           m = Math.max(m, Math.abs(h - H[base2 + y * Qn + x]));
         }
         e[k] = m;
@@ -6570,12 +7045,12 @@ if(d.y<0.)c=mix(c,uHor*.6,smoothstep(0.,-.25,d.y)); gl_FragColor=vec4(c,1.);
     r.shadowMap.enabled = true;
     r.shadowMap.type = THREE.PCFShadowMap;
     r.shadowMap.autoUpdate = false;
-    const draw3 = r.shadowMap.render;
+    const draw4 = r.shadowMap.render;
     r.shadowMap.render = function(lights2, scene, cam2) {
       if (scene !== R.scene) return;
       const m = cam2.layers.mask;
       cam2.layers.mask = 1 << SHADOW;
-      draw3.call(r.shadowMap, lights2, scene, cam2);
+      draw4.call(r.shadowMap, lights2, scene, cam2);
       cam2.layers.mask = m;
     };
     r.info.autoReset = false;
@@ -6825,8 +7300,8 @@ if(d.y<0.)c=mix(c,uHor*.6,smoothstep(0.,-.25,d.y)); gl_FragColor=vec4(c,1.);
         if (R.street) a.updateGtaoMaterial({ radius: 0.13, thickness: 0.4 });
         const size = a.setSize.bind(a);
         a.setSize = (w, h) => size(Math.ceil(w / 2), Math.ceil(h / 2));
-        const draw3 = a.render.bind(a);
-        a.render = (r, write, read2, ...k) => draw3(r, write, city.rt, ...k);
+        const draw4 = a.render.bind(a);
+        a.render = (r, write, read2, ...k) => draw4(r, write, city.rt, ...k);
         city.direct = true;
         hideForAO(a);
         c.addPass(a);
@@ -7222,6 +7697,274 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     weather: () => weather
   });
 
+  // src/trains.js
+  var trains_exports = {};
+  __export(trains_exports, {
+    clearTrains: () => clearTrains,
+    runTrains: () => runTrains,
+    trainList: () => trainList
+  });
+  var CAR = 0.95;
+  var GAP = 0.05;
+  var STEP = 0.25;
+  var PI3 = Math.PI;
+  var trains = [];
+  var gates = [];
+  var key2 = "";
+  var look2 = 0;
+  var clock = 0;
+  var pools2 = {};
+  var held = /* @__PURE__ */ new Map();
+  var pool = (k) => pools2[k] ||= new Pool(R.scene, model("V_" + k).geo, R.city, 8, true);
+  var turn2 = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
+  var armAt = (s, end) => net.rn.get(end ? s.b : s.a).arms.find((a) => a.s === s && a.end === end);
+  var onward = (n3, p) => n3.arms.filter((q) => q !== p && Math.abs(turn2(p.ang + PI3, q.ang)) < 0.6);
+  function clearTrains() {
+    for (const k in pools2) pools2[k].clear();
+    trains = [];
+    gates = [];
+    held.clear();
+    key2 = "";
+  }
+  function route2(A2, B) {
+    if (A2.s === B.s) return [{ s: A2.s, a: A2.d, b: B.d }];
+    const dist = /* @__PURE__ */ new Map(), prev2 = /* @__PURE__ */ new Map(), open2 = [];
+    let best = null, bd = 1e9;
+    const push2 = (n3, arm, d, from) => {
+      const k = n3.id + ":" + arm.s.id + ":" + arm.end;
+      if (d >= (dist.get(k) ?? 1e9)) return;
+      dist.set(k, d);
+      prev2.set(k, from);
+      open2.push({ d, n: n3, arm, k });
+    };
+    push2(net.rn.get(A2.s.b), armAt(A2.s, 1), A2.s.g.L - A2.d, { t: { s: A2.s, a: A2.d, b: A2.s.g.L } });
+    push2(net.rn.get(A2.s.a), armAt(A2.s, 0), A2.d, { t: { s: A2.s, a: A2.d, b: 0 } });
+    while (open2.length) {
+      let m = 0;
+      for (let i = 1; i < open2.length; i++) if (open2[i].d < open2[m].d) m = i;
+      const { d, n: n3, arm, k } = open2.splice(m, 1)[0];
+      if (d > bd || d > (dist.get(k) ?? 1e9)) continue;
+      for (const q of onward(n3, arm)) {
+        const s = q.s, from = q.end ? s.g.L : 0, to = q.end ? 0 : s.g.L;
+        if (s === B.s) {
+          const e = d + Math.abs(B.d - from);
+          if (e < bd) {
+            bd = e;
+            best = { k, t: { s, a: from, b: B.d } };
+          }
+          continue;
+        }
+        push2(net.rn.get(q.end ? s.a : s.b), armAt(s, q.end ? 0 : 1), d + s.g.L, { k, t: { s, a: from, b: to } });
+      }
+    }
+    if (!best) return null;
+    const out = [best.t];
+    for (let p = prev2.get(best.k); p; p = p.k ? prev2.get(p.k) : null) {
+      out.unshift(p.t);
+      if (!p.k) break;
+    }
+    return out;
+  }
+  function beyond2(s, d, way, len2) {
+    const out = [];
+    let left = len2;
+    for (let k = 0; k < 20 && left > 1e-3; k++) {
+      const end = way > 0 ? s.g.L : 0, run3 = Math.min(left, Math.abs(end - d));
+      out.push({ s, a: d, b: d + way * run3 });
+      left -= run3;
+      if (left <= 1e-3) break;
+      const n3 = net.rn.get(way > 0 ? s.b : s.a), p = armAt(s, way > 0 ? 1 : 0), Q4 = onward(n3, p);
+      if (!Q4.length) break;
+      const q = Q4.reduce((x, y) => Math.abs(turn2(p.ang + PI3, x.ang)) < Math.abs(turn2(p.ang + PI3, y.ang)) ? x : y);
+      s = q.s;
+      way = q.end ? -1 : 1;
+      d = q.end ? s.g.L : 0;
+    }
+    return out;
+  }
+  var flip = (P3) => P3.slice().reverse().map((t3) => ({ s: t3.s, a: t3.b, b: t3.a }));
+  function sample(T2) {
+    const P3 = [], X = [];
+    let at4 = 0;
+    for (const t3 of T2) {
+      const L2 = Math.abs(t3.b - t3.a), n3 = Math.max(1, Math.ceil(L2 / STEP)), way = Math.sign(t3.b - t3.a) || 1, R22 = ROADS[t3.s.t], off = R22.tracks > 1 ? trackOff(R22)[1] * way : 0;
+      for (let i = P3.length ? 1 : 0; i <= n3; i++) {
+        const p = pointAt(t3.s, t3.a + (t3.b - t3.a) * i / n3);
+        P3.push({ x: p.x - p.ty * off, y: p.y + p.tx * off, h: p.h, at: at4 + L2 * i / n3 });
+      }
+      for (const x of t3.s.xs || []) if ((x.d - t3.a) * way >= 0 && (x.d - t3.a) * way <= L2) X.push({ x, at: at4 + Math.abs(x.d - t3.a) });
+      at4 += L2;
+    }
+    return { P: P3, X, L: at4 };
+  }
+  var tmp2 = { x: 0, y: 0, h: 0 };
+  function at2(P3, d) {
+    let lo = 0, hi2 = P3.length - 1;
+    if (d <= P3[0].at) return Object.assign(tmp2, P3[0]);
+    if (d >= P3[hi2].at) return Object.assign(tmp2, P3[hi2]);
+    while (hi2 - lo > 1) {
+      const m = lo + hi2 >> 1;
+      if (P3[m].at < d) lo = m;
+      else hi2 = m;
+    }
+    const a = P3[lo], b = P3[hi2], f2 = (d - a.at) / (b.at - a.at || 1);
+    tmp2.x = lerp(a.x, b.x, f2);
+    tmp2.y = lerp(a.y, b.y, f2);
+    tmp2.h = lerp(a.h, b.h, f2);
+    return tmp2;
+  }
+  function lines2(kind) {
+    const st = [...C2.b.values()].filter((b) => b.s && S[b.s].stop === kind).map((b) => ({ b, q: stationTrack(b.x, b.y, b.w, b.d, b.rot) })).filter((o) => o.q);
+    for (const n3 of net.rn.values()) if (edgeOf(n3)) {
+      const a = n3.arms[0];
+      st.push({ edge: 1, q: { s: a.s, d: a.end ? Math.max(0, a.s.g.L - 0.3) : Math.min(0.3, a.s.g.L) } });
+    }
+    const out = [], used = /* @__PURE__ */ new Set();
+    for (const o of st) {
+      if (used.has(o)) continue;
+      const grp = [o];
+      used.add(o);
+      for (const p of st) if (!used.has(p) && route2(o.q, p.q)) {
+        grp.push(p);
+        used.add(p);
+      }
+      if (grp.length < 2 || grp.every((p) => p.edge)) continue;
+      const far2 = (a) => grp.reduce((m, p) => {
+        const r = route2(a.q, p.q), l = r ? r.reduce((s, t3) => s + Math.abs(t3.b - t3.a), 0) : 0;
+        return l > m[1] ? [p, l] : m;
+      }, [a, -1])[0];
+      const order = [far2(grp[0])], left = new Set(grp.filter((p) => p !== order[0]));
+      while (left.size) {
+        const a = order.at(-1);
+        let best = null, bl = 1e9;
+        for (const p of left) {
+          const r = route2(a.q, p.q), l = r ? r.reduce((s, t3) => s + Math.abs(t3.b - t3.a), 0) : 1e9;
+          if (l < bl) {
+            bl = l;
+            best = p;
+          }
+        }
+        if (!best || bl > 1e8) break;
+        order.push(best);
+        left.delete(best);
+      }
+      if (order.length > 1) out.push(order);
+    }
+    return out;
+  }
+  function leg(a, b, len2) {
+    const T2 = route2(a.q, b.q);
+    if (!T2) return null;
+    const f2 = T2[0], l = T2.at(-1), w0 = Math.sign(f2.b - f2.a) || 1, w1 = Math.sign(l.b - l.a) || 1;
+    const back2 = flip(beyond2(f2.s, f2.a, -w0, len2 / 2 + 0.6)), ahead = beyond2(l.s, l.b, w1, len2 / 2 + 0.6);
+    const run3 = sample([...back2, ...T2, ...ahead]), pre = back2.reduce((s, t3) => s + Math.abs(t3.b - t3.a), 0), main = T2.reduce((s, t3) => s + Math.abs(t3.b - t3.a), 0);
+    run3.u0 = Math.min(run3.L, pre + Math.min(len2 / 2, main));
+    run3.u1 = Math.max(run3.u0, Math.min(run3.L - 0.15, pre + main + len2 / 2));
+    run3.segs = T2.map((t3) => t3.s.id + (ROADS[t3.s.t].tracks > 1 ? ":" + Math.sign(t3.b - t3.a) : ""));
+    return run3;
+  }
+  function plan() {
+    const k = net.ver + "|" + [...C2.b.values()].filter((b) => b.s && S[b.s].stop).map((b) => b.id).join();
+    if (k === key2) return;
+    key2 = k;
+    for (const t3 of trains) free(t3);
+    for (const kk in pools2) pools2[kk].clear();
+    trains = [];
+    for (const kind of [1, 2]) for (const order of lines2(kind)) {
+      const cars3 = kind > 1 ? 5 : order.length > 3 ? 4 : 3, len2 = cars3 * CAR + (cars3 - 1) * GAP, legs2 = [];
+      for (let i = 0; i + 1 < order.length; i++) {
+        const go = leg(order[i], order[i + 1], len2), back2 = leg(order[i + 1], order[i], len2);
+        if (go && back2) legs2.push([go, back2]);
+      }
+      if (!legs2.length) continue;
+      const L2 = legs2.reduce((s, l) => s + l[0].L, 0), single = legs2.some((l) => l[0].segs.some((q) => !q.includes(":"))), n3 = single ? 1 : clamp(Math.round(L2 / 40), 1, 3);
+      for (let j = 0; j < n3; j++) {
+        const t3 = { legs: legs2, i: Math.floor(j * legs2.length / n3), dir: j % 2 ? -1 : 1, cars: cars3, len: len2, v: 0, wait: 2 + j * 4, kinds: Array.from({ length: cars3 }, (_, c) => c === 0 || c === cars3 - 1 && kind < 2 ? "loco" : kind > 1 ? "wagon" : "coach") };
+        t3.u = run(t3).u0;
+        trains.push(t3);
+      }
+    }
+    for (const kk in pools2) pools2[kk].clear();
+    for (const t3 of trains) t3.slots = t3.kinds.map((k2) => pool(k2).add(null));
+    gatesFor();
+  }
+  var run = (t3) => t3.legs[t3.i][t3.dir > 0 ? 0 : 1];
+  function free(t3) {
+    for (const [k, o] of held) if (o === t3) held.delete(k);
+  }
+  function take(t3) {
+    const r = run(t3);
+    if (r.segs.some((k) => held.has(k) && held.get(k) !== t3)) return false;
+    for (const k of r.segs) held.set(k, t3);
+    return true;
+  }
+  function gatesFor() {
+    gates = [];
+    for (const k of ["gatepost", "gatearm"]) pools2[k]?.clear();
+    const seen = /* @__PURE__ */ new Set();
+    for (const s of rails) for (const x of s.xs || []) {
+      if (seen.has(x)) continue;
+      seen.add(x);
+      const r = x.road, T2 = ROADS[r.t], p = pointAt(r, x.sd);
+      for (const k of [-1, 1]) {
+        const fx = -k * p.tx, fy = -k * p.ty, side2 = T2.hw + 0.07, back2 = x.tw + 0.18, gx = x.x + fx * back2 - fy * side2, gy = x.y + fy * back2 + fx * side2;
+        gates.push({ x, k: xkey(x), gx, gy, h: p.h, ry: Math.atan2(fy, -fx), post: pool("gatepost").add(null), arm: pool("gatearm").add(null), len: T2.hw * 2 / 0.5, lv: 0 });
+      }
+    }
+  }
+  var xkey = (x) => x.rail.id + ":" + x.road.id + ":" + Math.round(x.d * 10);
+  var live2 = /* @__PURE__ */ new Map();
+  function trainList() {
+    return trains;
+  }
+  function runTrains(dt, real) {
+    clock += real;
+    if ((look2 -= real) < 0) {
+      look2 = 0.8;
+      plan();
+    }
+    const shut2 = /* @__PURE__ */ new Set();
+    live2 = new Map(rails.flatMap((s) => (s.xs || []).map((x) => [xkey(x), x])));
+    for (const t3 of trains) {
+      let r = run(t3);
+      if (t3.wait > 0) {
+        t3.wait -= dt;
+        t3.v = 0;
+        if (t3.wait <= 0 && !take(t3)) t3.wait = 0.5;
+      } else {
+        const left = r.u1 - t3.u, top2 = 0.95 + (ROADS[rails[0]?.t]?.tracks > 1 ? 0.4 : 0);
+        const want = Math.min(top2, Math.sqrt(0.02 + 1.1 * Math.max(0, left)));
+        t3.v = t3.v < want ? Math.min(want, t3.v + dt * 0.35) : want;
+        t3.u += t3.v * dt;
+        if (t3.u >= r.u1 - 0.01) {
+          free(t3);
+          const n3 = t3.legs.length;
+          if (t3.dir > 0 && t3.i === n3 - 1 || t3.dir < 0 && t3.i === 0) t3.dir = -t3.dir;
+          else t3.i += t3.dir;
+          r = run(t3);
+          t3.u = r.u0;
+          t3.wait = 4 + Math.random() * 2;
+        }
+      }
+      for (const c of r.X) if (c.at > t3.u - t3.len - 0.3 && c.at < t3.u + (t3.wait > 0 ? 0.6 : 3.2)) shut2.add(xkey(c.x));
+      draw(t3, r);
+    }
+    for (const s of rails) for (const x of s.xs || []) x.shut = shut2.has(xkey(x)) ? 1 : 0;
+    for (const g of gates) {
+      g.x = live2.get(g.k) || g.x;
+      g.lv = clamp(g.lv + (g.x.shut ? 1 : -1) * dt * 0.8, 0, 1);
+      pool("gatepost").put(g.post, g.gx - HALF, g.h, g.gy - HALF, g.ry);
+      pool("gatearm").putQ(g.arm, g.gx - HALF, g.h + 0.19, g.gy - HALF, g.ry, 0, lerp(1.45, 0, g.lv), 1);
+    }
+  }
+  function draw(t3, r) {
+    for (let c = 0; c < t3.cars; c++) {
+      const mid4 = t3.u - CAR / 2 - c * (CAR + GAP), f2 = { ...at2(r.P, mid4 + CAR * 0.42) }, b = at2(r.P, mid4 - CAR * 0.42);
+      const x = (f2.x + b.x) / 2, y = (f2.y + b.y) / 2, h = (f2.h + b.h) / 2, back2 = c && c === t3.cars - 1 && t3.kinds[c] === "loco", yaw = Math.atan2(f2.x - b.x, f2.y - b.y) + (back2 ? PI3 : 0), pitch = -Math.atan2(f2.h - b.h, CAR * 0.84) * (back2 ? -1 : 1);
+      pool(t3.kinds[c]).putQ(t3.slots[c], x - HALF, h + 0.075, y - HALF, yaw, pitch, 0, 1);
+    }
+  }
+
   // src/ships.js
   var ships_exports = {};
   __export(ships_exports, {
@@ -7245,24 +7988,24 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
   var moored = [];
   var quays = null;
   var quaysK = "";
-  var pools2 = {};
-  var look2 = 0;
-  var clock = 0;
+  var pools3 = {};
+  var look3 = 0;
+  var clock2 = 0;
   var spare = 0;
   var docks = /* @__PURE__ */ new Map();
   var rnd2 = (a, b) => a + Math.random() * (b - a);
   var pick2 = (a) => a[Math.random() * a.length | 0];
-  var pool = (k) => pools2[k] ||= new Pool(R.scene, model("V_" + k).geo, R.city, 4, true);
+  var pool2 = (k) => pools3[k] ||= new Pool(R.scene, model("V_" + k).geo, R.city, 4, true);
   var turnTo2 = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
   function clearShips() {
-    for (const k in pools2) pools2[k].clear();
+    for (const k in pools3) pools3[k].clear();
     fleet = [];
     crates = [];
     cranes = [];
     moored = [];
     docks.clear();
     quaysK = "-";
-    look2 = 0;
+    look3 = 0;
   }
   function steer(s, P3) {
     s.P = P3;
@@ -7278,27 +8021,27 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     steer(s, P3);
     s.x = P3[0].x;
     s.y = P3[0].y;
-    pool(k).add(s);
-    pool(k).data(s.slot, ...k === "cargo" ? pick2(HUES) : [1, 1, 1], Math.random());
+    pool2(k).add(s);
+    pool2(k).data(s.slot, ...k === "cargo" ? pick2(HUES) : [1, 1, 1], Math.random());
     fleet.push(s);
     return s;
   }
   function sink(s) {
-    pool(s.k).remove(s.slot);
+    pool2(s.k).remove(s.slot);
     fleet.splice(fleet.indexOf(s), 1);
     if (s.dock) s.dock.ship = null;
   }
-  var at2 = { x: 0, y: 0 };
+  var at3 = { x: 0, y: 0 };
   function point(s, d) {
     const { P: P3, S: S2 } = s;
     let i = s.i;
     while (i < S2.length - 2 && S2[i + 1] < d) i++;
     while (i > 0 && S2[i] > d) i--;
     const l = S2[i + 1] - S2[i] || 1, t3 = clamp((d - S2[i]) / l, 0, 1);
-    at2.x = lerp(P3[i].x, P3[i + 1].x, t3);
-    at2.y = lerp(P3[i].y, P3[i + 1].y, t3);
-    at2.i = i;
-    return at2;
+    at3.x = lerp(P3[i].x, P3[i + 1].x, t3);
+    at3.y = lerp(P3[i].y, P3[i + 1].y, t3);
+    at3.i = i;
+    return at3;
   }
   function sail(s, dt) {
     const L2 = s.S[s.S.length - 1], left = L2 - s.at, big = SHIP[s.c], ahead = point(s, Math.min(L2, s.at + Math.max(0.5, big.len * 0.8))), ax = ahead.x, ay = ahead.y, p = point(s, s.at);
@@ -7315,14 +8058,14 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     s.now = lerp(s.now, v, Math.min(1, dt * 1.2));
     s.at += s.now * dt;
     point(s, s.at);
-    const i = cell(at2.x, at2.y), side2 = s.c > 1 && fitsAt(i, Math.min(3, s.c + 1)) ? clamp(Math.min(left, s.at) / 8 - 0.3, 0, 1) * 0.8 : 0;
+    const i = cell(at3.x, at3.y), side2 = s.c > 1 && fitsAt(i, Math.min(3, s.c + 1)) ? clamp(Math.min(left, s.at) / 8 - 0.3, 0, 1) * 0.8 : 0;
     s.off = lerp(s.off, side2, Math.min(1, dt * 0.4));
-    s.x = at2.x - Math.cos(s.h) * s.off;
-    s.y = at2.y + Math.sin(s.h) * s.off;
+    s.x = at3.x - Math.cos(s.h) * s.off;
+    s.y = at3.y + Math.sin(s.h) * s.off;
     return s.at >= L2 - 0.015;
   }
   function put(s, dt) {
-    const T2 = clock + s.slot * 1.7, small2 = s.c < 2, p = pool(s.k);
+    const T2 = clock2 + s.slot * 1.7, small2 = s.c < 2, p = pool2(s.k);
     s.size = Math.min(1, s.size + dt * 0.5);
     if (s.fade) s.size = Math.max(0.01, 1 - s.fade);
     p.putQ(s.slot, s.x - HALF, 0.02 + Math.sin(T2 * 1.3) * (small2 ? 0.012 : 6e-3), s.y - HALF, s.h, Math.sin(T2) * (small2 ? 0.025 : 6e-3), Math.cos(T2 * 0.8) * (small2 ? 0.035 : 8e-3), s.size);
@@ -7345,14 +8088,14 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     spare = 1;
     const D = field([i], c, { most: hi2 }), L2 = [];
     for (let k = 0; k < D.length; k++) if (D[k] < hi2 && D[k] > lo) {
-      const p = mid(k);
+      const p = mid2(k);
       if (p.x > -M * 0.7 && p.y > -M * 0.7 && p.x < N + M * 0.7 && p.y < N + M * 0.7) L2.push(k);
     }
     if (!L2.length) return null;
     return smoothCourse(course(D, pick2(L2)).reverse(), c);
   }
   var alive = (b) => b.bt >= 1 && !b.ab && !b.fire && C2.b.get(b.id) === b;
-  function plan() {
+  function plan2() {
     const B = [];
     for (const b of C2.b.values()) if (b.s && KNOWN[b.s] && alive(b)) {
       const o = berthOf(b);
@@ -7367,9 +8110,9 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
       docks.delete(id);
       for (const s of fleet.filter((q) => q.home === d || q.dock === d)) sink(s);
     }
-    const lines2 = ferryLines(B), ids = new Set(lines2.map((l) => l.id));
+    const lines3 = ferryLines(B), ids = new Set(lines3.map((l) => l.id));
     for (const s of fleet.filter((q) => q.line && !ids.has(q.line.id))) sink(s);
-    for (const l of lines2) if (!fleet.some((s) => s.line?.id === l.id)) sailLine(l);
+    for (const l of lines3) if (!fleet.some((s) => s.line?.id === l.id)) sailLine(l);
     const k = navKey();
     for (const s of [...fleet]) if (s.key !== k) {
       s.key = k;
@@ -7381,8 +8124,8 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         }
       }
     }
-    const want = Math.min(10, Math.round(waters() / 700)), free2 = fleet.filter((s) => s.free);
-    if (free2.length < want) {
+    const want = Math.min(10, Math.round(waters() / 700)), free3 = fleet.filter((s) => s.free);
+    if (free3.length < want) {
       const i = cell(rnd2(-M * 0.6, N + M * 0.6), rnd2(-M * 0.6, N + M * 0.6));
       if (fitsAt(i, 1)) {
         const P3 = outing(i, 1, 100, 420);
@@ -7484,21 +8227,21 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
           q.n = 3;
         } else {
           const c2 = { q, s, t: 0, out: Math.random() < 0.5 };
-          pool("crate").add(c2);
-          pool("crate").data(c2.slot, ...pick2(BOX), 0.5);
+          pool2("crate").add(c2);
+          pool2("crate").data(c2.slot, ...pick2(BOX), 0.5);
           q.crate = c2;
           crates.push(c2);
         }
       }
       const u = o.t - 0.34, X = o.x - o.nx * (SHIP[3].beam + 0.07) + o.nx * (u - o.t) + o.hx * q.x, Y = o.y - o.ny * (SHIP[3].beam + 0.07) + o.ny * (u - o.t) + o.hy * q.x;
-      pool("qcrane").put(q.slot, X - HALF, q.h, Y - HALF, Math.atan2(o.nx, o.ny));
+      pool2("qcrane").put(q.slot, X - HALF, q.h, Y - HALF, Math.atan2(o.nx, o.ny));
       const c = q.crate;
       if (c) {
         c.t += dt / 4.2;
         const t3 = c.out ? 1 - c.t : c.t, e = clamp((t3 - 0.25) / 0.5, 0, 1), r = e * e * (3 - 2 * e), up = Math.min(1, Math.min(t3, 1 - t3) * 4), f2 = lerp(0.78, -0.34, r), lo = lerp(0.42, q.h, r);
-        pool("crate").put(c.slot, X + o.nx * f2 - HALF, lerp(lo, q.h + 0.82, up * up * (3 - 2 * up)), Y + o.ny * f2 - HALF, Math.atan2(o.hx, o.hy));
+        pool2("crate").put(c.slot, X + o.nx * f2 - HALF, lerp(lo, q.h + 0.82, up * up * (3 - 2 * up)), Y + o.ny * f2 - HALF, Math.atan2(o.hx, o.hy));
         if (c.t >= 1) {
-          pool("crate").remove(c.slot);
+          pool2("crate").remove(c.slot);
           crates.splice(crates.indexOf(c), 1);
           q.crate = null;
         }
@@ -7509,9 +8252,9 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     const k = B.map((b) => [b.id, b.h, b.s, berthOf(b).at.t.toFixed(2)].join(":")).join();
     if (k === quaysK) return;
     quaysK = k;
-    for (const c of crates) pool("crate").remove(c.slot);
-    for (const c of cranes) pool("qcrane").remove(c.slot);
-    for (const c of moored) pool(c.k).remove(c.slot);
+    for (const c of crates) pool2("crate").remove(c.slot);
+    for (const c of cranes) pool2("qcrane").remove(c.slot);
+    for (const c of moored) pool2(c.k).remove(c.slot);
     crates = [];
     cranes = [];
     moored = [];
@@ -7549,8 +8292,8 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         }
         if (b.s === "harbour") for (const e of [-w * 0.46, w * 0.46]) {
           const q = { d: docks.get(b.id), x: e, e0: e, to: e, n: 2, h };
-          pool("qcrane").add(q);
-          pool("qcrane").data(q.slot, 1, 1, 1, 0.4);
+          pool2("qcrane").add(q);
+          pool2("qcrane").data(q.slot, 1, 1, 1, 0.4);
           cranes.push(q);
         }
       } else {
@@ -7571,15 +8314,15 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         if (b.s === "marina") {
           for (const z of [-1, 1]) {
             let e = 0.2;
-            const free2 = (a) => {
+            const free3 = (a) => {
               const [x1, y1] = X(z * a, o.t + 0.1), [x2, y2] = X(z * a, o.t + 0.9);
               return fitsAt(cell(x1, y1), 1, true) && fitsAt(cell(x2, y2), 1, true);
             };
-            while (e < w + 1.6 && free2(e + 0.45)) {
+            while (e < w + 1.6 && free3(e + 0.45)) {
               e += 0.45;
               const c = { k: e * 7 % 3 < 1.6 ? "yacht" : "boat", z: X(z * (e - 0.2), o.t + 0.36), h: Math.atan2(-o.nx, -o.ny) };
-              pool(c.k).add(c);
-              pool(c.k).data(c.slot, 1, 1, 1, Math.random());
+              pool2(c.k).add(c);
+              pool2(c.k).data(c.slot, 1, 1, 1, Math.random());
               moored.push(c);
               box3(Math.min(z * e - 0.02, z * e + 0.02), Math.max(z * e - 0.02, z * e + 0.02), o.t + 0.06, o.t + 0.6, 0.02, 0.075, WOOD);
             }
@@ -7605,11 +8348,11 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
   }
   var S_DOCK = { harbour: 3, cruise: 3, ferry: 2, fishery: 1, marina: 1 };
   function ships(dt, real, emit2) {
-    clock += real;
+    clock2 += real;
     spare = 0;
-    if ((look2 -= real) < 0) {
-      look2 = 0.7;
-      plan();
+    if ((look3 -= real) < 0) {
+      look3 = 0.7;
+      plan2();
     }
     if (dt) {
       for (const d of docks.values()) dockWork(d, dt);
@@ -7626,8 +8369,8 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     }
     for (const s of fleet) put(s, dt);
     for (const c of moored) {
-      const T2 = clock + c.slot * 2.1;
-      pool(c.k).putQ(c.slot, c.z[0] - HALF, 0.02 + Math.sin(T2) * 8e-3, c.z[1] - HALF, c.h, Math.sin(T2 * 0.9) * 0.02, Math.cos(T2) * 0.03, 0.92);
+      const T2 = clock2 + c.slot * 2.1;
+      pool2(c.k).putQ(c.slot, c.z[0] - HALF, 0.02 + Math.sin(T2) * 8e-3, c.z[1] - HALF, c.h, Math.sin(T2 * 0.9) * 0.02, Math.cos(T2) * 0.03, 0.92);
     }
   }
   var shipList = () => fleet;
@@ -7651,7 +8394,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
   var LEN = { bus: 0.62, truck: 0.54, fire: 0.54, garbage: 0.54 };
   var GREEN = 7;
   var AMBER = 1.3;
-  var GAP = 0.07;
+  var GAP2 = 0.07;
   var T = { trips: [], fill: true, ver: 0 };
   function noteTrip(a, b, kind) {
     if (T.trips.length < 400) T.trips.push([a, b, kind]);
@@ -7669,20 +8412,20 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
   var startOf = (l) => l.s.trim[l.d ? 1 : 0];
   var endOf = (l) => l.s.g.L - l.s.trim[l.d ? 0 : 1];
   var nodeAfter = (l) => net.n.get(l.d ? l.s.a : l.s.b);
-  var tmp2 = {};
+  var tmp3 = {};
   function spot(l, x, off, o) {
-    pointAt(l.s, l.d ? l.s.g.L - x : x, tmp2);
+    pointAt(l.s, l.d ? l.s.g.L - x : x, tmp3);
     const k = l.d ? -1 : 1;
-    o.tx = tmp2.tx * k;
-    o.ty = tmp2.ty * k;
-    o.x = tmp2.x - o.ty * off;
-    o.y = tmp2.y + o.tx * off;
-    o.h = tmp2.h;
+    o.tx = tmp3.tx * k;
+    o.ty = tmp3.ty * k;
+    o.x = tmp3.x - o.ty * off;
+    o.y = tmp3.y + o.tx * off;
+    o.h = tmp3.h;
     return o;
   }
   function link(n3, p, i, q, j) {
-    const key3 = p.s.id + "," + p.d + "," + i + "," + q.s.id + "," + q.d + "," + j, M3 = n3.links ||= /* @__PURE__ */ new Map();
-    let c = M3.get(key3);
+    const key4 = p.s.id + "," + p.d + "," + i + "," + q.s.id + "," + q.d + "," + j, M3 = n3.links ||= /* @__PURE__ */ new Map();
+    let c = M3.get(key4);
     if (c) return c;
     const a = spot(p, endOf(p), laneOff(ROADS[p.s.t], i), {}), b = spot(q, startOf(q), laneOff(ROADS[q.s.t], j), {}), l = Math.hypot(b.x - a.x, b.y - a.y), cr = a.tx * b.ty - a.ty * b.tx, dt = a.tx * b.tx + a.ty * b.ty, k = l * (dt < -0.6 ? 0.9 : 0.4), m = 10;
     c = { n: n3, p, q, i, j, X: [], Y: [], H: [], S: [0], turn: Math.abs(cr) < 0.4 && dt > 0 ? 0 : cr > 0 ? 1 : -1, hit: /* @__PURE__ */ new Map() };
@@ -7696,7 +8439,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     c.L = c.S[m];
     const bend = Math.acos(clamp(dt, -1, 1));
     c.v = bend > 0.15 ? clamp(Math.sqrt(0.95 * c.L / bend), 0.28, 3) : 9;
-    M3.set(key3, c);
+    M3.set(key4, c);
     return c;
   }
   function onLink(c, x, o) {
@@ -7715,13 +8458,13 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     let r = a.hit.get(b);
     if (r === void 0) {
       r = 0;
-      const ka = Math.max(1, Math.ceil(a.L / 1.8)), kb = Math.max(1, Math.ceil(b.L / 1.8)), at3 = (V2, i, k) => {
+      const ka = Math.max(1, Math.ceil(a.L / 1.8)), kb = Math.max(1, Math.ceil(b.L / 1.8)), at4 = (V2, i, k) => {
         const q = Math.min(9, i / k | 0);
         return lerp(V2[q], V2[q + 1], i / k - q);
       };
       for (let i = 0; i <= 10 * ka; i++) {
-        const x = at3(a.X, i, ka), y = at3(a.Y, i, ka);
-        for (let j = 0; j <= 10 * kb; j++) if (Math.hypot(x - at3(b.X, j, kb), y - at3(b.Y, j, kb)) < 0.135) r = Math.max(r, at3(b.S, j, kb) + 0.02);
+        const x = at4(a.X, i, ka), y = at4(a.Y, i, ka);
+        for (let j = 0; j <= 10 * kb; j++) if (Math.hypot(x - at4(b.X, j, kb), y - at4(b.Y, j, kb)) < 0.135) r = Math.max(r, at4(b.S, j, kb) + 0.02);
       }
       a.hit.set(b, r);
     }
@@ -7744,7 +8487,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     }
     return best;
   }
-  function plan2(c) {
+  function plan3(c) {
     const l = c.r[c.i], q = c.r[c.i + 1];
     if (!q) {
       c.nx = null;
@@ -7754,8 +8497,8 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     c.nx = nextLane(l, q, c.lane);
     c.want = c.nx.from;
   }
-  var leg = (s, d) => ({ s, d, t: s.t, a: s.a, L: s.g.L, k: s.key });
-  var legs = (codes) => codes.map((c) => leg(list[c >> 1], c & 1));
+  var leg2 = (s, d) => ({ s, d, t: s.t, a: s.a, L: s.g.L, k: s.key });
+  var legs = (codes) => codes.map((c) => leg2(list[c >> 1], c & 1));
   function doorOf(b) {
     if (b.rv !== net.ver) {
       b.rv = net.ver;
@@ -7781,13 +8524,13 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
       for (const [n3, w] of KINDS2) if ((r4 -= w) < 0) return n3;
       return "sedan";
     })());
-    const r = legs(codes), l = r[0], p = getPool(k), c = { r, i: 0, u: l.d ? l.s.g.L - from.p : from.p, v: 0, lane: 0, lat: 0, k, pool: p, s: 0, wait: 0, len: LEN[k] || 0.34, from, to, go: null, j: null, out: from.out ? 1 : 0, in: 0, tl: r[r.length - 1], ...extra };
+    const r = legs(codes), l = r[0], p = getPool(k), c = { r, i: 0, u: l.d ? l.s.g.L - from.p : from.p, v: 0, lane: 0, lat: 0, k, pool: p, s: 0, wait: 0, sq: 0, len: LEN[k] || 0.34, from, to, go: null, j: null, out: from.out ? 1 : 0, in: 0, tl: r[r.length - 1], ...extra };
     c.lane = c.want = lanesOf(l.s, l.d) - 1;
     if (from.out) c.lane = Math.random() * lanesOf(l.s, l.d) | 0;
     c.lat = laneOff(ROADS[l.s.t], c.lane);
     p.add(c);
     p.data(c.slot, ...pick3(CCOL), Math.random());
-    plan2(c);
+    plan3(c);
     A.cars.push(c);
     return c;
   }
@@ -7814,20 +8557,20 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         c.go = c.go && nodeAfter(c.r[0]);
         continue;
       }
-      const at3 = c.x === void 0 ? null : roadAt(c.x + HALF, c.z + HALF, c.y, 0.1);
-      if (at3 && end) {
-        const o = along(at3.seg.g, at3.s), d = o.tx * Math.sin(c.h) + o.ty * Math.cos(c.h) < 0 && ROADS[at3.seg.t].b ? 1 : 0, w = route({ s: at3.seg, p: at3.s, side: 0, d }, end);
+      const at4 = c.x === void 0 ? null : roadAt(c.x + HALF, c.z + HALF, c.y, 0.1);
+      if (at4 && end) {
+        const o = along(at4.seg.g, at4.s), d = o.tx * Math.sin(c.h) + o.ty * Math.cos(c.h) < 0 && ROADS[at4.seg.t].b ? 1 : 0, w = route({ s: at4.seg, p: at4.s, side: 0, d }, end, 2);
         if (w) {
           c.r = legs(w);
           c.i = 0;
-          c.u = d ? at3.seg.g.L - at3.s : at3.s;
-          c.lane = clamp(c.lane, 0, lanesOf(at3.seg, d) - 1);
-          c.lat = at3.d * at3.side * (d ? -1 : 1);
+          c.u = d ? at4.seg.g.L - at4.s : at4.s;
+          c.lane = clamp(c.lane, 0, lanesOf(at4.seg, d) - 1);
+          c.lat = at4.d * at4.side * (d ? -1 : 1);
           c.j = c.go = null;
           c.in = 0;
           c.to = end;
           c.tl = c.r[c.r.length - 1];
-          plan2(c);
+          plan3(c);
           continue;
         }
       }
@@ -7870,8 +8613,8 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     const here = inside.get(n3) || [], l = c.r[c.i], q = c.r[c.i + 1], my = armOf(n3, l, l.d ? 0 : 1), out = armOf(n3, q, q.d ? 1 : 0);
     if (my?.ped || out?.ped) return false;
     const r = roomIn(q, w.j);
-    let need = c.len + GAP;
-    for (const o of here) if (o !== c && o.w?.q.s === q.s && o.w.j === w.j) need += o.len + GAP;
+    let need = c.len + GAP2;
+    for (const o of here) if (o !== c && o.w?.q.s === q.s && o.w.j === w.j) need += o.len + GAP2;
     if (r.gap < need && !(r.v > 0.35 && r.gap > need - 0.3)) return false;
     for (const o of here) if (o !== c && o.w && o.w.i + o.w.p.s.i * 9 !== w.i + w.p.s.i * 9) {
       if (o.w.q.s === w.q.s && o.w.j === w.j) {
@@ -7935,6 +8678,40 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     }
     return s.vb;
   }
+  var qn = /* @__PURE__ */ new Map();
+  function queues(dt) {
+    qn.clear();
+    for (const c of A.cars) if (!c.j && c.out >= 1 && !c.in && c.v < 0.3) {
+      const l = c.r[c.i], k = l.s.i * 2 + l.d;
+      qn.set(k, (qn.get(k) || 0) + 1);
+    }
+    const f2 = Math.min(1, dt * 0.25);
+    for (const s of list) {
+      const e = s.lv ||= [0, 0];
+      for (const d of [0, 1]) {
+        const n3 = qn.get(s.i * 2 + d) || 0, want = n3 ? Math.min(6, n3 * 1.6 / Math.max(1, lanesOf(s, d)) / Math.max(0.5, s.g.L)) : 0;
+        e[d] += (want - e[d]) * f2;
+      }
+    }
+  }
+  var timeLeft = (r, i, u) => {
+    let k = 0;
+    for (let j = i; j < r.length; j++) k += (j === i ? Math.max(0, endOf(r[j]) - u) : r[j].s.g.L) * slow(r[j].s, r[j].d, 2) + 0.3;
+    return k;
+  };
+  function reroute(c) {
+    const l = c.r[c.i], end = c.to;
+    if (!end?.s || end.s.i === void 0 || list[end.s.i] !== end.s) return;
+    const w = route({ s: l.s, p: l.d ? l.s.g.L - c.u : c.u, side: 0, d: l.d }, end, 2);
+    if (!w || list[w[0] >> 1] !== l.s) return;
+    const R3 = legs(w);
+    if (timeLeft(R3, 0, c.u) < timeLeft(c.r, c.i, c.u) * 0.85 - 0.3) {
+      c.r = R3;
+      c.i = 0;
+      c.tl = R3[R3.length - 1];
+      plan3(c);
+    }
+  }
   function cars(dt) {
     if (T.ver !== net.ver) remap();
     spawn(dt);
@@ -7961,10 +8738,17 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
       a.sort((p, q) => q.u - p.u);
       for (let i = 0; i < a.length; i++) if (a[i].lane === k % 4) a[i].li = i;
     }
+    queues(dt);
+    let budget = 8;
     const night = U.uNight.value > 0.02, ha = A.headGlow.instanceMatrix.array, now = performance.now();
     let hg = 0;
     for (let q = A.cars.length - 1; q >= 0; q--) {
-      const c = A.cars[q], l = c.r[c.i], TT = ROADS[l.s.t], last4 = c.i === c.r.length - 1;
+      const c = A.cars[q];
+      if (!c.j && !c.go && c.out >= 1 && !c.in && c.i < c.r.length - 1 && (c.rr = (c.rr ?? 1 + Math.random() * 3) - dt) < 0) {
+        c.rr = 2.5 + Math.random() * 2.5;
+        if ((c.v < ROADS[c.r[c.i].s.t].sp * 0.4 || c.wait > 1.5) && budget-- > 0) reroute(c);
+      }
+      const l = c.r[c.i], TT = ROADS[l.s.t], last4 = c.i === c.r.length - 1;
       let vmax = (c.j ? Math.min(c.j.c.v, TT.sp * 0.9) : Math.min(TT.sp * 0.9, bendSpeed(l.s))) * (c.em ? 1.4 : 1) * (c.k === "truck" || c.k === "bus" || c.k === "garbage" ? 0.85 : 1), gap = 9;
       const front = c.u + c.len / 2;
       if (c.out < 1 && !c.from.out) {
@@ -7974,7 +8758,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
             kill(q);
             continue;
           }
-          draw(c, -1);
+          draw2(c, -1);
           continue;
         }
         if (!c.out) {
@@ -7985,7 +8769,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         c.out = Math.min(1, c.out + dt * 1.1);
         c.v = 0.25;
         doorway(c, l, c.out);
-        draw(c, clamp(c.out * 4, 0.01, 1));
+        draw2(c, clamp(c.out * 4, 0.01, 1));
         hg = glow(ha, hg, night, c);
         continue;
       }
@@ -7997,7 +8781,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
           continue;
         }
         doorway(c, l, 1 - c.in);
-        draw(c, clamp((1 - c.in) * 4, 0.01, 1));
+        draw2(c, clamp((1 - c.in) * 4, 0.01, 1));
         hg = glow(ha, hg, night, c);
         continue;
       }
@@ -8048,6 +8832,12 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
             continue;
           }
         }
+        if (l.s.xs) {
+          for (const x of l.s.xs) if (x.shut) {
+            const X = (l.d ? l.s.g.L - x.sd : x.sd) - x.tw - 0.14;
+            if (X - front > -0.12) gap = Math.min(gap, Math.max(0, X - front));
+          }
+        }
         shift(c, l, gap, dt);
       }
       if (c.em) gap = 9;
@@ -8073,7 +8863,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         c.v *= 0.8;
       }
       if (c.v > 0.2) c.horn = 0;
-      const g = Math.max(0, gap - GAP);
+      const g = Math.max(0, gap - GAP2);
       vmax = Math.min(vmax, g < 0.012 ? 0 : Math.sqrt(4e-3 + 2.6 * g), g * 2.6 + 0.02);
       if (c.late > 0) {
         c.late -= dt;
@@ -8083,9 +8873,13 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
       c.v = Math.max(0, c.v);
       if (c.v < 0.04) {
         c.wait += dt;
-        if (c.wait > 45) {
+        if (c.wait > 30) {
           c.late = 1.5;
           c.wait = 10;
+          if (++c.sq > 3) {
+            kill(q);
+            continue;
+          }
         }
       } else if (c.v > 0.15) c.wait = 0;
       c.s = Math.min(1, c.s + dt * 2);
@@ -8102,7 +8896,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
           c.lane = w.j;
           c.u = startOf(c.r[c.i]) + over;
           c.lat = laneOff(ROADS[c.r[c.i].s.t], w.j);
-          plan2(c);
+          plan3(c);
         }
       } else {
         c.u += go;
@@ -8138,7 +8932,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         P.up = (high(k.s, D + 0.06) - high(k.s, D - 0.06)) / 0.12 * (k.d ? -1 : 1);
       }
       pose(c, P);
-      draw(c, clamp(c.s, 0.01, 1));
+      draw2(c, clamp(c.s, 0.01, 1));
       hg = glow(ha, hg, night, c);
     }
     if (night && A.beamAt) {
@@ -8155,7 +8949,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     c.h = Math.atan2(p.tx, p.ty);
     c.pt = -Math.atan(p.up || 0);
   }
-  function draw(c, s) {
+  function draw2(c, s) {
     if (s < 0) c.pool.putQ(c.slot, 0, -60, 0, 0, 0, 0, 1e-3);
     else c.pool.putQ(c.slot, c.x, c.y + 6e-3, c.z, c.h, c.pt || 0, 0, s);
   }
@@ -8210,7 +9004,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
       if (g > 0 ? g < s : -g < s + Math.max(0, o.v - c.v) * 0.6) return;
     }
     c.lane = to;
-    plan2(c);
+    plan3(c);
   }
   function guess() {
     const B = [...C2.b.values()].filter((b) => b.bt >= 1 && !b.ab && b.z), homes = B.filter((b) => b.z < 3), works = B.filter((b) => b.z > 2);
@@ -8232,7 +9026,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
       const [a, b, k] = pick3(T.trips), from = endpoint(a), to = endpoint(b);
       if (!from || !to) continue;
       if (from.out && [0, 1, 2].some((l2) => laneList(from.s, 0, l2).some((o) => o.u < 0.9))) continue;
-      const r = route(from, to);
+      const r = route(from, to, 2);
       if (!r) continue;
       const c = addCar(r, from, to, k, { toId: b });
       if (!full) continue;
@@ -8244,7 +9038,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
       const e = c.i === c.r.length - 1 && !to.out ? l.d ? l.s.g.L - to.p : to.p : endOf(l);
       c.u = lerp(startOf(l), e, Math.random() * 0.9);
       c.s = 1;
-      plan2(c);
+      plan3(c);
       if (A.cars.some((o) => o !== c && o.r[o.i].s === l.s && o.r[o.i].d === l.d && o.lane === c.lane && Math.abs(o.u - c.u) < 0.7)) dropCar(c);
     }
   }
@@ -8256,7 +9050,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     A.peds.splice(q, 1);
   }
   function corners2(n3, from, sg, to, want) {
-    const A0 = n3.arms, k = A0.length, i0 = A0.indexOf(from), i1 = A0.indexOf(to), run2 = (dir) => {
+    const A0 = n3.arms, k = A0.length, i0 = A0.indexOf(from), i1 = A0.indexOf(to), run3 = (dir) => {
       const out = [];
       let i = i0, s = sg, x = 0;
       for (let e = 0; e < k * 2 + 2; e++) {
@@ -8273,7 +9067,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
       }
       return { out, x: 99, s };
     };
-    const a = run2(1), b = run2(-1);
+    const a = run3(1), b = run3(-1);
     return a.x < b.x || a.x === b.x && a.out.length <= b.out.length ? a : b;
   }
   function cornerAt(a, s) {
@@ -8315,7 +9109,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
   }
   function walkLeg(o, start2) {
     const l = o.L[o.i], last4 = o.i === o.L.length - 1, L2 = l.s.g.L, off = walkOff(l.s.t) * o.sd, w = o.o * (ROADS[l.s.t].walk ? 1 : 0.4);
-    const at3 = (p) => {
+    const at4 = (p) => {
       const e = pointAt(l.s, p), k = off + w;
       return { x: e.x - e.ty * k, y: e.y + e.tx * k, h: e.h + CURB };
     };
@@ -8335,10 +9129,10 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     const to = last4 ? o.t.p : l.d ? l.s.trim[0] + 0.06 : L2 - l.s.trim[1] - 0.06, n3 = Math.max(1, Math.ceil(Math.abs(to - from) / (l.s.g.straight ? 2 : 0.5)));
     o.pts = [];
     o.q = 0;
-    for (let i = 0; i <= n3; i++) o.pts.push(at3(clamp(lerp(from, to, i / n3), 0, L2)));
+    for (let i = 0; i <= n3; i++) o.pts.push(at4(clamp(lerp(from, to, i / n3), 0, L2)));
     if (last4) {
       const b = o.t;
-      o.pts.push({ x: b.x, y: b.y, h: at3(b.p).h, end: 1 });
+      o.pts.push({ x: b.x, y: b.y, h: at4(b.p).h, end: 1 });
       return;
     }
     const N2 = nodeAfter(l), q = o.L[o.i + 1], a = N2.arms.find((e) => e.s === l.s && e.end === (l.d ? 0 : 1)), z = N2.arms.find((e) => e.s === q.s && e.end === (q.d ? 1 : 0));
@@ -8452,7 +9246,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
   var rnd22 = (a, b) => a + Math.random() * (b - a);
   var pick22 = (a) => a[Math.random() * a.length | 0];
   var LODS = { sedan: "c", suv: "c", van: "c", taxi: "c", truck: "c", bus: "c", fire: "c", police: "c", amb: "c", garbage: "c", hero: "c", ped: "p", lampS: "l", signal: "l" };
-  var pool2 = (k, shadow = true) => A.pools[k] ||= LODS[k] ? new LodPool(R.scene, "V_" + k, R.city, LODS[k]) : new Pool(R.scene, model("V_" + k).geo, R.city, 8, shadow);
+  var pool3 = (k, shadow = true) => A.pools[k] ||= LODS[k] ? new LodPool(R.scene, "V_" + k, R.city, LODS[k]) : new Pool(R.scene, model("V_" + k).geo, R.city, 8, shadow);
   var CC = [[0.82, 0.84, 0.86], [0.09, 0.11, 0.13], [0.55, 0.06, 0.05], [0.06, 0.2, 0.42], [0.9, 0.89, 0.85], [0.2, 0.24, 0.22], [0.62, 0.42, 0.12], [0.34, 0.37, 0.4], [0.05, 0.25, 0.22], [0.45, 0.5, 0.55]];
   function billboard(max, frag, tex, opt2 = {}) {
     const g = new THREE.InstancedBufferGeometry();
@@ -8506,7 +9300,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     c.height = 384;
     const g = c.getContext("2d");
     const cols2 = ["#f2a900", "#1f8fe0", "#39434a", "#7a5a36", "#8a4fc0", "#e03a22", "#5b6468", "#6b7d2c", "#0f9c90", "#25a35a", "#ee4f7a", "#f2a900"];
-    const draw3 = [() => {
+    const draw4 = [() => {
       g.moveTo(8, -34);
       g.lineTo(-20, 6);
       g.lineTo(-2, 6);
@@ -8564,7 +9358,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         g.lineTo(Math.cos(a) * r, Math.sin(a) * r);
       }
     }];
-    draw3.forEach((d, i) => {
+    draw4.forEach((d, i) => {
       g.save();
       g.translate(i % 4 * 128 + 64, (i / 4 | 0) * 128 + 60);
       g.fillStyle = "rgba(0,0,0,.25)";
@@ -8611,7 +9405,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     t3.anisotropy = 4;
     return t3;
   }
-  var ICON = { power: 0, water: 1, road: 2, trash: 3, sad: 4, fire: 5, left: 6, sewage: 7, workers: 8, sea: 1, pipe: 1 };
+  var ICON = { power: 0, water: 1, road: 2, trash: 3, sad: 4, fire: 5, left: 6, sewage: 7, workers: 8, sea: 1, pipe: 1, rail: 2, freight: 2 };
   function emit(x, y, z, o) {
     if (parts.length < PMAX) parts.push({ x, y, z, vx: o.vx || 0, vy: o.vy ?? 0.5, vz: o.vz || 0, s: o.s || 0.1, g: o.g || 0.2, l: o.l || 3, t: 0, c: o.c ?? 0.8, b: o.b ?? 0, a: o.a ?? 0.35, k: o.k || 0 });
   }
@@ -8629,13 +9423,14 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     clearTraffic();
     A.planes.length = parts.length = 0;
     clearShips();
+    clearTrains();
     events.length = 0;
     rotors.clear();
     cranes2.clear();
     trucksOut.clear();
     sparks.length = 0;
   }
-  var getPool = pool2;
+  var getPool = pool3;
   var CCOL = CC;
   var horn = (c) => call_("horn", c);
   var pt = 4;
@@ -8643,7 +9438,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     const ap = [...C2.b.values()].find((b) => b.s === "airport" && b.bt >= 1);
     if (ap && (pt -= dt) < 0) {
       pt = rnd22(14, 26);
-      const p2 = pool2("plane"), o = { t: 0, land: Math.random() < 0.5, b: ap };
+      const p2 = pool3("plane"), o = { t: 0, land: Math.random() < 0.5, b: ap };
       p2.add(o);
       p2.data(o.slot, 1, 1, 1, Math.random());
       A.planes.push(o);
@@ -8658,8 +9453,8 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         continue;
       }
       const th2 = b.rot * Math.PI / 2, T2 = o.land ? 1 - o.t : o.t;
-      const run2 = -3.2 + (T2 < 0.22 ? (T2 / 0.22) ** 2 * 5.6 : 5.6 + (T2 - 0.22) * 120), up = T2 < 0.2 ? 0 : (T2 - 0.2) ** 1.5 * 34;
-      const lx = run2, lz = 1.2, cx = b.x + b.w / 2 - HALF, cz = b.y + b.d / 2 - HALF, c = Math.cos(th2), s = Math.sin(th2);
+      const run22 = -3.2 + (T2 < 0.22 ? (T2 / 0.22) ** 2 * 5.6 : 5.6 + (T2 - 0.22) * 120), up = T2 < 0.2 ? 0 : (T2 - 0.2) ** 1.5 * 34;
+      const lx = run22, lz = 1.2, cx = b.x + b.w / 2 - HALF, cz = b.y + b.d / 2 - HALF, c = Math.cos(th2), s = Math.sin(th2);
       p.putQ(o.slot, cx + lx * c + lz * s, b.h + 0.02 + up, cz - lx * s + lz * c, th2 + (o.land ? -1 : 1) * Math.PI / 2, (o.land ? 0.05 : -0.2) * clamp(up, 0, 1), 0, clamp((1 - T2) * 9, 0.01, 1) * 0.95);
     }
   }
@@ -8669,12 +9464,12 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     unwatchB(b);
     if (m.rot.length) {
       const L2 = m.rot.map((r) => {
-        const p = pool2(r.kind), o = { r };
+        const p = pool3(r.kind), o = { r };
         p.add(o);
         p.data(o.slot, 1, 1, 1, 0.5);
         o.p = p;
         if (r.kind === "wheel") o.pods = Array.from({ length: 9 }, (_, i) => {
-          const pp = pool2("pod"), q = { i };
+          const pp = pool3("pod"), q = { i };
           pp.add(q);
           const c = [[0.85, 0.2, 0.13], [0.95, 0.72, 0.2], [0.16, 0.62, 0.56]][i % 3];
           pp.data(q.slot, ...c, 0);
@@ -8711,14 +9506,14 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
   }
   function crane(b, h) {
     if (cranes2.has(b.id) || b.w * b.d < 2 || cranes2.size > 40) return;
-    const p = pool2("scaffold"), o = { b, h: Math.max(0.35, h) };
+    const p = pool3("scaffold"), o = { b, h: Math.max(0.35, h) };
     p.add(o);
     o.a = { slot: 0 };
     if (b.w * b.d >= 4 && h > 1) {
       o.c1 = {};
-      pool2("crane").add(o.c1);
+      pool3("crane").add(o.c1);
       o.c2 = {};
-      pool2("craneTop").add(o.c2);
+      pool3("craneTop").add(o.c2);
     }
     cranes2.set(b.id, o);
   }
@@ -8865,7 +9660,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     ic.P.needsUpdate = ic.K.needsUpdate = true;
   }
   function furniture() {
-    const L2 = R.roads.lamps, p = pool2("lampS", false), n3 = Math.min(L2.length, 6e3);
+    const L2 = R.roads.lamps, p = pool3("lampS", false), n3 = Math.min(L2.length, 6e3);
     p.clear();
     const a = A.lampGlow.instanceMatrix.array;
     for (let i = 0; i < n3; i++) {
@@ -8883,7 +9678,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     }
     A.lampGlow.count = n3;
     A.lampGlow.instanceMatrix.needsUpdate = true;
-    const s = pool2("signal", false), G4 = R.roads.signals;
+    const s = pool3("signal", false), G4 = R.roads.signals;
     s.clear();
     for (const g of G4) {
       s.add(null);
@@ -8918,15 +9713,15 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     if (!p) return;
     b.sent = (b.sent || 0) + 1;
     trucksOut.set(best.id, (trucksOut.get(best.id) || 0) + 1);
-    const free2 = () => trucksOut.set(best.id, Math.max(0, (trucksOut.get(best.id) || 1) - 1));
+    const free3 = () => trucksOut.set(best.id, Math.max(0, (trucksOut.get(best.id) || 1) - 1));
     const c = addCar(p, a, z, "car", { toId: b.id, kind: "fire", em: 1, job: () => {
       b.hose = 1;
       b.sent = 0;
-      free2();
+      free3();
       call_("hose", b);
     } });
     if (!c) {
-      free2();
+      free3();
       b.sent = 0;
     }
   }
@@ -8961,12 +9756,12 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
       R.shake = 2;
     } else if (kind === "meteor") {
       const o = { kind, t: 0, x: x - HALF, z: y - HALF };
-      pool2("meteor", false).add(o);
+      pool3("meteor", false).add(o);
       events.push(o);
     } else {
       const a = Math.random() * 6.28, o = { kind, t: 0, x: x - HALF + Math.cos(a) * 14, z: y - HALF + Math.sin(a) * 14, tx: x - HALF, tz: y - HALF, vx: 0, vz: 0, life: 22 };
-      pool2("tornado", true).add(o);
-      pool2("tornado").data(o.slot, 1, 1, 1, 0);
+      pool3("tornado", true).add(o);
+      pool3("tornado").data(o.slot, 1, 1, 1, 0);
       events.push(o);
     }
   }
@@ -9074,6 +9869,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
       doCranes();
     }
     ships(sim ? sp : 0, Math.min(dt, 0.05), emit);
+    runTrains(sim ? sp : 0, Math.min(dt, 0.05));
     spin();
     signals(dt);
     particles(Math.min(dt, 0.05) * (sim ? 1 : 0.3));
@@ -9253,26 +10049,26 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
   var TAU = Math.PI * 2;
   var wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
   var P2 = { on: false };
-  var key2 = /* @__PURE__ */ new Set();
+  var key3 = /* @__PURE__ */ new Set();
   var KIND2 = { hero: { vm: 3.2, ac: 0.78, n: "Coupe" }, sedan: { vm: 2.5, ac: 0.56, n: "Saloon" }, suv: { vm: 2.4, ac: 0.54, n: "Off-roader" }, taxi: { vm: 2.5, ac: 0.56, n: "Taxi" }, van: { vm: 2.1, ac: 0.42, n: "Van", eye: 0.104, L: 0.31 }, truck: { vm: 1.7, ac: 0.3, n: "Truck", eye: 0.13, L: 0.5, wd: 0.07 }, garbage: { vm: 1.6, ac: 0.3, n: "Garbage truck", eye: 0.12, L: 0.5, wd: 0.07 }, bus: { vm: 1.7, ac: 0.3, n: "Bus", eye: 0.125, L: 0.55, wd: 0.07 }, police: { vm: 3, ac: 0.72, n: "Police car" }, amb: { vm: 2.6, ac: 0.55, n: "Ambulance", eye: 0.105, L: 0.31 }, fire: { vm: 2.2, ac: 0.42, n: "Fire engine", eye: 0.13, L: 0.46, wd: 0.07 } };
   var cars2 = [];
   var cock;
   var steerP;
   var whl;
   var body;
-  var look3 = { y: 0, p: 0, idle: 9 };
+  var look4 = { y: 0, p: 0, idle: 9 };
   var locked = false;
   var touch = false;
   var stick = { x: 0, y: 0 };
   var back = null;
   var onExit = null;
   var hint = 0;
-  var CELL2 = 1 / 32;
+  var CELL22 = 1 / 32;
   var plans = /* @__PURE__ */ new Map();
   function planOf(id, w, d) {
     let g = plans.get(id);
     if (g) return g;
-    const gw = Math.ceil(w / CELL2), gd = Math.ceil(d / CELL2), b = new Uint8Array(gw * gd), p = model(id).geo.attributes.position.array, lo = 0.034, hi2 = 0.115;
+    const gw = Math.ceil(w / CELL22), gd = Math.ceil(d / CELL22), b = new Uint8Array(gw * gd), p = model(id).geo.attributes.position.array, lo = 0.034, hi2 = 0.115;
     const clip = (q, y, s) => {
       const o = [];
       for (let i = 0; i < q.length; i++) {
@@ -9291,9 +10087,9 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
       let q = clip([[p[i], p[i + 1], p[i + 2]], [p[i + 3], p[i + 4], p[i + 5]], [p[i + 6], p[i + 7], p[i + 8]]], lo, 1);
       if (q.length > 2) q = clip(q, hi2, -1);
       for (let k = 1; k < q.length - 1; k++) {
-        const a = q[0], e = q[k], c = q[k + 1], m = Math.max(Math.hypot(e[0] - a[0], e[2] - a[2]), Math.hypot(c[0] - a[0], c[2] - a[2]), Math.hypot(c[0] - e[0], c[2] - e[2])), n3 = Math.ceil(m / (CELL2 * 0.6)) || 1;
+        const a = q[0], e = q[k], c = q[k + 1], m = Math.max(Math.hypot(e[0] - a[0], e[2] - a[2]), Math.hypot(c[0] - a[0], c[2] - a[2]), Math.hypot(c[0] - e[0], c[2] - e[2])), n3 = Math.ceil(m / (CELL22 * 0.6)) || 1;
         for (let u = 0; u <= n3; u++) for (let v = 0; v <= n3 - u; v++) {
-          const s = u / n3, t3 = v / n3, x = a[0] + (e[0] - a[0]) * s + (c[0] - a[0]) * t3, z = a[2] + (e[2] - a[2]) * s + (c[2] - a[2]) * t3, ix = Math.floor((x + w / 2) / CELL2), iz = Math.floor((z + d / 2) / CELL2);
+          const s = u / n3, t3 = v / n3, x = a[0] + (e[0] - a[0]) * s + (c[0] - a[0]) * t3, z = a[2] + (e[2] - a[2]) * s + (c[2] - a[2]) * t3, ix = Math.floor((x + w / 2) / CELL22), iz = Math.floor((z + d / 2) / CELL22);
           if (ix >= 0 && iz >= 0 && ix < gw && iz < gd) b[iz * gw + ix] = 1;
         }
       }
@@ -9310,7 +10106,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
   };
   function inPlan(b, u, v) {
     if (b.bt < 1) return b.o ? boxDist(box(b), u, v) < -0.08 : u > b.x + 0.08 && v > b.y + 0.08 && u < b.x + b.w - 0.08 && v < b.y + b.d - 0.08;
-    const g = planOf(modelId(b), b.fw, b.fd), th2 = b.rot * Math.PI / 2, c = Math.cos(th2), s = Math.sin(th2), dx = u - b.x - b.w / 2, dz = v - b.y - b.d / 2, lx = dx * c - dz * s + b.fw / 2, lz = dx * s + dz * c + b.fd / 2, ix = Math.floor(lx / CELL2), iz = Math.floor(lz / CELL2);
+    const g = planOf(modelId(b), b.fw, b.fd), th2 = b.rot * Math.PI / 2, c = Math.cos(th2), s = Math.sin(th2), dx = u - b.x - b.w / 2, dz = v - b.y - b.d / 2, lx = dx * c - dz * s + b.fw / 2, lz = dx * s + dz * c + b.fd / 2, ix = Math.floor(lx / CELL22), iz = Math.floor(lz / CELL22);
     return ix >= 0 && iz >= 0 && ix < g.gw && iz < g.gd ? g.b[iz * g.gw + ix] : 0;
   }
   function solid(x, z) {
@@ -9417,7 +10213,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     py = o.y;
     x0_ = o.x;
     z0_ = o.z;
-    const on2 = (...k2) => k2.some((q) => key2.has(q));
+    const on2 = (...k2) => k2.some((q) => key3.has(q));
     let thr = (on2("w", "arrowup") ? 1 : 0) - (on2("s", "arrowdown") ? 1 : 0) + stick.y, st = (on2("d", "arrowright") ? 1 : 0) - (on2("a", "arrowleft") ? 1 : 0) + stick.x;
     thr = clamp(thr, -1, 1);
     st = clamp(st, -1, 1);
@@ -9551,14 +10347,14 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     py = o.y;
     x0_ = o.x;
     z0_ = o.z;
-    const on2 = (...k2) => k2.some((q) => key2.has(q));
+    const on2 = (...k2) => k2.some((q) => key3.has(q));
     let f2 = (on2("w", "arrowup") ? 1 : 0) - (on2("s", "arrowdown") ? 1 : 0) + stick.y, r = (on2("d", "arrowright") ? 1 : 0) - (on2("a", "arrowleft") ? 1 : 0) + stick.x;
     const m = Math.hypot(f2, r);
     if (m > 1) {
       f2 /= m;
       r /= m;
     }
-    const run2 = on2("shift") || P2.run || Math.hypot(stick.x, stick.y) > 0.96, sp = run2 ? 0.46 : 0.17, s = Math.sin(look3.y), c = Math.cos(look3.y);
+    const run22 = on2("shift") || P2.run || Math.hypot(stick.x, stick.y) > 0.96, sp = run22 ? 0.46 : 0.17, s = Math.sin(look4.y), c = Math.cos(look4.y);
     const k = 1 - Math.exp(-dt * 11);
     o.vx = lerp(o.vx, (s * f2 - c * r) * sp, k);
     o.vz = lerp(o.vz, (c * f2 + s * r) * sp, k);
@@ -9652,8 +10448,8 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
       P2.foot = { x: sp[0], z: sp[1], y: surf(...sp), h: o.h, vx: 0, vz: 0, vy: 0, air: 0, ph: 0, v: 0 };
       P2.last = o;
       P2.car = null;
-      look3.y = o.h;
-      look3.p = 0;
+      look4.y = o.h;
+      look4.p = 0;
       poseCar(o);
       play("door");
       engine(-1);
@@ -9673,9 +10469,9 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
       }
       P2.car = o;
       P2.foot = null;
-      look3.y = 0;
-      look3.p = 0;
-      look3.idle = 9;
+      look4.y = 0;
+      look4.p = 0;
+      look4.idle = 9;
       carCam.h = o.h;
       play("door");
       say("You are driving: " + o.K.n);
@@ -9683,14 +10479,14 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     labels();
   }
   function camera(dt) {
-    look3.idle += dt;
+    look4.idle += dt;
     const car2 = P2.car, fp = P2.view === 0;
-    if (car2 && look3.idle > 1.6 && !P2.drag) {
+    if (car2 && look4.idle > 1.6 && !P2.drag) {
       const k = 1 - Math.exp(-dt * 3.5);
-      look3.y = lerp(wrap(look3.y), 0, k);
-      look3.p = lerp(look3.p, 0, k);
+      look4.y = lerp(wrap(look4.y), 0, k);
+      look4.p = lerp(look4.p, 0, k);
     }
-    look3.p = clamp(look3.p, -1.1, 1.1);
+    look4.p = clamp(look4.p, -1.1, 1.1);
     let x, y, z, yaw, pitch, roll = 0, fov = innerWidth < innerHeight ? 74 : 54;
     const eye = car2 ? car2.K.eye : 0;
     if (car2 && fp) {
@@ -9698,23 +10494,23 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
       x = car2.x + c * ex + s * ez;
       z = car2.z - s * ex + c * ez;
       y = car2.y + ey - Math.sin(car2.pitch) * ez + Math.sin(car2.roll) * ex;
-      look3.y = clamp(wrap(look3.y), -2.5, 2.5);
-      yaw = car2.h + look3.y;
-      pitch = -car2.pitch * Math.cos(look3.y) + look3.p - 0.035;
-      roll = -car2.roll * Math.cos(look3.y) * 0.8;
+      look4.y = clamp(wrap(look4.y), -2.5, 2.5);
+      yaw = car2.h + look4.y;
+      pitch = -car2.pitch * Math.cos(look4.y) + look4.p - 0.035;
+      roll = -car2.roll * Math.cos(look4.y) * 0.8;
       fov += clamp(Math.abs(car2.v) * 5, 0, 14);
     } else if (car2) {
       carCam.h += wrap(car2.h + (car2.v < -0.1 ? 0 : 0) - carCam.h) * (1 - Math.exp(-dt * 5));
-      yaw = carCam.h + look3.y;
-      pitch = -0.2 + look3.p;
+      yaw = carCam.h + look4.y;
+      pitch = -0.2 + look4.p;
       const L2 = 0.52 + car2.L * 0.9 + Math.abs(car2.v) * 0.07;
       [x, y, z] = boom(car2.x, car2.y + 0.11 + (eye ? 0.05 : 0), car2.z, yaw, pitch, L2);
       fov = 58 + clamp(Math.abs(car2.v) * 6, 0, 16);
       pitch += 0.03;
     } else {
       const f2 = P2.foot, bob = f2.air > 0 ? 0 : Math.sin(f2.ph * 2) * Math.min(1, f2.v / 0.17) * 16e-4;
-      yaw = look3.y;
-      pitch = look3.p;
+      yaw = look4.y;
+      pitch = look4.p;
       if (fp) {
         x = f2.x;
         z = f2.z;
@@ -9954,9 +10750,9 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     P2.hb = P2.run = P2.moved = false;
     P2.foot = null;
     cars2 = [];
-    key2.clear();
+    key3.clear();
     stick = { x: 0, y: 0 };
-    look3 = { y: 0, p: 0, idle: 9 };
+    look4 = { y: 0, p: 0, idle: 9 };
     const T2 = ROADS[best.t], m = along(best.g, best.g.L / 2), far2 = (d2) => {
       let q = best, e = d2, n3 = 0;
       while (n3++ < 12) {
@@ -10023,23 +10819,23 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
   }
   function setView() {
     P2.view = P2.view ? 0 : 1;
-    look3.y = P2.car ? 0 : look3.y;
-    look3.p = 0;
+    look4.y = P2.car ? 0 : look4.y;
+    look4.p = 0;
   }
   function keyDown(k) {
-    key2.add(k);
+    key3.add(k);
     P2.moved ||= /^(w|a|s|d|arrow)/.test(k);
     if (k === "e" || k === "enter") use();
     else if (k === "v" || k === "c") setView();
     else if (k === "f" || k === "h") horn2();
     else if (k === "m" || k === "escape" && !locked) leave();
   }
-  var keyUp = (k) => key2.delete(k);
-  var keysClear = () => key2.clear();
-  var turn = (dx, dy, k) => {
-    look3.y = wrap(look3.y - dx * k);
-    look3.p -= dy * k * 0.85;
-    look3.idle = 0;
+  var keyUp = (k) => key3.delete(k);
+  var keysClear = () => key3.clear();
+  var turn3 = (dx, dy, k) => {
+    look4.y = wrap(look4.y - dx * k);
+    look4.p -= dy * k * 0.85;
+    look4.idle = 0;
     P2.moved = true;
   };
   function bind(cv) {
@@ -10057,7 +10853,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
       locked = document.pointerLockElement === cv;
     });
     document.addEventListener("mousemove", (e) => {
-      if (P2.on && locked) turn(e.movementX, e.movementY, 21e-4);
+      if (P2.on && locked) turn3(e.movementX, e.movementY, 21e-4);
     });
     let d = null;
     cv.addEventListener("pointerdown", (e) => {
@@ -10073,7 +10869,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     });
     cv.addEventListener("pointermove", (e) => {
       if (!P2.on || !d || d.i !== e.pointerId || locked) return;
-      turn(e.clientX - d.x, e.clientY - d.y, e.pointerType === "touch" ? 6e-3 : 45e-4);
+      turn3(e.clientX - d.x, e.clientY - d.y, e.pointerType === "touch" ? 6e-3 : 45e-4);
       d.x = e.clientX;
       d.y = e.clientY;
     });
@@ -10114,11 +10910,11 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     const ab = $("#st-act");
     ab.addEventListener("pointerdown", () => {
       P2.hb = true;
-      if (P2.foot) key2.add(" ");
+      if (P2.foot) key3.add(" ");
     });
     for (const n3 of ["pointerup", "pointercancel", "pointerleave"]) ab.addEventListener(n3, () => {
       P2.hb = false;
-      key2.delete(" ");
+      key3.delete(" ");
     });
   }
 
@@ -10476,7 +11272,10 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         { id: 8, name: "Ramp", cost: 90, up: 0.7, cap: 1500, sp: 1.6, hw: 0.17, tw: 0.25, f: 1, b: 0, med: 0, cls: 2, zone: 0, util: 1, text: "One lane, one way. Links highways and flyovers to the streets below." },
         { id: 9, name: "One-way highway", cost: 210, up: 1.4, cap: 4100, sp: 2.8, hw: 0.4, tw: 0.48, f: 3, b: 0, med: 0, cls: 3, zone: 0, util: 1, lvl: 3, text: "Three fast lanes in one direction. Build two side by side, with ramps for exits." },
         { id: 10, name: "Roundabout", cost: 120, up: 0.9, cap: 1300, sp: 0.95, hw: 0.2, tw: 0.36, f: 1, b: 0, med: 0, cls: 2, walk: 1, zone: 0, util: 1, hide: 1, text: "" },
-        { id: 11, name: "Large roundabout", cost: 170, up: 1.3, cap: 2400, sp: 1.1, hw: 0.3, tw: 0.46, f: 2, b: 0, med: 0, cls: 2, walk: 1, zone: 0, util: 1, hide: 1, text: "" }
+        { id: 11, name: "Large roundabout", cost: 170, up: 1.3, cap: 2400, sp: 1.1, hw: 0.3, tw: 0.46, f: 2, b: 0, med: 0, cls: 2, walk: 1, zone: 0, util: 1, hide: 1, text: "" },
+        // railways: a network of their own (rail.js). gauge: half the distance between the rails; rmin: tightest curve.
+        { id: 12, name: "Railway", rail: 1, tracks: 1, cost: 150, up: 0.9, cap: 0, sp: 3, hw: 0.26, tw: 0.4, f: 0, b: 0, med: 0, cls: 0, zone: 0, util: 0, hide: 1, gauge: 0.1, rmin: 3.5, text: "A single track. Trains pass each other at stations." },
+        { id: 13, name: "Double track", rail: 1, tracks: 2, cost: 260, up: 1.5, cap: 0, sp: 3.4, hw: 0.5, tw: 0.66, f: 0, b: 0, med: 0, cls: 0, zone: 0, util: 0, hide: 1, gauge: 0.1, rmin: 4.5, lvl: 3, text: "Two tracks side by side: trains run both ways at once, at higher speed." }
       ];
       var WAYS2 = [
         null,
@@ -10535,6 +11334,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         garden: { c: "parks", n: "Botanical garden", w: 3, d: 3, cost: 11e3, up: 160, park: [13, 0.95], lvl: 5, t: "Glasshouse and flower beds. Lifts a whole district." },
         bus: { c: "transit", n: "Bus depot", w: 2, d: 2, cost: 6e3, up: 220, cov: ["transit", 28, 0.7], lvl: 3, t: "Takes about a third of trips off nearby roads." },
         metro: { c: "transit", n: "Metro station", w: 1, d: 1, cost: 9e3, up: 260, cov: ["transit", 16, 1], lvl: 5, t: "Best in pairs: each station serves the streets around it." },
+        station: { c: "transit", n: "Railway station", w: 4, d: 2, cost: 12e3, up: 240, cov: ["transit", 30, 0.95], stop: 1, jobs: 12, lvl: 3, t: "Trains stop here. It needs a street in front and a straight track along its back, and another station down the line." },
         airport: { c: "transit", n: "Airport", w: 7, d: 4, cost: 95e3, up: 1600, noise: [12, 0.8], tour: 900, lvl: 8, one: 1, t: "Planes, visitors and noise. Boosts shops and offices." },
         quarry: { c: "trade", n: "Quarry", w: 3, d: 3, cost: 7500, up: 190, ore: ["stone"], make: ["stone", 0], jobs: 35, noise: [6, 0.4], pol: [5, 0.2], t: "Digs stone out of a stone deposit. The deposit runs out one day." },
         mine: { c: "trade", n: "Mine", w: 3, d: 3, cost: 11e3, up: 260, ore: ["coal", "iron", "rare"], make: ["coal", 0], jobs: 60, noise: [6, 0.35], pol: [7, 0.35], lvl: 2, t: "Brings up whatever lies below: coal, iron or rare metals." },
@@ -10546,6 +11346,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         furniture: { c: "trade", n: "Furniture works", w: 3, d: 2, cost: 14e3, up: 320, use: { timber: 60 }, make: ["furniture", 44], jobs: 55, noise: [4, 0.25], lvl: 3, t: "Turns timber into furniture worth far more." },
         foodworks: { c: "trade", n: "Food works", w: 3, d: 3, cost: 14e3, up: 300, use: { crops: 75 }, alt: { crops: "fish" }, make: ["food", 54], jobs: 60, noise: [4, 0.2], lvl: 3, t: "Turns crops or fish into packed food." },
         steel: { c: "trade", n: "Steelworks", w: 4, d: 3, cost: 36e3, up: 780, use: { iron: 80, coal: 50 }, make: ["steel", 78], jobs: 140, pol: [10, 0.8], noise: [7, 0.5], lvl: 5, t: "Iron and coal in, steel out. Pays well and smokes a lot." },
+        freight: { c: "trade", n: "Freight terminal", w: 4, d: 2, cost: 16e3, up: 300, stop: 2, jobs: 30, noise: [4, 0.3], lvl: 4, t: "Loads goods onto trains: more room to store them and better prices, like a small harbour. Needs a street in front, a straight track behind, and the track must run on to the edge of the map." },
         oilwell: { c: "trade", n: "Oil well", w: 1, d: 1, cost: 6500, up: 110, pool: "oil", make: ["oil", 46], jobs: 8, noise: [3, 0.25], pol: [3, 0.14], lvl: 2, t: "A nodding pump over an oil field. The field runs dry one day." },
         oilrig: { c: "trade", n: "Oil rig", w: 3, d: 3, rig: 1, cost: 72e3, up: 1250, pool: "oil", make: ["oil", 360], jobs: 60, lvl: 6, t: "Drills under the sea. Its oil comes ashore by pipeline, or by tanker if you have a cargo harbour." },
         refinery: { c: "trade", n: "Refinery", w: 4, d: 3, cost: 34e3, up: 640, use: { oil: 150 }, make: ["fuel", 115], jobs: 90, pol: [9, 0.7], noise: [6, 0.4], lvl: 4, t: "Turns oil into fuel. Smokes day and night." },
@@ -10622,7 +11423,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
       }
       var carries2 = (m) => (s) => s.k === 0 && (m === "oil" || ROADS2[s.t].util);
       function joint2(x, y, m) {
-        const b = at3(x, y);
+        const b = at4(x, y);
         if (b?.s && plugs2(b.s, m)) return { b };
         if (m === "power") return {};
         const n3 = nearest2(x, y, 1.1, carries2(m));
@@ -10642,7 +11443,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         }
         for (const id of hubs) {
           const b = C22.b.get(id), r = m === "oil" ? b.net : b.un;
-          if (r) E2.push({ a: "b" + id, b: "r" + r, cap: live2(b) ? S2[b.s].hub || 1e9 : 0, id: 0 });
+          if (r) E2.push({ a: "b" + id, b: "r" + r, cap: live3(b) ? S2[b.s].hub || 1e9 : 0, id: 0 });
         }
         return { E: E2, hubs };
       }
@@ -10669,16 +11470,16 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
           }
         }
       }
-      var net2 = { n: /* @__PURE__ */ new Map(), s: /* @__PURE__ */ new Map(), rb: [], cn: [], li: [], nid: 1, ver: 1 };
+      var net2 = { n: /* @__PURE__ */ new Map(), s: /* @__PURE__ */ new Map(), rb: [], cn: [], li: [], rn: /* @__PURE__ */ new Map(), rs: /* @__PURE__ */ new Map(), nid: 1, ver: 1 };
       var OVERWATER2 = 0.45;
       var LIFT2 = 0.035;
-      var PI2 = Math.PI;
+      var PI4 = Math.PI;
       var CELL3 = 4;
-      var CW2;
-      var hash4;
+      var CW3;
+      var hash5;
       onSize2(() => {
-        CW2 = G4 / CELL3;
-        hash4 = Array.from({ length: CW2 * CW2 }, () => []);
+        CW3 = G4 / CELL3;
+        hash5 = Array.from({ length: CW3 * CW3 }, () => []);
       });
       var list3 = [];
       function land2(u, v) {
@@ -10689,7 +11490,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         const at22 = net2.cn.length ? (a, b) => quay2(a, b) ?? land2(a, b) : land2;
         let s = at22(u, v) * 2, n3 = 2;
         for (let k = 0; k < 8; k++) {
-          s += at22(u + Math.cos(k * PI2 / 4) * r, v + Math.sin(k * PI2 / 4) * r);
+          s += at22(u + Math.cos(k * PI4 / 4) * r, v + Math.sin(k * PI4 / 4) * r);
           n3++;
         }
         return s / n3;
@@ -10820,10 +11621,10 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         }
         return { d: Math.sqrt(bd), s: bs, side: side2 };
       }
-      var cellOf2 = (v) => clamp2((v + M3) / CELL3 | 0, 0, CW2 - 1);
+      var cellOf3 = (v) => clamp2((v + M3) / CELL3 | 0, 0, CW3 - 1);
       function around2(u, v, r = 0) {
         const out2 = /* @__PURE__ */ new Set();
-        for (let y = cellOf2(v - r); y <= cellOf2(v + r); y++) for (let x = cellOf2(u - r); x <= cellOf2(u + r); x++) for (const s of hash4[y * CW2 + x]) out2.add(s);
+        for (let y = cellOf3(v - r); y <= cellOf3(v + r); y++) for (let x = cellOf3(u - r); x <= cellOf3(u + r); x++) for (const s of hash5[y * CW3 + x]) out2.add(s);
         return out2;
       }
       function nearest2(u, v, max, ok) {
@@ -10841,6 +11642,8 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         net2.rb = [];
         net2.cn = [];
         net2.li = [];
+        net2.rn = /* @__PURE__ */ new Map();
+        net2.rs = /* @__PURE__ */ new Map();
         net2.nid = 1;
       }
       function addNode2(x, y, h, more) {
@@ -10853,7 +11656,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         net2.s.set(s.id, s);
         return s;
       }
-      var mid3 = (p, q, t3) => ({ x: lerp2(p.x, q.x, t3), y: lerp2(p.y, q.y, t3) });
+      var mid4 = (p, q, t3) => ({ x: lerp2(p.x, q.x, t3), y: lerp2(p.y, q.y, t3) });
       function param2(a, c, b, g, d) {
         const p = along2(g, d);
         if (g.straight) return clamp2(d / g.L, 0, 1);
@@ -10880,7 +11683,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         return clamp2((lo + up) / 2, 0, 1);
       }
       function splitSeg2(s, d, h) {
-        const a = net2.n.get(s.a), b = net2.n.get(s.b), c = { x: s.cx, y: s.cy }, t3 = param2(a, c, b, shapeOf2(s), d), p = mid3(a, c, t3), q = mid3(c, b, t3), m = mid3(p, q, t3), y = h ?? (s.ha === void 0 ? lerp2(a.h, b.h, t3) : high2(s, d));
+        const a = net2.n.get(s.a), b = net2.n.get(s.b), c = { x: s.cx, y: s.cy }, t3 = param2(a, c, b, shapeOf2(s), d), p = mid4(a, c, t3), q = mid4(c, b, t3), m = mid4(p, q, t3), y = h ?? (s.ha === void 0 ? lerp2(a.h, b.h, t3) : high2(s, d));
         const n3 = addNode2(m.x, m.y, y), more = { hwy: s.hwy, ring: s.ring, nm: s.nm, ld: s.ld.slice() };
         net2.s.delete(s.id);
         const s1 = addSeg2(a, n3, p.x, p.y, s.t, s.k, more), s2 = addSeg2(n3, b, q.x, q.y, s.t, s.k, { ...more, ld: s.ld.slice() });
@@ -10903,14 +11706,14 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
       }
       var turnTo3 = (a, b) => {
         let d = b - a;
-        while (d > PI2) d -= 2 * PI2;
-        while (d < -PI2) d += 2 * PI2;
+        while (d > PI4) d -= 2 * PI4;
+        while (d < -PI4) d += 2 * PI4;
         return d;
       };
       var pA2 = {};
       var pB2 = {};
-      var beyond2 = (p) => net2.n.get(p.end ? p.s.a : p.s.b);
-      var reach2 = (p) => beyond2(p).arms.length < 3 ? Math.max(p.s.g.L - 0.15, p.s.g.L * 0.85) : p.s.g.L * 0.85;
+      var beyond3 = (p) => net2.n.get(p.end ? p.s.a : p.s.b);
+      var reach2 = (p) => beyond3(p).arms.length < 3 ? Math.max(p.s.g.L - 0.15, p.s.g.L * 0.85) : p.s.g.L * 0.85;
       function apart2(p, r, flat = true) {
         const A2 = p.s.g, B = r.s.g, m = Math.min(reach2(p), reach2(r)), need = p.T.tw + r.T.tw + 0.02;
         let t3 = 0.3;
@@ -10935,7 +11738,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         return most;
       }
       function derive2() {
-        hash4 = Array.from({ length: CW2 * CW2 }, () => []);
+        hash5 = Array.from({ length: CW3 * CW3 }, () => []);
         list3 = [...net2.s.values()];
         for (const n3 of net2.n.values()) n3.arms = [];
         let i = 0;
@@ -10954,7 +11757,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
             y0 = Math.min(y0, g.Y[q]);
             y1 = Math.max(y1, g.Y[q]);
           }
-          for (let y = cellOf2(y0 - T2.tw); y <= cellOf2(y1 + T2.tw); y++) for (let x = cellOf2(x0 - T2.tw); x <= cellOf2(x1 + T2.tw); x++) hash4[y * CW2 + x].push(s);
+          for (let y = cellOf3(y0 - T2.tw); y <= cellOf3(y1 + T2.tw); y++) for (let x = cellOf3(x0 - T2.tw); x <= cellOf3(x1 + T2.tw); x++) hash5[y * CW3 + x].push(s);
           s.trim = [0, 0];
           s.side = [0, 0];
           s.slip = s.face = 0;
@@ -10971,10 +11774,10 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
             let off = 0.4;
             for (let q = 0; q < d; q++) {
               let th2 = A2[(q + 1) % d].ang - A2[q].ang;
-              if (th2 <= 0) th2 += 2 * PI2;
+              if (th2 <= 0) th2 += 2 * PI4;
               if (th2 < 0.75) n3.slips++;
               for (let e = q + 1; e < d; e++) {
-                const u = Math.abs(turnTo3(A2[q].ang + PI2, A2[e].ang)) - (A2[q].T.cls + A2[e].T.cls) * 0.03;
+                const u = Math.abs(turnTo3(A2[q].ang + PI4, A2[e].ang)) - (A2[q].T.cls + A2[e].T.cls) * 0.03;
                 if (u < off) {
                   off = u;
                   main = [A2[q], A2[e]];
@@ -10995,7 +11798,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
           n3.ring = A2.some((p) => p.s.ring);
           n3.bend = 0;
           if (d === 2) {
-            n3.bend = Math.abs(turnTo3(A2[0].ang + PI2, A2[1].ang));
+            n3.bend = Math.abs(turnTo3(A2[0].ang + PI4, A2[1].ang));
             const same = A2[0].s.t === A2[1].s.t;
             n3.kind = n3.bend < 0.05 && same ? "run" : same ? "bend" : "join";
             for (const p of A2) {
@@ -11012,7 +11815,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
             for (let q = 0; q < d; q++) {
               const p = A2[q], r = A2[(q + 1) % d];
               let th2 = r.ang - p.ang;
-              if (th2 <= 0) th2 += 2 * PI2;
+              if (th2 <= 0) th2 += 2 * PI4;
               p.next = th2;
               if (th2 > 2.95) continue;
               if (th2 < 0.75) {
@@ -11044,7 +11847,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
             for (const p of A2) if (p.sg < 0) {
               let q = null, b = 0.75;
               for (const r of A2) if (r !== p && r.sg < 0) {
-                const e = Math.abs(turnTo3(p.ang + PI2, r.ang));
+                const e = Math.abs(turnTo3(p.ang + PI4, r.ang));
                 if (e < b) {
                   b = e;
                   q = r;
@@ -11066,6 +11869,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
           for (const e of [0, 1]) if (s.side[e]) s.side[e] = s.side[e].map((v) => Math.min(v, t3[e]));
           else s.side[e] = [t3[e], t3[e]];
         }
+        deriveRails2();
       }
       function control2(n3) {
         if (n3.kind !== "cross") return 0;
@@ -11116,6 +11920,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
             }
           }
         }
+        rasterRails2();
         for (const o of net2.rb) for (let y = Math.floor(o.y - o.r); y <= o.y + o.r; y++) for (let x = Math.floor(o.x - o.r); x <= o.x + o.r; x++) if (inMap2(x, y) && Math.hypot(x + 0.5 - o.x, y + 0.5 - o.y) < o.r && !W2.road[idx2(x, y)]) W2.edge[idx2(x, y)] = 1;
         wireTiles2();
         for (const c of net2.cn) if (walled2(c)) {
@@ -11160,13 +11965,13 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
           }
         };
         const all = new Set(segs);
-        for (const s of segs) for (let i = 0; i <= s.g.m; i++) for (const o of around2(s.g.X[i], s.g.Y[i], 3)) all.add(o);
+        for (const s of segs) for (let i = 0; i <= s.g.m; i++) for (const o of [...around2(s.g.X[i], s.g.Y[i], 3), ...aroundRail2(s.g.X[i], s.g.Y[i], 3)]) all.add(o);
         const mine = new Set(segs);
         const near22 = /* @__PURE__ */ new Set();
         for (const s of segs) if (s.k < 2) each(s, ROADS2[s.t].tw + 3, (x, y) => near22.add(hi2(x, y)));
         const mouths = /* @__PURE__ */ new Map();
         for (const s of all) if (s.k === 0) for (const id of [s.a, s.b]) {
-          const n22 = net2.n.get(id);
+          const n22 = (isRail2(s.t) ? net2.rn : net2.n).get(id);
           for (const a of n22.arms) if (a.s.k === 2) {
             const t3 = a.s.trim[a.end], m = { x: n22.x + a.dx * t3, y: n22.y + a.dy * t3, dx: a.dx, dy: a.dy };
             mouths.has(s) ? mouths.get(s).push(m) : mouths.set(s, [m]);
@@ -11208,7 +12013,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
           touch22(i, Math.round(h * 100) / 100);
           n3++;
         }
-        return n3 + uncover2(all, touch22);
+        return n3 + cover2([...all], touch22) + uncover2(all, touch22);
       }
       var ROOM2 = 0.026;
       function uncover2(segs, touch22) {
@@ -11243,13 +12048,47 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         }
         return n3;
       }
+      var ROOF2 = 0.36;
+      function cover2(segs, touch22) {
+        const p = {};
+        let n3 = 0;
+        for (const s of segs) if (s.k === 2) {
+          const T2 = ROADS2[s.t], L2 = s.g.L, m = Math.max(1, Math.ceil(L2 / 0.25)), nodes = isRail2(s.t) ? net2.rn : net2.n;
+          const open2 = [s.a, s.b].map((id) => nodes.get(id)?.arms?.some((a) => a.s.k !== 2));
+          for (let i = 0; i <= m; i++) {
+            const d = L2 * i / m;
+            if (open2[0] && d < 1.8 || open2[1] && d > L2 - 1.8) continue;
+            pointAt2(s, d, p);
+            const want = Math.round((p.h + ROOF2) * 100) / 100;
+            for (const o of [-1, -0.5, 0, 0.5, 1]) {
+              const fx = p.x - p.ty * o * (T2.tw + 0.2), fy = p.y + p.tx * o * (T2.tw + 0.2);
+              for (const cy of [Math.floor(fy), Math.ceil(fy)]) for (const cx of [Math.floor(fx), Math.ceil(fx)]) {
+                const j = hi2(cx, cy);
+                if (W2.H[j] === void 0 || W2.H[j] < -0.02 || W2.H[j] >= want) continue;
+                let busy22 = false;
+                for (const [a, b] of [[0, 0], [-1, 0], [0, -1], [-1, -1]]) if (inMap2(cx + a, cy + b) && W2.bid[idx2(cx + a, cy + b)]) busy22 = true;
+                const over = (q) => q.k < 2 && project2(q.g, cx, cy).d < ROADS2[q.t].tw + 0.7;
+                if (busy22 || nearest2(cx, cy, 1.6, over) || nearestRail2(cx, cy, 1.6, over)) continue;
+                touch22(j, want);
+                n3++;
+              }
+            }
+          }
+        }
+        return n3;
+      }
       function round2() {
         for (const n3 of net2.n.values()) {
           n3.x = r33(n3.x);
           n3.y = r33(n3.y);
           n3.h = r33(n3.h);
         }
-        for (const s of net2.s.values()) {
+        for (const n3 of net2.rn.values()) {
+          n3.x = r33(n3.x);
+          n3.y = r33(n3.y);
+          n3.h = r33(n3.h);
+        }
+        for (const s of [...net2.s.values(), ...net2.rs.values()]) {
           s.cx = r33(s.cx);
           s.cy = r33(s.cy);
         }
@@ -11266,7 +12105,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         const [p, q] = n3.arms, S1 = p.s, S22 = q.s, T2 = p.T.tw <= q.T.tw ? p.T : q.T, W22 = Math.max(p.T.tw, q.T.tw);
         if (n3.arms.length !== 2 || n3.out || S1 === S22 || S1.ring || S22.ring || S1.hwy || S22.hwy || S1.k === 2 !== (S22.k === 2)) return null;
         if (!p.T.b !== !q.T.b || !p.T.b && p.end === q.end) return null;
-        const bend = Math.abs(turnTo3(p.ang + PI2, q.ang));
+        const bend = Math.abs(turnTo3(p.ang + PI4, q.ang));
         if (bend < 0.05 || bend > 2.5) return null;
         const tan = Math.tan(bend / 2), t3 = Math.min((W22 + 1.6) * tan, S1.g.L - 0.3, S22.g.L - 0.3);
         if (t3 < 0.12 || t3 / tan < W22 + 0.2 || !ok(n3.x, n3.y, W22 + 1)) return null;
@@ -11282,7 +12121,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
       function unite2(n3, loose, most = 0.16) {
         const [p, q] = n3.arms, T2 = p.T, S1 = p.s, S22 = q.s;
         if (n3.arms.length !== 2 || n3.out || S1 === S22 || S1.t !== S22.t || S1.k !== S22.k && (S1.k && S22.k || !loose && S1.k + S22.k > 1) || S1.ring || S22.ring || !S1.hwy !== !S22.hwy || !T2.b && p.end === q.end || n3.bend > 0.06) return null;
-        const [x, y] = p.end === 1 && (q.end === 0 || T2.b) ? [p, q] : [q, p], A2 = beyond2(x), B = beyond2(y), far2 = (a) => pointAt2(a.s, a.end ? 0 : a.s.g.L), u = far2(x), v = far2(y), ka = x.end ? 1 : -1, kb = y.end ? 1 : -1;
+        const [x, y] = p.end === 1 && (q.end === 0 || T2.b) ? [p, q] : [q, p], A2 = beyond3(x), B = beyond3(y), far2 = (a) => pointAt2(a.s, a.end ? 0 : a.s.g.L), u = far2(x), v = far2(y), ka = x.end ? 1 : -1, kb = y.end ? 1 : -1;
         if (A2 === B || !loose && Math.abs(lerp2(A2.h, B.h, x.s.g.L / (x.s.g.L + y.s.g.L)) - n3.h) > most) return null;
         const ax = u.tx * ka, ay = u.ty * ka, bx = v.tx * kb, by = v.ty * kb, cr = ax * by - ay * bx;
         let c = { x: (A2.x + B.x) / 2, y: (A2.y + B.y) / 2 };
@@ -11309,8 +12148,8 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
             for (const p of n3.arms) if (p.slip) {
               const q = n3.arms[(n3.arms.indexOf(p) + 1) % n3.arms.length];
               if (apart2(p, q, false) < Math.min(reach2(p), reach2(q)) - 0.13) continue;
-              for (const a of reach2(p) < reach2(q) ? [p, q] : [q, p]) if (reach2(a) < 9 && beyond2(a).arms.length === 2) {
-                const m = beyond2(a), next2 = m.arms.find((z) => z.s !== a.s), l = a.s.g.L, b = a === p ? q : p;
+              for (const a of reach2(p) < reach2(q) ? [p, q] : [q, p]) if (reach2(a) < 9 && beyond3(a).arms.length === 2) {
+                const m = beyond3(a), next2 = m.arms.find((z) => z.s !== a.s), l = a.s.g.L, b = a === p ? q : p;
                 if (!next2 || !(did = unite2(m, false, 0.36))) continue;
                 derive2();
                 const c = n3.arms.find((z) => z.s === did), d = c && apart2(c, b, false) + 0.5, e = d - l;
@@ -11333,7 +12172,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         for (const n3 of net2.n.values()) if (n3.slips && n3.arms.some((p) => fresh22.has(p.s.id))) for (const p of n3.arms) {
           fresh22.add(p.s.id);
           if (!p.slip) continue;
-          const q = n3.arms[(n3.arms.indexOf(p) + 1) % n3.arms.length], [x, y] = leads2(q, p) ? [p, q] : [q, p], m = beyond2(x), t3 = apart2(p, q, false);
+          const q = n3.arms[(n3.arms.indexOf(p) + 1) % n3.arms.length], [x, y] = leads2(q, p) ? [p, q] : [q, p], m = beyond3(x), t3 = apart2(p, q, false);
           if (x.s.hwy || m.arms.length !== 2 || x.s.g.L - t3 > 1.3) continue;
           const e = project2(y.s.g, m.x, m.y), h = high2(y.s, e.s);
           if (e.s > 0.1 && e.s < y.s.g.L - 0.1 && Math.abs(h - m.h) < 0.16) {
@@ -11376,7 +12215,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
           if (x.s.hwy || x.s.ring) continue;
           let arm = x, good2 = false;
           for (let k = 0; k < 6; k++) {
-            const t3 = apart2(arm, y, false) + 0.25, L2 = arm.s.g.L, s = arm.s, end = beyond2(arm), X = pointAt2(s, arm.end ? Math.max(0, L2 - t3) : Math.min(t3, L2)), e = project2(y.s.g, X.x, X.y), want = high2(y.s, e.s), dh = Math.abs(end.h - want);
+            const t3 = apart2(arm, y, false) + 0.25, L2 = arm.s.g.L, s = arm.s, end = beyond3(arm), X = pointAt2(s, arm.end ? Math.max(0, L2 - t3) : Math.min(t3, L2)), e = project2(y.s.g, X.x, X.y), want = high2(y.s, e.s), dh = Math.abs(end.h - want);
             if (k === 0 && L2 - t3 > 0.3 && Math.abs(X.h - want) < 0.05) break;
             if (L2 - t3 < Math.max(0.7, dh / 0.22 + (s.k === 2 ? 1.3 : 0))) {
               const z = end.arms.length === 2 && unite2(end, true);
@@ -11465,7 +12304,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         for (let y = 0; y < N2; y++) for (let x = 0; x < N2; x++) {
           if (!R32(x, y) || !stop(x, y)) continue;
           for (const [a, b] of D) {
-            let X = x, Y = y, from = node(x, y), run2 = 0, water = wet22(x, y), t3 = 0, hw = 0;
+            let X = x, Y = y, from = node(x, y), run3 = 0, water = wet22(x, y), t3 = 0, hw = 0;
             if (!R32(x + a, y + b)) continue;
             if (done.has(idx2(x, y) * 8 + D.indexOf(D.find((d) => d[0] === a && d[1] === b)))) continue;
             const path = [[x, y]];
@@ -11482,16 +12321,16 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
             let px2 = x, py3 = y;
             for (let i = 1; i < path.length; i++) {
               const [cx, cy] = path[i];
-              run2++;
+              run3++;
               water ||= wet22(cx, cy);
               const end = i === path.length - 1, nextWet = !end && !wet22(cx, cy) && (wet22(...path[i + 1]) || wet22(...path[i - 1]));
-              if (!end && run2 < 5 && !nextWet) continue;
+              if (!end && run3 < 5 && !nextWet) continue;
               const to = node(cx, cy);
               addSeg2(from, to, (px2 + cx + 1) / 2, (py3 + cy + 1) / 2, t3, water ? 1 : 0, hw ? { hwy: 1 } : 0);
               from = to;
               px2 = cx;
               py3 = cy;
-              run2 = 0;
+              run3 = 0;
               water = wet22(cx, cy);
             }
           }
@@ -11515,7 +12354,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         return null;
       };
       var r33 = (v) => Math.round(v * 1e3) / 1e3;
-      var packNet2 = () => ({ v: 2, i: net2.nid, n: [...net2.n.values()].map((n3) => [n3.id, r33(n3.x), r33(n3.y), r33(n3.h), n3.lt || 0, n3.out || 0]), s: [...net2.s.values()].map((s) => [s.id, s.a, s.b, r33(s.cx), r33(s.cy), s.t, s.k, (s.hwy ? 1 : 0) + (s.ring ? 2 : 0), ...s.nm ? [s.nm] : []]), r: net2.rb.map((o) => [r33(o.x), r33(o.y), r33(o.r), r33(o.h)]), ...net2.cn.length ? { c: net2.cn.map((c) => [c.id, c.t, r33(c.x0), r33(c.y0), r33(c.cx), r33(c.cy), r33(c.x1), r33(c.y1)]) } : {}, ...net2.li.length ? { l: net2.li.map((l) => [l.id, l.t, r33(l.x0), r33(l.y0), r33(l.x1), r33(l.y1)]) } : {} });
+      var packNet2 = () => ({ v: 2, i: net2.nid, n: [...net2.n.values()].map((n3) => [n3.id, r33(n3.x), r33(n3.y), r33(n3.h), n3.lt || 0, n3.out || 0]), s: [...net2.s.values()].map((s) => [s.id, s.a, s.b, r33(s.cx), r33(s.cy), s.t, s.k, (s.hwy ? 1 : 0) + (s.ring ? 2 : 0), ...s.nm ? [s.nm] : []]), r: net2.rb.map((o) => [r33(o.x), r33(o.y), r33(o.r), r33(o.h)]), ...net2.cn.length ? { c: net2.cn.map((c) => [c.id, c.t, r33(c.x0), r33(c.y0), r33(c.cx), r33(c.cy), r33(c.x1), r33(c.y1)]) } : {}, ...net2.li.length ? { l: net2.li.map((l) => [l.id, l.t, r33(l.x0), r33(l.y0), r33(l.x1), r33(l.y1)]) } : {}, ...packRails2(r33) });
       function unpackNet2(o) {
         const old = new Map([...net2.s].map(([k, s]) => [k, s.ld]));
         clearNet2();
@@ -11524,9 +12363,12 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         net2.rb = (o.r || []).map(([x, y, r, h]) => ({ x, y, r, h }));
         net2.cn = (o.c || []).map(([id, t3, x0, y0, cx, cy, x1, y1]) => ({ id, t: t3, x0, y0, cx, cy, x1, y1 }));
         net2.li = (o.l || []).filter((l) => LINES2[l[1]]).map(([id, t3, x0, y0, x1, y1]) => ({ id, t: t3, x0, y0, x1, y1 }));
+        unpackRails2(o);
         let m = (o.i || 1) - 1;
         for (const k of net2.n.keys()) if (k > m) m = k;
         for (const k of net2.s.keys()) if (k > m) m = k;
+        for (const k of net2.rs.keys()) if (k > m) m = k;
+        for (const k of net2.rn.keys()) if (k > m) m = k;
         net2.nid = m + 1;
       }
       var cost3 = new Float32Array(0);
@@ -11568,11 +12410,11 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
       };
       var slow2 = (s, d, jam) => {
         const T2 = ROADS2[s.t], c = jam ? s.ld[d] / (T2.cap * (T2.b ? 0.5 : 1)) : 0;
-        return (1 + 2.2 * Math.min(1.6, c) ** 2) / T2.sp;
+        return (1 + 2.2 * Math.min(1.6, c) ** 2) / T2.sp + (jam === 2 && s.lv ? s.lv[d] : 0);
       };
       var canGo2 = (s, d) => d === 0 || ROADS2[s.t].b > 0;
       var sideOk2 = (e, d) => !e.side || ROADS2[e.s.t].med === 0 && ROADS2[e.s.t].b > 0 || ROADS2[e.s.t].b === 0 || (d === 0 ? e.side > 0 : e.side < 0);
-      function route2(from, to, jam = true, foot = false) {
+      function route3(from, to, jam = true, foot = false) {
         if (!from?.s || !to?.s || from.s.i === void 0 || to.s.i === void 0) return null;
         const n22 = list3.length * 2;
         if (cost3.length < n22) {
@@ -11622,6 +12464,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
             const q = a.s.i * 2 + e, k = slow2(a.s, e, jam);
             const dx = d ? -s.g.TX[0] : s.g.TX[s.g.m], dy = d ? -s.g.TY[0] : s.g.TY[s.g.m], cr = dx * a.dy - dy * a.dx, dt = dx * a.dx + dy * a.dy;
             let t3 = n3.kind === "cross" ? n3.ring ? 0.1 : dt > 0.7 ? 0.25 : cr > 0 ? 0.5 : 0.9 : 0;
+            if (jam === 2 && n3.kind === "cross") t3 += n3.ctl === 1 ? 0.5 : n3.ctl === 3 ? 0.4 : n3.ctl === 2 && !(n3.arms.find((x) => x.s === s)?.main ?? ROADS2[s.t].cls >= Math.max(...n3.arms.map((x) => x.T.cls))) ? 0.35 : 0;
             if (dt < -0.85) t3 += 4;
             if (goal2(q)) {
               const ng2 = g + t3 + (e === 0 ? to.p : a.s.g.L - to.p) * k + (sideOk2(to, e) ? 0 : 6);
@@ -11647,11 +12490,193 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         }
         return null;
       }
+      var isRail2 = (t3) => !!ROADS2[t3]?.rail;
+      var rails2 = [];
+      var hash32 = [];
+      var CELL23 = 4;
+      var PI22 = Math.PI;
+      var CW22 = 0;
+      var cellOf22 = (v) => clamp2((v + M3) / CELL23 | 0, 0, CW22 - 1);
+      function aroundRail2(u, v, r = 0) {
+        const out2 = /* @__PURE__ */ new Set();
+        if (!CW22) return out2;
+        for (let y = cellOf22(v - r); y <= cellOf22(v + r); y++) for (let x = cellOf22(u - r); x <= cellOf22(u + r); x++) for (const s of hash32[y * CW22 + x]) out2.add(s);
+        return out2;
+      }
+      function nearestRail2(u, v, max, ok) {
+        let b = null;
+        for (const s of aroundRail2(u, v, max + 1)) {
+          if (ok && !ok(s)) continue;
+          const p = project2(s.g, u, v);
+          if (p.d <= max && (!b || p.d < b.d)) b = { ...p, seg: s };
+        }
+        return b;
+      }
+      function shapeRail2(s) {
+        const a = net2.rn.get(s.a), b = net2.rn.get(s.b), key22 = `${a.x},${a.y},${s.cx},${s.cy},${b.x},${b.y}`;
+        if (s.key !== key22) {
+          s.key = key22;
+          s.g = curveTable2(a, { x: s.cx, y: s.cy }, b);
+        }
+        return s.g;
+      }
+      var turn4 = (a, b) => {
+        let d = b - a;
+        while (d > PI22) d -= 2 * PI22;
+        while (d < -PI22) d += 2 * PI22;
+        return d;
+      };
+      function deriveRails2() {
+        CW22 = G4 / CELL23;
+        hash32 = Array.from({ length: CW22 * CW22 }, () => []);
+        rails2 = [...net2.rs.values()];
+        for (const n3 of net2.rn.values()) n3.arms = [];
+        for (const s of rails2) {
+          const g = shapeRail2(s), a = net2.rn.get(s.a), b = net2.rn.get(s.b), T2 = ROADS2[s.t];
+          s.ha = a.h;
+          s.hb = b.h;
+          s.trim = [0, 0];
+          s.side = [[0, 0], [0, 0]];
+          s.slip = s.face = 0;
+          a.arms.push({ s, end: 0, dx: g.TX[0], dy: g.TY[0], ang: Math.atan2(g.TY[0], g.TX[0]), T: T2 });
+          b.arms.push({ s, end: 1, dx: -g.TX[g.m], dy: -g.TY[g.m], ang: Math.atan2(-g.TY[g.m], -g.TX[g.m]), T: T2 });
+          let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+          for (let q = 0; q <= g.m; q++) {
+            x0 = Math.min(x0, g.X[q]);
+            x1 = Math.max(x1, g.X[q]);
+            y0 = Math.min(y0, g.Y[q]);
+            y1 = Math.max(y1, g.Y[q]);
+          }
+          for (let y = cellOf22(y0 - T2.tw); y <= cellOf22(y1 + T2.tw); y++) for (let x = cellOf22(x0 - T2.tw); x <= cellOf22(x1 + T2.tw); x++) hash32[y * CW22 + x].push(s);
+        }
+        for (const n3 of net2.rn.values()) {
+          const A2 = n3.arms, d = A2.length;
+          for (const p of A2) p.gr = ((p.end ? p.s.ha : p.s.hb) - n3.h) / p.s.g.L;
+          let main = A2.length === 2 ? [A2[0], A2[1]] : null, best = 0.5;
+          if (d > 2) for (let i = 0; i < d; i++) for (let j = i + 1; j < d; j++) {
+            const u = Math.abs(turn4(A2[i].ang + PI22, A2[j].ang));
+            if (u < best) {
+              best = u;
+              main = [A2[i], A2[j]];
+            }
+          }
+          n3.kind = d === 1 ? "end" : d === 2 ? "run" : "switch";
+          for (const p of A2) {
+            const m = d === 1 ? p.gr : main ? (main[0].gr - main[1].gr) / 2 * (p.dx * (main[0].dx - main[1].dx) + p.dy * (main[0].dy - main[1].dy)) / 2 : 0;
+            if (p.end) p.s.mb = -m;
+            else p.s.ma = m;
+          }
+        }
+        for (const s of list3) s.xs = null;
+        for (const s of rails2) {
+          s.xs = [];
+          if (s.k) continue;
+          const near22 = /* @__PURE__ */ new Set();
+          for (let d = 0; d <= s.g.L + 1; d += 1.5) {
+            const p = along2(s.g, d);
+            for (const r of around2(p.x, p.y, 1.5)) if (r.k === 0) near22.add(r);
+          }
+          for (const r of near22) for (const c of cuts2(s.g, r.g)) {
+            if (Math.abs(high2(s, c.a) - high2(r, c.b)) > 0.2) continue;
+            const e = along2(s.g, c.a), f22 = along2(r.g, c.b), sin = Math.max(0.3, Math.abs(e.tx * f22.ty - e.ty * f22.tx));
+            const x = { rail: s, road: r, d: c.a, sd: c.b, x: e.x, y: e.y, rw: ROADS2[r.t].tw / sin, tw: ROADS2[s.t].tw / sin };
+            s.xs.push(x);
+            (r.xs ||= []).push(x);
+          }
+        }
+      }
+      function cuts2(g, h) {
+        const out2 = [];
+        for (let i = 0; i < g.m; i++) {
+          const ax = g.X[i], ay = g.Y[i], ex = g.X[i + 1] - ax, ey = g.Y[i + 1] - ay;
+          for (let j = 0; j < h.m; j++) {
+            const cx = h.X[j], cy = h.Y[j], dx = h.X[j + 1] - cx, dy = h.Y[j + 1] - cy, cr = ex * dy - ey * dx;
+            if (Math.abs(cr) < 1e-9) continue;
+            const t3 = ((cx - ax) * dy - (cy - ay) * dx) / cr, w = ((cx - ax) * ey - (cy - ay) * ex) / cr;
+            if (t3 < -1e-6 || t3 > 1 + 1e-6 || w < -1e-6 || w > 1 + 1e-6) continue;
+            const a = (i + t3) / g.m * g.L, b = (j + w) / h.m * h.L;
+            if (!out2.some((o) => Math.abs(o.a - a) < 0.3)) out2.push({ a, b });
+          }
+        }
+        return out2;
+      }
+      function rasterRails2() {
+        const p = {};
+        for (const s of rails2) {
+          const T2 = ROADS2[s.t], L2 = s.g.L, n3 = Math.max(1, Math.ceil(L2 / 0.22)), r = Math.ceil(T2.tw + 0.8), seen = /* @__PURE__ */ new Set();
+          s.tiles = [];
+          s.clear = [];
+          s.grid = 0;
+          for (let q = 0; q <= n3; q++) {
+            along2(s.g, L2 * q / n3, p);
+            const cx = Math.floor(p.x), cy = Math.floor(p.y);
+            for (let y = cy - r; y <= cy + r; y++) for (let x = cx - r; x <= cx + r; x++) {
+              if (!inMap2(x, y)) continue;
+              const i = idx2(x, y), d = Math.hypot(x + 0.5 - p.x, y + 0.5 - p.y);
+              if (d < T2.tw + 0.55 && s.k < 2 && !s.clear.includes(i)) s.clear.push(i);
+              if (d < T2.tw + 0.12) {
+                if (!seen.has(i)) {
+                  seen.add(i);
+                  s.tiles.push(i);
+                }
+                if (s.k === 0 && !W2.road[i]) W2.road[i] = 3;
+                if (s.k === 1) W2.over[i] = 1;
+              }
+            }
+          }
+        }
+      }
+      var FRONT2 = [[0, 1], [1, 0], [0, -1], [-1, 0]];
+      function stationTrack2(x, y, w, d, rot) {
+        const cx = x + w / 2, cy = y + d / 2, [fx, fy] = FRONT2[Math.round(rot) % 4], half = Math.abs(fx) * w / 2 + Math.abs(fy) * d / 2;
+        let best = null;
+        for (const s of aroundRail2(cx, cy, half + 2)) {
+          if (s.k) continue;
+          const p = project2(s.g, cx, cy), T2 = ROADS2[s.t], e = along2(s.g, p.s);
+          if (p.d > half + T2.tw + 0.45 || p.d < half + T2.tw - 0.3 || Math.abs(e.tx * fy - e.ty * fx) < 0.97) continue;
+          if ((e.x - cx) * fx + (e.y - cy) * fy > -0.4) continue;
+          if (p.s < 0.6 || p.s > s.g.L - 0.6 && !(net2.rn.get(s.b).arms?.length === 2)) continue;
+          if (!best || p.d < best.dist) best = { s, d: p.s, dist: p.d };
+        }
+        return best;
+      }
+      var railKey2 = "";
+      var railSet2 = { ok: /* @__PURE__ */ new Set(), out: /* @__PURE__ */ new Set() };
+      var edgeOf2 = (n3) => n3.arms?.length === 1 && (n3.x < 1.2 || n3.y < 1.2 || n3.x > N2 - 1.2 || n3.y > N2 - 1.2);
+      function railed2(B) {
+        const st = B.filter((b) => b.st), k = net2.ver + ":" + st.map((b) => b.id + "." + b.st).join();
+        if (k === railKey2) return railSet2;
+        const P3 = /* @__PURE__ */ new Map(), f22 = (q) => {
+          while (P3.has(q) && P3.get(q) !== q) q = P3.get(q);
+          return q;
+        };
+        for (const s of net2.rs.values()) {
+          const a = f22(s.a), b = f22(s.b);
+          if (a !== b) P3.set(a, b);
+        }
+        const edge2 = new Set([...net2.rn.values()].filter(edgeOf2).map((n22) => f22(n22.id))), at22 = /* @__PURE__ */ new Map(), n3 = /* @__PURE__ */ new Map();
+        for (const b of st) {
+          const q = stationTrack2(b.x, b.y, b.w, b.d, b.rot);
+          if (!q) continue;
+          const g = f22(q.s.a) + ":" + b.st;
+          at22.set(b.id, g);
+          n3.set(g, (n3.get(g) || 0) + 1);
+        }
+        railKey2 = k;
+        const out2 = new Set([...at22].filter(([, g]) => edge2.has(+g.split(":")[0])).map(([id]) => id));
+        railSet2 = { ok: new Set([...at22].filter(([id, g]) => n3.get(g) > 1 || out2.has(id)).map(([id]) => id)), out: out2 };
+        return railSet2;
+      }
+      var packRails2 = (r322) => net2.rs.size ? { rn: [...net2.rn.values()].map((n3) => [n3.id, r322(n3.x), r322(n3.y), r322(n3.h)]), rs: [...net2.rs.values()].map((s) => [s.id, s.a, s.b, r322(s.cx), r322(s.cy), s.t, s.k]) } : {};
+      function unpackRails2(o) {
+        net2.rn = new Map((o.rn || []).map(([id, x, y, h]) => [id, { id, x, y, h }]));
+        net2.rs = new Map((o.rs || []).filter((q) => net2.rn.has(q[1]) && net2.rn.has(q[2]) && isRail2(q[5])).map(([id, a, b, cx, cy, t3, k]) => [id, { id, a, b, cx, cy, t: t3, k, ld: [0, 0] }]));
+      }
       var SHIP2 = [null, { need: 1, under: 0, beam: 0.1, len: 0.3 }, { need: 2, under: 0.6, beam: 0.24, len: 0.85 }, { need: 3, under: 1.25, beam: 0.42, len: 2.3 }];
       var cell2 = (u, v) => clamp2(Math.floor(v + M3), 0, G4 - 1) * G4 + clamp2(Math.floor(u + M3), 0, G4 - 1);
       var FAR2 = 1e9;
       var MOVES2 = [[1, 0, 10], [-1, 0, 10], [0, 1, 10], [0, -1, 10], [1, 1, 14], [1, -1, 14], [-1, 1, 14], [-1, -1, 14]];
-      var key3 = "";
+      var key4 = "";
       var wide2;
       var low2;
       var seas2 = {};
@@ -11659,8 +12684,8 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
       var navKey2 = () => W2.ver.terrain + "," + net2.ver + "," + G4 + "," + W2.rigs;
       function survey2() {
         const k = navKey2();
-        if (k === key3) return;
-        key3 = k;
+        if (k === key4) return;
+        key4 = k;
         seas2 = {};
         total2 = 0;
         const H = W2.H, Q22 = G4 + 1;
@@ -11684,7 +12709,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
           if (wide2[i]) wide2[i] = Math.min(wide2[i], at22(x + 1, y) + 1, at22(x, y + 1) + 1, at22(x + 1, y + 1) + 1.4, at22(x - 1, y + 1) + 1.4);
         }
         const p = {};
-        for (const s of list3) if (s.k === 1) {
+        for (const s of [...list3, ...rails2]) if (s.k === 1) {
           const r = ROADS2[s.t].tw + 0.5;
           for (let d = 0; d <= s.g.L; d += 0.5) {
             along2(s.g, d, p);
@@ -11773,9 +12798,9 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
       }
       var small2 = /* @__PURE__ */ new Map();
       function pond2(i, n3) {
-        if (small2.key !== key3) {
+        if (small2.key !== key4) {
           small2 = /* @__PURE__ */ new Map();
-          small2.key = key3;
+          small2.key = key4;
         }
         if (small2.has(i)) return small2.get(i);
         const seen = /* @__PURE__ */ new Set([i]);
@@ -11800,21 +12825,21 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
       function berthOf2(b) {
         survey2();
         let o = kept2.get(b.id);
-        if (!o || o.key !== key3 || o.x0 !== b.x || o.s !== b.s) {
+        if (!o || o.key !== key4 || o.x0 !== b.x || o.s !== b.s) {
           const r = dockAt2(b.s, b.x, b.y, b.w, b.d, sideOf2(b.rot), b.id);
-          o = { key: key3, s: b.s, x0: b.x, ok: typeof r !== "string", why: typeof r === "string" ? r : "", at: typeof r === "string" ? null : r };
+          o = { key: key4, s: b.s, x0: b.x, ok: typeof r !== "string", why: typeof r === "string" ? r : "", at: typeof r === "string" ? null : r };
           kept2.set(b.id, o);
           if (kept2.size > 200) kept2.clear();
         }
         return o;
       }
-      var lines2 = [];
+      var lines3 = [];
       var linesK2 = "";
       function ferryLines2(B) {
         const L2 = B.filter((b) => b.s === "ferry" && berthOf2(b).ok), k = navKey2() + L2.map((b) => b.id).join();
-        if (k === linesK2) return lines2;
+        if (k === linesK2) return lines3;
         linesK2 = k;
-        lines2 = [];
+        lines3 = [];
         const seen = /* @__PURE__ */ new Set();
         for (const a of L2) {
           const D = field2([berthOf2(a).at.i], 2, { most: 2200 }), to = L2.filter((b) => b !== a).map((b) => [b, D[berthOf2(b).at.i]]).filter((q) => q[1] < FAR2 && q[1] > 40).sort((p, q) => p[1] - q[1]).slice(0, 2);
@@ -11822,11 +12847,11 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
             const id = Math.min(a.id, b.id) + "-" + Math.max(a.id, b.id);
             if (!seen.has(id)) {
               seen.add(id);
-              lines2.push({ id, a, b, d: d / 10 });
+              lines3.push({ id, a, b, d: d / 10 });
             }
           }
         }
-        return lines2;
+        return lines3;
       }
       var hook2 = { cmd: null, id: null };
       var tell2 = (...a) => hook2.cmd?.(a);
@@ -11851,7 +12876,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
       var newDeal2 = () => ({ hold: {}, toll: 0, park: 0, sellP: 1, sellW: 1 });
       var warned2 = {};
       var dirty2 = { net: true, cov: true, lots: true };
-      var at3 = (x, y) => inMap2(x = Math.floor(x), y = Math.floor(y)) ? C22.b.get(W2.bid[idx2(x, y)]) : void 0;
+      var at4 = (x, y) => inMap2(x = Math.floor(x), y = Math.floor(y)) ? C22.b.get(W2.bid[idx2(x, y)]) : void 0;
       function pay2(n3, why = "Building") {
         if (!C22.sandbox) C22.money -= n3;
         C22.month[why] = (C22.month[why] || 0) - n3;
@@ -12060,13 +13085,13 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         return setB2(b, true);
       }
       var KINDS3 = ["stone", "coal", "iron", "rare"];
-      function place2(s, x, y, rot, free2, o = 0) {
+      function place2(s, x, y, rot, free3, o = 0) {
         const c = S2[s], [w, d] = !o && rot % 2 ? [c.d, c.w] : [c.w, c.d];
-        if (!free2) pay2(c.cost, "Construction");
+        if (!free3) pay2(c.cost, "Construction");
         C22.stats.built++;
         tell2("built");
         const ore = c.ore && deposit2(x + w / 2, y + d / 2, c.ore);
-        return put22({ s, x, y, w, d, fw: c.w, fd: c.d, rot, o, lv: 1, v: ore?.k ? KINDS3.indexOf(ore.k) : 0, pop: 0, job: 0, bt: free2 ? 1 : 0, pw: 1, wa: 1 });
+        return put22({ s, x, y, w, d, fw: c.w, fd: c.d, rot, o, lv: 1, v: ore?.k ? KINDS3.indexOf(ore.k) : 0, pop: 0, job: 0, bt: free3 ? 1 : 0, pw: 1, wa: 1 });
       }
       function removeB2(b, burn) {
         for (const k of cells2(b)) {
@@ -12114,7 +13139,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         }
         return null;
       }
-      var live2 = (b) => b.bt >= 1 && !b.ab && !b.fire;
+      var live3 = (b) => b.bt >= 1 && !b.ab && !b.fire;
       var avg2 = (b, k) => {
         const a = f2[k];
         let s = 0;
@@ -12138,6 +13163,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
           else o.O += b.job * tax.O * (0.23 + b.lv * 0.032) * inO;
         }
         for (const s of list3) if (!s.hwy) o.roads -= ROADS2[s.t].up * s.g.L * [1, 2.5, 3.5][s.k] * fund.roads / 100;
+        for (const s of net2.rs.values()) o.transit -= ROADS2[s.t].up * (s.g?.L || 0) * [1, 2.5, 3.5][s.k] * fund.transit / 100;
         for (const c of net2.cn) if (walled2(c)) o.port -= wayShape2(c).L * WAYS2[c.t].cost * 6e-3;
         for (const l of net2.li) o[{ power: "power", water: "water", sewer: "water", oil: "trade" }[LINES2[l.t].m]] -= Math.hypot(l.x1 - l.x0, l.y1 - l.y0) * LINES2[l.t].up;
         for (const k in POLICIES2) o.policy -= C22.pop * POLICIES2[k].per * pol(k);
@@ -12177,13 +13203,13 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         call2("fire", b);
         call2("changed", b);
       }
-      var hash32 = (a) => {
+      var hash42 = (a) => {
         let h = 7;
         for (let i = 0; i < a.length; i++) h = Math.imul(h, 31) + Math.round(a[i] * 1e3) | 0;
         return h;
       };
-      var text2 = (s) => hash32([...s].map((c) => c.charCodeAt(0) / 1e3));
-      var sums2 = () => ({ road: hash32(W2.road), edge: hash32(W2.edge), over: hash32(W2.over), brim: hash32(W2.brim), net: text2(JSON.stringify(packNet2())), zone: hash32(W2.zone), bid: hash32(W2.bid), water: hash32(W2.water), H: hash32(W2.H), own: hash32(W2.own), burnt: hash32(W2.burnt), n: C22.b.size, money: Math.round(C22.money), day: C22.day, tax: JSON.stringify(C22.tax), loans: C22.loans.length, goal: C22.goal, areas: C22.areas, built: hash32([...C22.b.values()].sort((a, b) => a.id - b.id).flatMap((b) => [b.id, b.x, b.y, b.w, b.d, b.lv, b.v, Math.round(b.rot * 100), b.o ? 1 : 0, b.ab ? 1 : 0, b.fire ? 1 : 0, b.z || 9])) });
+      var text2 = (s) => hash42([...s].map((c) => c.charCodeAt(0) / 1e3));
+      var sums2 = () => ({ road: hash42(W2.road), edge: hash42(W2.edge), over: hash42(W2.over), brim: hash42(W2.brim), net: text2(JSON.stringify(packNet2())), zone: hash42(W2.zone), bid: hash42(W2.bid), water: hash42(W2.water), H: hash42(W2.H), own: hash42(W2.own), burnt: hash42(W2.burnt), n: C22.b.size, money: Math.round(C22.money), day: C22.day, tax: JSON.stringify(C22.tax), loans: C22.loans.length, goal: C22.goal, areas: C22.areas, built: hash42([...C22.b.values()].sort((a, b) => a.id - b.id).flatMap((b) => [b.id, b.x, b.y, b.w, b.d, b.lv, b.v, Math.round(b.rot * 100), b.o ? 1 : 0, b.ab ? 1 : 0, b.fire ? 1 : 0, b.z || 9])) });
       var R3 = rng2(3);
       var reseed = () => {
         R3 = rng2(C22.seed + 11 + C22.day);
@@ -12245,14 +13271,14 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
       function society(homes2) {
         const e = C22.eco, small22 = clamp2(C22.pop / 900, 0, 1);
         if (!sums22 || C22.day % 5 === 2) average(homes2);
-        const a = sums22, tight = C22.workers ? clamp2(C22.jobs / C22.workers, 0.4, 1.6) : 1, free2 = C22.homes ? clamp2(1 - C22.pop / C22.homes, 0, 1) : 0.2;
+        const a = sums22, tight = C22.workers ? clamp2(C22.jobs / C22.workers, 0.4, 1.6) : 1, free3 = C22.homes ? clamp2(1 - C22.pop / C22.homes, 0, 1) : 0.2;
         const was = e.cyc;
         e.cyc = lerp2(1, cycle(C22.day), small22);
         if (C22.pop > 600) {
           for (const [l, up, text22, tone2] of [[1.08, 1, "The region is booming. Prices, wages and demand are on the rise.", "good"], [0.92, 0, "A slump has hit the region. Trade and tax income will dip for a while.", "warn"]]) if (up ? was < l && e.cyc >= l : was > l && e.cyc <= l) call2("notify", text22, tone2, "cycle");
         }
         e.wage = go(e.wage, clamp2(1 + ((tight - 1) * 0.42 + (C22.edu - 0.33) * 0.4 + (e.cyc - 1) * 0.6) * small22, 0.6, 1.8), 150);
-        e.rent = go(e.rent, clamp2(1 + ((a.val - 0.5) * 0.9 + clamp2((0.14 - free2) * 2, -0.3, 0.4) + (e.wage - 1) * 0.5) * small22, 0.45, 2), 160);
+        e.rent = go(e.rent, clamp2(1 + ((a.val - 0.5) * 0.9 + clamp2((0.14 - free3) * 2, -0.3, 0.4) + (e.wage - 1) * 0.5) * small22, 0.45, 2), 160);
         const cs = C22.capf?.health || 0;
         e.sick = go(e.sick, clamp2(0.02 + (a.pol * 0.42 + (1 - cs) * 0.045 + a.trash * 4e-3 + clamp2(C22.sew - 1, 0, 1) * 0.05 + clamp2(e.com - 35, 0, 40) * 8e-4) * small22, 0.01, 0.35), 90);
         e.burden = e.rent * (0.62 + a.val * 0.76) / e.wage;
@@ -12263,7 +13289,8 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         e.cust = go(e.cust, clamp2(buyers / Math.max(12, needC), 0.4, 1.6), 45);
         const charm = clamp2(0.72 + a.park * 0.4 + (C22.happy - 50) * 8e-3 - a.pol * 1.3 - a.crime * 0.7 - clamp2(80 - C22.flow, 0, 60) * 4e-3 - e.toll * 0.03, 0.2, 1.4);
         e.charm = charm;
-        e.tour = go(e.tour, (e.sights || 0) * lerp2(1, charm, e.in) * lerp2(1, e.cyc, 0.5), 130);
+        const byTrain = [...C22.b.values()].filter((b) => b.s === "station" && b.st && railed2([...C22.b.values()].filter((q) => q.st)).out.has(b.id)).length;
+        e.tour = go(e.tour, (e.sights || 0) * lerp2(1, charm, e.in) * lerp2(1, e.cyc, 0.5) * (1 + Math.min(0.3, byTrain * 0.12)), 130);
         C22.tour = e.tour;
       }
       function commuted(b, m) {
@@ -12296,16 +13323,16 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         const plants = [], has = {};
         let store2 = 0;
         let mined = 0, caught = 0, gone = 0;
-        for (const b of C22.b.values()) if (b.s && live2(b)) {
+        for (const b of C22.b.values()) if (b.s && live3(b)) {
           const c = S2[b.s];
           has[b.s] = (has[b.s] || 0) + 1;
           if (c.make || c.earn) plants.push([b, c]);
           store2 += c.store || 0;
         }
-        const depot = has.depot, cap2 = 300 + (depot || 0) * 900 + (has.harbour || 0) * 1500, made2 = {}, wants = {}, due = new Set(e.deals.map((o) => o.g));
+        const depot = has.depot, cap2 = 300 + (depot || 0) * 900 + (has.harbour || 0) * 1500 + (has.freight || 0) * 1200, made2 = {}, wants = {}, due = new Set(e.deals.map((o) => o.g));
         const ports = /* @__PURE__ */ new Set();
         let big = 0;
-        for (const b of C22.b.values()) if (b.s === "harbour" && live2(b) && b.net && berthOf2(b).ok) {
+        for (const b of C22.b.values()) if (b.s === "harbour" && live3(b) && b.net && berthOf2(b).ok) {
           const n3 = clamp2(b.job / S2.harbour.jobs, 0, 1) * (b.pw && b.wa ? 1 : 0.15);
           b.out = 0;
           b.eff = n3;
@@ -12315,7 +13342,16 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         const pipes = links2("oil"), gang = pipes.E.length ? groups2(pipes.E) : /* @__PURE__ */ new Map(), exits = /* @__PURE__ */ new Set();
         for (const [k, g] of gang) if (k[0] === "r" && (+k.slice(1) === way || ports.has(+k.slice(1)))) exits.add(g);
         const roomFor = (g) => cap2 + (g === "oil" || g === "fuel" || g === "plastics" ? store2 : 0);
-        const ship = Math.min(1, big), open2 = way || ports.size, full2 = depot || ship > 0.3;
+        const R222 = railed2([...C22.b.values()].filter((b) => b.s && S2[b.s].stop && live3(b)).map((b) => (b.st = S2[b.s].stop, b)));
+        let rail = 0;
+        for (const b of C22.b.values()) if (b.s === "freight" && b.net && R222.out.has(b.id)) {
+          const n3 = clamp2(b.job / S2.freight.jobs, 0, 1) * (b.pw && b.wa ? 1 : 0.15);
+          b.eff = n3;
+          rail += n3;
+          if (n3 > 0.05) ports.add(b.net);
+        }
+        e.rail = rail;
+        const ship = Math.min(1, big + rail * 0.5), open2 = way || ports.size, full2 = depot || ship > 0.3;
         e.ports = big;
         e.port = go(e.port || 0, ship, 30);
         plants.sort((p, q) => (p[1].use ? 1 : 0) - (q[1].use ? 1 : 0) || (p[1].late ? 1 : 0) - (q[1].late ? 1 : 0));
@@ -12499,14 +13535,14 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
           else if (o2.end - d === 30 && o2.done < o2.qty * 0.7) call2("notify", `One month left on your ${GOODS2[o2.g].n.toLowerCase()} contract with ${TOWNS2[o2.town]}: ${Math.round(o2.done / o2.qty * 100)}% delivered.`, "warn", "deal" + o2.id);
         }
         if (d % 30 !== 12 || e.offers.length >= 3 || C22.pop < 250) return;
-        const got = Object.keys(e.made || {}).filter((g2) => e.made[g2] > 3), spare2 = C22.util.pw[1] - C22.util.pw[0] - owed(), B = [...C22.b.values()].filter((b) => b.s && live2(b)).map((b) => b.s);
+        const got = Object.keys(e.made || {}).filter((g2) => e.made[g2] > 3), spare2 = C22.util.pw[1] - C22.util.pw[0] - owed(), B = [...C22.b.values()].filter((b) => b.s && live3(b)).map((b) => b.s);
         const trader = B.includes("depot") || e.ports > 0.3;
         if (!trader && !B.includes("gridlink")) return;
-        const pool4 = trader ? [...got, ...got, ...got] : [];
-        if (B.includes("gridlink") && spare2 > 14) pool4.push("power", "power");
-        if (trader && C22.lvl > 2 && R3() < 0.25) pool4.push(R3.pick(["stone", "coal", "iron", "timber", "crops"]));
-        if (!pool4.length || R3() < 0.5) return;
-        const g = R3.pick(pool4), town = R3.i(0, TOWNS2.length - 1), like = (e.rep[town] ?? 50) / 100, o = { id: e.oid++, g, town, until: d + 60 };
+        const pool5 = trader ? [...got, ...got, ...got] : [];
+        if (B.includes("gridlink") && spare2 > 14) pool5.push("power", "power");
+        if (trader && C22.lvl > 2 && R3() < 0.25) pool5.push(R3.pick(["stone", "coal", "iron", "timber", "crops"]));
+        if (!pool5.length || R3() < 0.5) return;
+        const g = R3.pick(pool5), town = R3.i(0, TOWNS2.length - 1), like = (e.rep[town] ?? 50) / 100, o = { id: e.oid++, g, town, until: d + 60 };
         if (g === "power") {
           o.qty = Math.max(5, Math.round(spare2 * R3.r(0.3, 0.75) / 5) * 5);
           o.days = 30 * R3.i(5, 12);
@@ -12544,7 +13580,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
       function fairs() {
         const e = C22.eco;
         if (C22.day < e.fair) return;
-        const halls = [...C22.b.values()].filter((b) => b.s === "convention" && live2(b) && b.pw && b.wa);
+        const halls = [...C22.b.values()].filter((b) => b.s === "convention" && live3(b) && b.pw && b.wa);
         e.fair = C22.day + R3.i(70, 130);
         if (!halls.length) return;
         const n3 = Math.round((3500 + C22.tour * 2.2 + C22.pop * 0.05) * e.charm * R3.r(0.7, 1.5) / 100) * 100, what = R3.pick(["A book fair", "A food festival", "A car show", "A medical congress", "A games expo", "A farm show", "A film week"]);
@@ -12682,19 +13718,21 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
       }
       var ferries = [];
       function bySea(a, b) {
-        for (const l of ferries) for (const [p, q] of [[l.a, l.b], [l.b, l.a]]) if (p.net === a.net && q.net === b.net && live2(p) && live2(q)) {
-          const r1 = route2(a.rt, p.rt), r22 = route2(q.rt, b.rt);
+        for (const l of ferries) for (const [p, q] of [[l.a, l.b], [l.b, l.a]]) if (p.net === a.net && q.net === b.net && live3(p) && live3(q)) {
+          const r1 = route3(a.rt, p.rt), r22 = route3(q.rt, b.rt);
           if (r1 && r22) return { legs: [...r1, ...r22], mins: 6 + l.d * 0.35 };
         }
         return null;
       }
+      var stations = () => [...C22.b.values()].filter((b) => b.s && S2[b.s].stop && live3(b)).map((b) => (b.st = S2[b.s].stop, b));
       function coverage() {
         for (const k of ["fire", "police", "health", "edu1", "edu2", "edu3", "transit", "park"]) f2[k].fill(0);
         const by = {}, sails = /* @__PURE__ */ new Set();
-        ferries = ferryLines2([...C22.b.values()].filter((b) => b.s === "ferry" && live2(b)));
+        ferries = ferryLines2([...C22.b.values()].filter((b) => b.s === "ferry" && live3(b)));
         for (const l of ferries) sails.add(l.a.id).add(l.b.id);
-        for (const b of C22.b.values()) if (b.s && live2(b)) {
+        for (const b of C22.b.values()) if (b.s && live3(b)) {
           if (b.s === "ferry" && !sails.has(b.id)) continue;
+          if (S2[b.s].stop && !railed2(stations()).ok.has(b.id)) continue;
           const c = S2[b.s], fund = (C22.eco.fund[c.c] ?? 100) / 100, ok = b.pw && b.wa ? 1 : 0.35;
           if (c.cov) {
             const k = b.s;
@@ -12718,7 +13756,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         const pol = tmpA.fill(0), noi = tmpB.fill(0);
         const P3 = C22.eco.pol, clean = 1 - 0.35 * (P3.green || 0);
         for (const b of C22.b.values()) {
-          if (!live2(b)) continue;
+          if (!live3(b)) continue;
           const cx = b.x + b.w / 2, cy = b.y + b.d / 2;
           if (b.s) {
             const c = S2[b.s];
@@ -12767,7 +13805,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
           }
         }
         const dens = tmpA.fill(0);
-        for (const b of C22.b.values()) if (live2(b) && !b.s) {
+        for (const b of C22.b.values()) if (live3(b) && !b.s) {
           const p = b.pop + b.job;
           radial(dens, b.x + b.w / 2, b.y + b.d / 2, 5, clamp2(p / 600, 0, 0.3));
         }
@@ -12782,7 +13820,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         const net22 = {};
         const U2 = { pw: [0, 0], wa: [0, 0], se: [0, 0], tr: [0, 0] }, G42 = (n3) => net22[n3] ||= { p: 0, w: 0, s: 0, i: 0 };
         let bought = 0;
-        for (const b of C22.b.values()) if (b.s && live2(b) && b.un) {
+        for (const b of C22.b.values()) if (b.s && live3(b) && b.un) {
           const c = S2[b.s], g = G42(b.un), fund = 1;
           if (c.power) {
             const p = c.power * (c.windy ? windAt(b) : 1) * fund;
@@ -13003,7 +14041,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
           }
           const from = p < 0.5 ? a : null;
           if (R22() < 0.5) [a, b] = [b, a];
-          let r = route2(a.rt, b.rt), mins = 3, sea2 = false;
+          let r = route3(a.rt, b.rt), mins = 3, sea2 = false;
           if (!r && a.id && b.id && a.net !== b.net && ferries.length) {
             const w = bySea(a, b);
             if (w) {
@@ -13057,7 +14095,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         shops = [];
         inds = [];
         let tour = 0, beds = 0, trashOver = C22.util.tr[1] < C22.util.tr[0] ? 1 - C22.util.tr[1] / C22.util.tr[0] : 0;
-        for (const b of C22.b.values()) if (b.s && live2(b)) {
+        for (const b of C22.b.values()) if (b.s && live3(b)) {
           const c = S2[b.s];
           if (c.cap) hc[c.cov[0]] += c.cap * (C22.eco.fund[c.c] || 100) / 100;
           if (c.tour && !(c.dock && !berthOf2(b).ok)) tour += c.tour;
@@ -13068,7 +14106,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         E2.beds = beds;
         digs = [];
         quays2 = [];
-        for (const b of C22.b.values()) if (b.s === "harbour" && live2(b) && b.eff > 0.2 && b.rt) quays2.push(b);
+        for (const b of C22.b.values()) if (b.s === "harbour" && live3(b) && b.eff > 0.2 && b.rt) quays2.push(b);
         const capf = (k) => hc[k] ? clamp2(hc[k] / Math.max(1, C22.pop * (k === "health" ? 0.9 : k === "edu1" ? 0.55 : k === "edu2" ? 0.5 : 0.6)), 0, 1) : 0;
         C22.capf = { health: capf("health"), edu1: capf("edu1"), edu2: capf("edu2"), edu3: capf("edu3") };
         const unemp = C22.workers ? clamp2(1 - C22.employed / C22.workers, 0, 1) : 0, emp = C22.jobs ? clamp2(C22.workers / C22.jobs, 0, 1) : 0;
@@ -13089,7 +14127,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
               b.job += clamp2((b.pw && b.wa ? n3 : n3 * 0.3) * clamp2(emp * 1.15, 0.15, 1) - b.job, -n3 * 0.02, n3 * 0.03);
               jobs.I += b.job;
               if ((d + b.id) % 4 === 0) {
-                const pr = S2[b.s].rig ? b.piped ? b.job < n3 * 0.4 && b.age > 40 ? "workers" : "" : "pipe" : !b.net || S2[b.s].make && b.net !== far2 && !quays2.some((q) => q.net === b.net) ? "road" : S2[b.s].dock && !berthOf2(b).ok ? "sea" : !b.pw ? "power" : !b.wa ? "water" : b.job < n3 * 0.4 && b.age > 40 ? "workers" : "";
+                const pr = S2[b.s].rig ? b.piped ? b.job < n3 * 0.4 && b.age > 40 ? "workers" : "" : "pipe" : S2[b.s].stop && !railed2(stations()).ok.has(b.id) ? S2[b.s].stop > 1 ? "freight" : "rail" : !b.net || S2[b.s].make && b.net !== far2 && !quays2.some((q) => q.net === b.net) ? "road" : S2[b.s].dock && !berthOf2(b).ok ? "sea" : !b.pw ? "power" : !b.wa ? "water" : b.job < n3 * 0.4 && b.age > 40 ? "workers" : "";
                 b.age = (b.age || 0) + 1;
                 if (pr !== b.prob) {
                   b.prob = pr;
@@ -13291,7 +14329,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         advise();
         if (C22.money < -5e3 && !C22.sandbox && C22.loans.length < 3) warn("broke", "The treasury is empty. Take a loan or cut spending in the Budget panel.", "bad");
         C22.hBonus = 0;
-        for (const b of C22.b.values()) if (b.s && S2[b.s].happy && live2(b)) C22.hBonus += S2[b.s].happy;
+        for (const b of C22.b.values()) if (b.s && S2[b.s].happy && live3(b)) C22.hBonus += S2[b.s].happy;
         if (C22.disasters && C22.pop > 2500 && R22() < 0.03) call2("disaster", R22.pick(["tornado", "meteor", "quake"]));
       }
       function warn(k, text22, tone2) {
@@ -13385,9 +14423,9 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         }
         const cx = 48, cy = HALF2, x0 = big ? 21 : 37, x1 = big ? 116 : 60, y0 = OY2 + (big ? 22 : 49), y1 = OY2 + (big ? 106 : 80), step3 = big ? 7 : 6;
         W2.ver.own++;
-        const free2 = (x, y) => owned2(x, y) && !W2.hwy[idx2(x, y)] && !roadOk2(x, y, 1) && !W2.water[idx2(x, y)];
+        const free3 = (x, y) => owned2(x, y) && !W2.hwy[idx2(x, y)] && !roadOk2(x, y, 1) && !W2.water[idx2(x, y)];
         const lay2 = (x, y, t3) => {
-          if (free2(x, y) && W2.road[idx2(x, y)] < t3) setRoad2(x, y, t3);
+          if (free3(x, y) && W2.road[idx2(x, y)] < t3) setRoad2(x, y, t3);
         };
         const col = [], row2 = [];
         for (let x = cx; x >= x0; x -= step3) col.push(x);
@@ -13535,16 +14573,17 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
             levelLand2(list3.filter((q) => F2.has(q.id)), raise);
           }
           refreshNet2();
-          uncover2(list3, raise);
+          uncover2([...list3, ...rails2], raise);
         } else oldRoads(s);
         refreshTiles2();
         for (const k in W2.ver) W2.ver[k]++;
         if (s.b) for (const r of s.b.split(";")) {
           const p = r.split(","), q = p.map(Number), svc = isNaN(q[1]);
           if (svc && !S2[p[1]]) continue;
-          const free2 = q[14] === 1 || q[2] % 1 !== 0 || q[3] % 1 !== 0, odd = !free2 && q[4] % 2;
-          add2({ id: q[0], ...svc ? { s: p[1] } : { z: q[1] }, x: q[2], y: q[3], rot: q[4], lv: q[5], v: q[6], pop: q[7], job: q[8], hap: q[9], ab: q[10], bt: q[11], w: q[12], d: q[13], o: free2 ? 1 : 0, fw: odd ? q[13] : q[12], fd: odd ? q[12] : q[13] });
+          const free3 = q[14] === 1 || q[2] % 1 !== 0 || q[3] % 1 !== 0, odd = !free3 && q[4] % 2;
+          add2({ id: q[0], ...svc ? { s: p[1] } : { z: q[1] }, x: q[2], y: q[3], rot: q[4], lv: q[5], v: q[6], pop: q[7], job: q[8], hap: q[9], ab: q[10], bt: q[11], w: q[12], d: q[13], o: free3 ? 1 : 0, fw: odd ? q[13] : q[12], fd: odd ? q[12] : q[13] });
         }
+        if (s.net && cover2([...list3, ...rails2], raise)) refreshTiles2();
         dirty2.net = dirty2.cov = dirty2.lots = true;
         prime();
       }
@@ -13917,13 +14956,13 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
   }
 
   // src/check.js
-  var hash3 = (a) => {
+  var hash4 = (a) => {
     let h = 7;
     for (let i = 0; i < a.length; i++) h = Math.imul(h, 31) + Math.round(a[i] * 1e3) | 0;
     return h;
   };
-  var text = (s) => hash3([...s].map((c) => c.charCodeAt(0) / 1e3));
-  var sums = () => ({ road: hash3(W.road), edge: hash3(W.edge), over: hash3(W.over), brim: hash3(W.brim), net: text(JSON.stringify(packNet())), zone: hash3(W.zone), bid: hash3(W.bid), water: hash3(W.water), H: hash3(W.H), own: hash3(W.own), burnt: hash3(W.burnt), n: C2.b.size, money: Math.round(C2.money), day: C2.day, tax: JSON.stringify(C2.tax), loans: C2.loans.length, goal: C2.goal, areas: C2.areas, built: hash3([...C2.b.values()].sort((a, b) => a.id - b.id).flatMap((b) => [b.id, b.x, b.y, b.w, b.d, b.lv, b.v, Math.round(b.rot * 100), b.o ? 1 : 0, b.ab ? 1 : 0, b.fire ? 1 : 0, b.z || 9])) });
+  var text = (s) => hash4([...s].map((c) => c.charCodeAt(0) / 1e3));
+  var sums = () => ({ road: hash4(W.road), edge: hash4(W.edge), over: hash4(W.over), brim: hash4(W.brim), net: text(JSON.stringify(packNet())), zone: hash4(W.zone), bid: hash4(W.bid), water: hash4(W.water), H: hash4(W.H), own: hash4(W.own), burnt: hash4(W.burnt), n: C2.b.size, money: Math.round(C2.money), day: C2.day, tax: JSON.stringify(C2.tax), loans: C2.loans.length, goal: C2.goal, areas: C2.areas, built: hash4([...C2.b.values()].sort((a, b) => a.id - b.id).flatMap((b) => [b.id, b.x, b.y, b.w, b.d, b.lv, b.v, Math.round(b.rot * 100), b.o ? 1 : 0, b.ab ? 1 : 0, b.fire ? 1 : 0, b.z || 9])) });
 
   // src/link.js
   var OWN = ["name", "sandbox", "hard", "tax", "fund", "pol", "disasters", "goal", "areas", "deal"];
@@ -13936,7 +14975,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
   var owing = [];
   var sent = {};
   var own = "";
-  var pool3 = [];
+  var pool4 = [];
   var asked = null;
   var netSeq = 0;
   var askIds = false;
@@ -14017,7 +15056,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     for (const r of s.b) add(unrecord(r));
     for (const k in W.ver) W.ver[k]++;
     maps(s.f);
-    pool3 = [s.ids];
+    pool4 = [s.ids];
     askIds = false;
     queue = [];
     owing = [];
@@ -14039,13 +15078,13 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     if (c[0] === "answer") owing.push({ seq: seq + 1, n: 0, eco: 1 });
   };
   hook.id = () => {
-    while (pool3.length && pool3[0][0] >= pool3[0][1]) pool3.shift();
-    const left = pool3.reduce((s, p) => s + p[1] - p[0], 0);
+    while (pool4.length && pool4[0][0] >= pool4[0][1]) pool4.shift();
+    const left = pool4.reduce((s, p) => s + p[1] - p[0], 0);
     if (left < 200 && !askIds) {
       askIds = true;
       queue.push(["ids"]);
     }
-    return pool3.length ? pool3[0][0]++ : 1e7 + (Math.random() * 6e6 | 0);
+    return pool4.length ? pool4[0][0]++ : 1e7 + (Math.random() * 6e6 | 0);
   };
   var compare = () => new Promise((ok) => {
     queue.push(["check"]);
@@ -14100,7 +15139,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
       else for (let i = 0; i < u.length; i++) a[i] = u[i] / 255;
     }
   }
-  var free = (b) => {
+  var free2 = (b) => {
     for (const i of cells(b)) if (W.bid[i] || W.over[i] || b.z && W.wire[i] || !b.o && (W.road[i] || W.edge[i] || W.brim[i])) return false;
     if (!b.o) return true;
     if (clash(b)) return false;
@@ -14111,7 +15150,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
   var news = {
     add(r) {
       const b = unrecord(r);
-      if (free(b)) setB(b, true);
+      if (free2(b)) setB(b, true);
     },
     rem(b, burn) {
       removeB(b, burn);
@@ -14149,7 +15188,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     if (hold) return;
     if (m.check) L.check?.(m.check);
     if (m.ids) {
-      pool3.push(m.ids);
+      pool4.push(m.ids);
       askIds = false;
     }
     const cmd = hook.cmd;
@@ -14225,7 +15264,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     }
   };
   var smooth = { on: read(), told: "" };
-  var clock2 = 0;
+  var clock3 = 0;
   var t = 0;
   var n = 0;
   var skip = 3;
@@ -14258,7 +15297,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
       t = n = 0;
       return;
     }
-    clock2 += real;
+    clock3 += real;
     t += real;
     n++;
     if (t < 1) return;
@@ -14273,18 +15312,18 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
       before = 0;
       if (useless > 1) {
         useless = 0;
-        rest = clock2 + 60;
+        rest = clock3 + 60;
         skip = 2;
         setScale(1);
         return;
       }
     }
-    if (clock2 > capEnd) cap = 1;
-    const can = smooth.on && clock2 > rest && s > FLOOR;
+    if (clock3 > capEnd) cap = 1;
+    const can = smooth.on && clock3 > rest && s > FLOOR;
     if (fps2 < LOW && can) {
-      if (clock2 - raised < 8) {
+      if (clock3 - raised < 8) {
         cap = s - 0.05;
-        capEnd = clock2 + 120;
+        capEnd = clock3 + 120;
       }
       before = fps2;
       good = 0;
@@ -14307,7 +15346,7 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
     good = fps2 > 57 && s < cap - 0.01 ? good + 1 : 0;
     if (good >= 6) {
       good = 0;
-      raised = clock2;
+      raised = clock3;
       skip = 1;
       setScale(Math.min(cap, s + 0.1));
     }
@@ -14414,6 +15453,7 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     buildCut: () => buildCut,
     buildFill: () => buildFill,
     buildLine: () => buildLine,
+    buildRail: () => buildRail,
     buildRing: () => buildRing,
     buildRoad: () => buildRoad,
     buildUpgrade: () => buildUpgrade,
@@ -14424,12 +15464,15 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     planCut: () => planCut,
     planFill: () => planFill,
     planLine: () => planLine,
+    planRail: () => planRail,
     planRing: () => planRing,
     planRoad: () => planRoad,
     planUpgrade: () => planUpgrade,
     planWay: () => planWay,
+    railHeading: () => railHeading,
     snap: () => snap,
     snapLine: () => snapLine,
+    snapRail: () => snapRail,
     snapWay: () => snapWay,
     toggleLights: () => toggleLights,
     undoNet: () => undoNet,
@@ -14450,7 +15493,7 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
       let d = e.s;
       const p = along(s.g, d);
       if (grid && s.grid && ROADS[s.t].tw <= 0.5) d = project(s.g, Math.abs(p.tx) > 0.5 ? Math.floor(u) + 0.5 : p.x, Math.abs(p.ty) > 0.5 ? Math.floor(v) + 0.5 : p.y).s;
-      for (const [id, at3] of [[s.a, 0], [s.b, s.g.L]]) if (Math.abs(d - at3) < 0.45) {
+      for (const [id, at4] of [[s.a, 0], [s.b, s.g.L]]) if (Math.abs(d - at4) < 0.45) {
         const q = net.n.get(id);
         if (!q.out) return { x: q.x, y: q.y, h: q.h, node: q };
       }
@@ -14498,7 +15541,7 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     }
     const res = [];
     for (const o of out.sort((p, q) => p.d - q.d)) {
-      for (const [id, at3] of [[o.s.a, 0], [o.s.b, o.s.g.L]]) if (Math.abs(o.sd - at3) < 0.5) {
+      for (const [id, at4] of [[o.s.a, 0], [o.s.b, o.s.g.L]]) if (Math.abs(o.sd - at4) < 0.5) {
         const n3 = net.n.get(id);
         Object.assign(o, { node: n3, x: n3.x, y: n3.y, h: n3.h });
       }
@@ -14646,13 +15689,32 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
         if (joined(q)) for (const e of [1, -1]) fix.push(...hold2(i, e, q.h).filter((z) => !fix.some((y) => y.i === z.i)));
       } else if (Math.abs(dh) < 0.44) fix.push({ i, h: q.h + Math.sign(dh) * 0.45 });
     }
+    const XT = crossings(g, aroundRail);
+    for (const q of XT) {
+      const i = clamp(Math.round(q.d / ds), 1, n3 - 1), dh = h[i] - q.h;
+      if (Math.abs(dh) < 0.28 && q.s.k === 0) {
+        q.level = 1;
+        fix.push({ i, h: q.h });
+      } else if (Math.abs(dh) < 0.44) fix.push({ i, h: q.h + Math.sign(dh || 1) * 0.45 });
+    }
     if (joins2.length || fix.length) h = profile();
     for (const q of X) if (!joins2.includes(q) && Math.abs(h[clamp(Math.round(q.d / ds), 0, n3)] - q.h) < 0.4) bad2("Not enough room to pass over or under that road");
+    for (const q of XT) {
+      const v = h[clamp(Math.round(q.d / ds), 0, n3)];
+      if (!q.level) {
+        if (Math.abs(v - q.h) < 0.4) bad2("Not enough room to pass over or under the railway");
+        continue;
+      }
+      if (Math.abs(v - q.h) > 0.05) bad2("Not enough room to pass over or under the railway");
+      if (q.sin < 0.5) bad2("A level crossing needs the road to cross at a wider angle");
+      if ([a, b, ...joins2].some((z) => z.h !== void 0 && Math.hypot(z.x - q.x, z.y - q.y) < 1.3 && (z.seg || z.node?.arms.length > 1 || z.s?.g))) bad2("A level crossing cannot be at a junction");
+    }
     const hAt = (d) => {
       const f2 = clamp(d / ds, 0, n3), i = Math.min(n3 - 1, f2 | 0);
       return lerp(h[i], h[i + 1], f2 - i);
     };
     const kind = h.map((v, i) => sea[i] ? v > 0.2 ? 1 : v < -0.6 ? 2 : 0 : v - gr[i] > 0.25 ? 1 : gr[i] - v > 0.46 ? 2 : 0);
+    for (const q of XT) if (q.level && kind[clamp(Math.round(q.d / ds), 0, n3)]) bad2("Not enough room to pass over or under the railway");
     const runs = [];
     for (let i = 0; i <= n3; i++) if (!runs.length || runs[runs.length - 1].k !== kind[i]) runs.push({ k: kind[i], a: i, b: i });
     else runs[runs.length - 1].b = i;
@@ -14663,16 +15725,16 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
       along(g, ds * i, p);
       if (sea[i] || wetNear(p.x, p.y, T2.tw + 1.6)) bad2(FLOODED);
     } else if (r.k === 0 && sea[i]) bad2(FLOODED);
-    const cuts = [{ d: 0, at: a, h: h[0] }, ...joins2.map((q) => ({ d: q.d, at: q, h: q.h, join: 1 })), { d: L2, at: b, h: h[n3] }];
+    const cuts2 = [{ d: 0, at: a, h: h[0] }, ...joins2.map((q) => ({ d: q.d, at: q, h: q.h, join: 1 })), { d: L2, at: b, h: h[n3] }];
     for (let i = 1; i < runs.length; i++) if (runs[i].k !== runs[i - 1].k) {
       const d = (runs[i].a - 0.5) * ds;
-      if (!cuts.some((q) => Math.abs(q.d - d) < 0.5)) cuts.push({ d, h: hAt(d) });
+      if (!cuts2.some((q) => Math.abs(q.d - d) < 0.5)) cuts2.push({ d, h: hAt(d) });
     }
-    for (const i of part) if (!cuts.some((q) => Math.abs(q.d - i * ds) < 0.5)) cuts.push({ d: i * ds, h: h[i] });
-    cuts.sort((p2, q) => p2.d - q.d);
-    const all = [cuts[0]];
-    for (let i = 1; i < cuts.length; i++) {
-      const p2 = cuts[i - 1], q = cuts[i], m = Math.ceil((q.d - p2.d) / 5.2);
+    for (const i of part) if (!cuts2.some((q) => Math.abs(q.d - i * ds) < 0.5)) cuts2.push({ d: i * ds, h: h[i] });
+    cuts2.sort((p2, q) => p2.d - q.d);
+    const all = [cuts2[0]];
+    for (let i = 1; i < cuts2.length; i++) {
+      const p2 = cuts2[i - 1], q = cuts2[i], m = Math.ceil((q.d - p2.d) / 5.2);
       for (let k = 1; k < m; k++) {
         const d = lerp(p2.d, q.d, k / m);
         all.push({ d, h: hAt(d) });
@@ -14723,6 +15785,11 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
         const e = along(s.g, q.s);
         if (Math.abs(e.tx * p.ty - e.ty * p.tx) < 0.5) bad2("There is already a road here. Use Upgrade to change it.");
       }
+      for (const s of aroundRail(p.x, p.y, 1.2)) {
+        const q = project(s.g, p.x, p.y);
+        if (q.d > (T2.tw + ROADS[s.t].tw) * 0.9 || Math.abs(high(s, q.s) - hh) > 0.36) continue;
+        if (!XT.some((z) => Math.hypot(z.x - p.x, z.y - p.y) < (T2.tw + ROADS[s.t].tw) / Math.max(0.3, z.sin) + 0.3)) bad2("The railway is in the way");
+      }
     }
     for (const [q, d] of [[a, 0], [b, L2]]) if (q.h === void 0) {
       const e = nearest(q.x, q.y, 2, (s) => Math.abs(high(s, project(s.g, q.x, q.y).s) - hAt(d)) < 0.36 && project(s.g, q.x, q.y).d < T2.tw + ROADS[s.t].tw - 0.1);
@@ -14736,7 +15803,7 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     if (!o.why && !afford(o.cost)) bad2("Not enough money");
     return o;
   }
-  function inTheWay(o, test) {
+  function inTheWay(o, test, keep) {
     const hit = /* @__PURE__ */ new Set(), p = {};
     if (test) for (const b of C2.b.values()) test(b) && hit.add(b);
     for (const s of o.segs) if (s.k < 2) {
@@ -14748,15 +15815,15 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
       for (const b of [...[...seen].map((i) => C2.b.get(i)), ...frees]) if (b && !hit.has(b) && runsInto(s.g, tw, box(b))) hit.add(b);
     }
     o.raze = [...hit];
-    const keep = o.raze.find((b) => b.s);
-    if (keep) o.why ||= S[keep.s].n + " is in the way";
+    const big = o.raze.find((b) => b.s);
+    if (big && !keep) o.why ||= S[big.s].n + " is in the way";
   }
   var keepUndo = () => ({ net: packNet(), zone: W.zone.slice(), tree: W.tree.slice(), H: /* @__PURE__ */ new Map() });
   function applyNet(u, fresh2) {
     roomToMerge(fresh2);
     round();
     derive();
-    const F2 = list.filter((s) => fresh2.has(s.id));
+    const F2 = [...list, ...rails].filter((s) => fresh2.has(s.id));
     const roof = /* @__PURE__ */ new Map();
     for (const b of C2.b.values()) for (const i of b.cells) for (const [a, c] of [[0, 0], [1, 0], [0, 1], [1, 1]]) roof.set((i / N + c | 0) * 1e3 + i % N + a, b.h - 0.03);
     const n3 = levelLand(F2, (i, h) => {
@@ -14774,6 +15841,7 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
       gone++;
     }
     for (let i = 0; i < N * N; i++) if (W.road[i] || W.over[i] || W.wire[i]) W.zone[i] = W.tree[i] = 0;
+    for (const s of rails) for (const i of s.clear) W.tree[i] = 0;
     W.ver.zone++;
     W.ver.tree++;
     dirty.net = dirty.cov = dirty.lots = true;
@@ -14801,15 +15869,15 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     return best ? splitSeg(best.s, best.d) : null;
   }
   function buildRoad(o) {
-    const u = keepUndo(), fresh2 = /* @__PURE__ */ new Set(), all = [o.segs[0].A, ...o.segs.map((s) => s.B)], at3 = /* @__PURE__ */ new Map();
+    const u = keepUndo(), fresh2 = /* @__PURE__ */ new Set(), all = [o.segs[0].A, ...o.segs.map((s) => s.B)], at4 = /* @__PURE__ */ new Map();
     let nm = o.segs[0].A.p.node?.arms?.find((a) => a.s.nm)?.s.nm;
     nm ||= 1 + (hash2(Math.round(o.segs[0].A.p.x * 10), Math.round(o.segs[0].A.p.y * 10), net.nid) * 9e5 | 0);
-    for (const q of all) at3.set(q, (q.p.h !== void 0 ? nodeAt(q.p) : null) || addNode(q.p.x, q.p.y, q.h));
+    for (const q of all) at4.set(q, (q.p.h !== void 0 ? nodeAt(q.p) : null) || addNode(q.p.x, q.p.y, q.h));
     for (const s of o.segs) {
-      const a = at3.get(s.A), b = at3.get(s.B);
+      const a = at4.get(s.A), b = at4.get(s.B);
       if (a !== b) fresh2.add(addSeg(a, b, s.cx, s.cy, s.t, s.k, { nm }).id);
     }
-    const ends = [at3.get(all[0]), at3.get(all[all.length - 1])];
+    const ends = [at4.get(all[0]), at4.get(all[all.length - 1])];
     for (const n3 of ends) {
       if (!net.n.has(n3.id)) continue;
       derive();
@@ -14823,30 +15891,30 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     return u;
   }
   var RING = [{ r: 1.5, t: 10 }, { r: 2.5, t: 11 }];
-  function planRing(at3, big) {
-    const { r, t: t3 } = RING[big ? 1 : 0], T2 = ROADS[t3], H = at3.h ?? softLand(at3.x, at3.y, 1.6) + LIFT, o = { ring: 1, x: at3.x, y: at3.y, r, h: H, t: t3, segs: [], raze: [], why: "", cost: Math.round(6.283 * r * T2.cost) }, bad2 = (w) => o.why ||= w;
-    for (let i = 0; i < 5; i++) o.segs.push({ ...arc(at3, r, -i * 1.2566, -(i + 1) * 1.2566), t: t3, k: 0, ha: H, hb: H, ma: 0, mb: 0, trim: [0, 0] });
-    for (const s of around(at3.x, at3.y, r + 1)) {
-      const q = project(s.g, at3.x, at3.y);
+  function planRing(at4, big) {
+    const { r, t: t3 } = RING[big ? 1 : 0], T2 = ROADS[t3], H = at4.h ?? softLand(at4.x, at4.y, 1.6) + LIFT, o = { ring: 1, x: at4.x, y: at4.y, r, h: H, t: t3, segs: [], raze: [], why: "", cost: Math.round(6.283 * r * T2.cost) }, bad2 = (w) => o.why ||= w;
+    for (let i = 0; i < 5; i++) o.segs.push({ ...arc(at4, r, -i * 1.2566, -(i + 1) * 1.2566), t: t3, k: 0, ha: H, hb: H, ma: 0, mb: 0, trim: [0, 0] });
+    for (const s of around(at4.x, at4.y, r + 1)) {
+      const q = project(s.g, at4.x, at4.y);
       if (q.d > r + T2.tw + ROADS[s.t].tw) continue;
       const dh = high(s, q.s) - H;
       if (Math.abs(dh) > 0.36) continue;
       if (s.k === 2 || s.k === 1) bad2("A roundabout needs level ground");
       if (s.ring) bad2("There is already a roundabout here");
       if (s.hwy) bad2("The regional highway stays");
-      if (q.d < r && q.d > r * 0.45 && ![s.a, s.b].some((i) => Math.hypot(net.n.get(i).x - at3.x, net.n.get(i).y - at3.y) < r * 0.9)) bad2("Centre it on the road");
+      if (q.d < r && q.d > r * 0.45 && ![s.a, s.b].some((i) => Math.hypot(net.n.get(i).x - at4.x, net.n.get(i).y - at4.y) < r * 0.9)) bad2("Centre it on the road");
       if (q.d >= r && q.d < r + T2.tw + ROADS[s.t].tw - 0.1) {
         const e = [net.n.get(s.a), net.n.get(s.b)];
-        if (!e.some((n3) => Math.hypot(n3.x - at3.x, n3.y - at3.y) < r + 0.8)) bad2("Too close to another road");
+        if (!e.some((n3) => Math.hypot(n3.x - at4.x, n3.y - at4.y) < r + 0.8)) bad2("Too close to another road");
       }
     }
-    if (wetAt(at3.x, at3.y, r + 0.6)) bad2("A roundabout needs dry land");
+    if (wetAt(at4.x, at4.y, r + 0.6)) bad2("A roundabout needs dry land");
     for (let i = 0; i < 16; i++) {
-      const x = at3.x + Math.cos(i * 0.3927) * (r + T2.tw), y = at3.y + Math.sin(i * 0.3927) * (r + T2.tw);
+      const x = at4.x + Math.cos(i * 0.3927) * (r + T2.tw), y = at4.y + Math.sin(i * 0.3927) * (r + T2.tw);
       if (!owned(Math.floor(x), Math.floor(y))) bad2("You do not own this land yet");
       if (Math.abs(land(x, y) - H) > 0.9) bad2("Too steep for a roundabout");
     }
-    inTheWay(o, (b) => boxDist(box(b), at3.x, at3.y) < r + T2.tw - 0.07);
+    inTheWay(o, (b) => boxDist(box(b), at4.x, at4.y) < r + T2.tw - 0.07);
     if (!o.why && !afford(o.cost)) bad2("Not enough money");
     return o;
   }
@@ -14924,20 +15992,41 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     const p = along(s.g, s.g.L / 2);
     return net.rb.find((o) => Math.abs(Math.hypot(p.x - o.x, p.y - o.y) - o.r) < 0.2);
   };
+  function stretch(s) {
+    const out = [s], seen = /* @__PURE__ */ new Set([s.id]);
+    for (const id of [s.a, s.b]) {
+      let n3 = net.n.get(id), cur = s;
+      while (n3 && n3.arms.length === 2) {
+        const a = n3.arms.find((q) => q.s !== cur);
+        if (!a || seen.has(a.s.id) || a.s.t !== s.t || a.s.hwy || a.s.ring) break;
+        if (!ROADS[s.t].b && a.s.a === n3.id !== (cur.b === n3.id)) break;
+        seen.add(a.s.id);
+        out.push(a.s);
+        cur = a.s;
+        n3 = net.n.get(a.s.a === n3.id ? a.s.b : a.s.a);
+      }
+    }
+    return out;
+  }
   function planUpgrade(s, t3) {
-    const T2 = ROADS[t3], O = ROADS[s.t], o = { up: s, t: t3, segs: [{ ...s, t: t3 }], raze: [], why: "", cost: 0, flip: s.t === t3 && !T2.b };
+    const T2 = ROADS[t3], O = ROADS[s.t], run3 = s.hwy || s.ring ? [s] : stretch(s), o = { up: s, run: run3, t: t3, segs: run3.map((q) => ({ ...q, t: t3 })), raze: [], why: "", cost: 0, flip: s.t === t3 && !T2.b };
+    const L2 = run3.reduce((n3, q) => n3 + q.g.L * PRICE[q.k], 0), mine = new Set(run3.flatMap((q) => [q.a, q.b]));
     if (s.hwy) o.why = "The regional highway stays";
     else if (s.ring) o.why = "Place a larger roundabout instead";
     else if (s.t === t3 && !o.flip) o.why = "same";
     else if (o.flip) o.cost = 10;
-    else o.cost = Math.round(Math.max(T2.cost * 0.1, T2.cost - O.cost * 0.5) * s.g.L * PRICE[s.k]);
+    else o.cost = Math.round(Math.max(T2.cost * 0.1, T2.cost - O.cost * 0.5) * L2);
     if (T2.tw > O.tw && !o.why) {
-      inTheWay(o);
-      for (let d = 0; d <= s.g.L; d += 0.5) {
-        const p = along(s.g, d);
-        for (const q of around(p.x, p.y, 1.5)) if (q !== s && q.a !== s.a && q.a !== s.b && q.b !== s.a && q.b !== s.b) {
+      inTheWay(o, null, true);
+      for (const q0 of run3) for (let d = 0; d <= q0.g.L; d += 0.5) {
+        const p = along(q0.g, d);
+        for (const q of around(p.x, p.y, 1.5)) if (!run3.includes(q) && !mine.has(q.a) && !mine.has(q.b)) {
           const e = project(q.g, p.x, p.y);
-          if (e.d < (T2.tw + ROADS[q.t].tw) * 0.86 && Math.abs(high(q, e.s) - high(s, d)) < 0.36) o.why ||= "Another road is too close";
+          if (e.d < (T2.tw + ROADS[q.t].tw) * 0.86 && Math.abs(high(q, e.s) - high(q0, d)) < 0.36) o.why ||= "Another road is too close";
+        }
+        for (const q of aroundRail(p.x, p.y, 1.5)) {
+          const e = project(q.g, p.x, p.y);
+          if (e.d < (T2.tw + ROADS[q.t].tw) * 0.86 && Math.abs(high(q, e.s) - high(q0, d)) < 0.36 && Math.abs(along(q.g, e.s).tx * p.ty - along(q.g, e.s).ty * p.tx) < 0.5) o.why ||= "The railway is too close";
         }
       }
     }
@@ -14945,16 +16034,19 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     return o;
   }
   function buildUpgrade(o) {
-    const u = keepUndo(), s = o.up;
-    if (o.flip) [s.a, s.b] = [s.b, s.a];
-    else s.t = o.t;
-    s.ld = [s.ld[1], s.ld[0]];
-    u.gone = applyNet(u, /* @__PURE__ */ new Set([s.id]));
+    const u = keepUndo();
+    u.back = o.raze.filter((b) => b.s).map((b) => [b.s, b.x, b.y, b.rot, b.o || 0]);
+    for (const s of o.run) {
+      if (o.flip) [s.a, s.b] = [s.b, s.a];
+      else s.t = o.t;
+      s.ld = [s.ld[1], s.ld[0]];
+    }
+    u.gone = applyNet(u, new Set(o.run.map((s) => s.id)));
     return u;
   }
   function planCut(x0, y0, x1, y1) {
     const one = x0 === x1 && y0 === y1, cut2 = [], inside2 = (p2) => p2.x > x0 && p2.y > y0 && p2.x < x1 + 1 && p2.y < y1 + 1, p = {};
-    for (const s of list) {
+    for (const s of [...list, ...rails]) {
       if (s.hwy) continue;
       const n3 = Math.ceil(s.g.L / 0.05);
       let a = -1, runs = [];
@@ -14976,6 +16068,10 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
   }
   function buildCut(cut2, u = keepUndo()) {
     for (const [s, runs] of cut2) {
+      if (isRail(s.t)) {
+        cutRail(s, runs);
+        continue;
+      }
       if (!net.s.has(s.id)) continue;
       if (s.ring) {
         const r = ringOf(s);
@@ -15007,6 +16103,30 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     for (const r of net.rb) r.fresh = 0;
     u.gone = applyNet(u, /* @__PURE__ */ new Set());
     return u;
+  }
+  function cutRail(s, runs) {
+    if (!net.rs.has(s.id)) return;
+    let cur = s, off = 0;
+    const after = (n3, c) => [...net.rs.values()].find((q) => q.a === n3.id && q.b === c.b);
+    for (let [a, b] of runs) {
+      a -= off;
+      b -= off;
+      if (a > 0.3) {
+        const n3 = splitRail(cur, a, param);
+        cur = after(n3, cur);
+        off += a;
+        b -= a;
+      }
+      if (cur.g.L - b > 0.3) {
+        const n3 = splitRail(cur, b, param), rest2 = after(n3, cur);
+        dropRail([...net.rs.values()].find((q) => q.a === cur.a && q.b === n3.id));
+        cur = rest2;
+        off += b;
+      } else {
+        dropRail(cur);
+        break;
+      }
+    }
   }
   function undoNet(u) {
     for (const [i, h] of u.H) {
@@ -15143,9 +16263,9 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     u.razed = o.raze.length;
     const by = /* @__PURE__ */ new Map();
     for (const q of o.cross) by.has(q.s) ? by.get(q.s).push(q) : by.set(q.s, [q]);
-    for (const [s0, cuts] of by) {
+    for (const [s0, cuts2] of by) {
       let s = s0, off = 0;
-      for (const q of cuts.sort((m, n3) => m.a - n3.a)) {
+      for (const q of cuts2.sort((m, n3) => m.a - n3.a)) {
         const part = (d) => {
           const b2 = s.b, n3 = splitSeg(s, d);
           return [...net.s.values()].filter((z) => z.a === n3.id || z.b === n3.id).sort((z) => z.b === b2 && z.a === n3.id ? 1 : -1);
@@ -15302,6 +16422,223 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     u.gone = applyNet(u, /* @__PURE__ */ new Set());
     return u;
   }
+  var RGRADE = 0.07;
+  var RMAXG = 0.1;
+  function snapRail(u, v, grid, y) {
+    const level2 = (h) => y === void 0 || Math.abs(h - y) < 0.4;
+    const n3 = railNodeNear(u, v, 0.62, (q) => level2(q.h));
+    if (n3) return { x: n3.x, y: n3.y, h: n3.h, node: n3, rail: 1 };
+    const e = nearestRail(u, v, 0.9, (s) => level2(high(s, project(s.g, u, v).s)));
+    if (e) {
+      const s = e.seg, d = e.s, p = along(s.g, d);
+      for (const [id, at22] of [[s.a, 0], [s.b, s.g.L]]) if (Math.abs(d - at22) < 0.7) {
+        const q = net.rn.get(id);
+        return { x: q.x, y: q.y, h: q.h, node: q, rail: 1 };
+      }
+      return { x: p.x, y: p.y, h: high(s, d), seg: s, s: d, tx: p.tx, ty: p.ty, rail: 1 };
+    }
+    if (grid) return { x: Math.floor(u) + 0.5, y: Math.floor(v) + 0.5 };
+    return { x: u, y: v };
+  }
+  function railHeading(a, b) {
+    const D = a.node ? a.node.arms.map((q) => [-q.dx, -q.dy]) : a.seg ? [[a.tx, a.ty], [-a.tx, -a.ty]] : [];
+    if (!D.length || !b) return null;
+    const l = Math.hypot(b.x - a.x, b.y - a.y) || 1, e = [(b.x - a.x) / l, (b.y - a.y) / l], [x, y] = D.reduce((p, q) => q[0] * e[0] + q[1] * e[1] > p[0] * e[0] + p[1] * e[1] ? q : p);
+    return { x, y };
+  }
+  function crossings(g, find) {
+    const near3 = /* @__PURE__ */ new Set(), out = [];
+    for (let d = 0; d <= g.L + 1; d += 1) {
+      const p = along(g, d);
+      for (const r of find(p.x, p.y, 1.2)) near3.add(r);
+    }
+    for (const r of near3) for (const c of cuts(g, r.g)) {
+      const e = along(g, c.a), f2 = along(r.g, c.b);
+      out.push({ d: c.a, s: r, sd: c.b, h: high(r, c.b), sin: Math.abs(e.tx * f2.ty - e.ty * f2.tx), x: e.x, y: e.y });
+    }
+    return out.sort((p, q) => p.d - q.d);
+  }
+  function crossingOk(q, road) {
+    if (q.sin < 0.5) return "A level crossing needs the road to cross at a wider angle";
+    for (const [id, at22] of [[road.a, 0], [road.b, road.g.L]]) if (Math.abs(q.sd - at22) < 1.3 && net.n.get(id)?.arms.length > 2) return "A level crossing cannot be at a junction";
+    return "";
+  }
+  function planRail(a, c, b, t3, lv) {
+    const T2 = ROADS[t3], o = { t: t3, rail: 1, segs: [], cost: 0, why: "", raze: [], len: 0 }, bad2 = (w) => {
+      o.why ||= w;
+      return o;
+    };
+    c ||= { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    const g = curveTable(a, c, b), L2 = g.L;
+    o.len = L2;
+    o.g = g;
+    if (L2 < 1) return bad2("Too short");
+    for (let i = 1; i <= g.m && !g.straight; i++) if (Math.abs(turnTo(Math.atan2(g.TY[i - 1], g.TX[i - 1]), Math.atan2(g.TY[i], g.TX[i]))) / (L2 / g.m) > 1 / T2.rmin) {
+      bad2("That curve is too tight for trains. Make it wider.");
+      break;
+    }
+    for (const [q, dx, dy] of [[a, g.TX[0], g.TY[0]], [b, -g.TX[g.m], -g.TY[g.m]]]) if (q.rail) {
+      const arms = q.node ? q.node.arms.map((z) => [z.dx, z.dy]) : [[q.tx, q.ty], [-q.tx, -q.ty]];
+      if (q.node && q.node.arms.length > 2) bad2("Three tracks already meet there");
+      if (!arms.some(([x, y]) => -(dx * x + dy * y) > Math.cos(0.33))) bad2("Trains cannot turn that sharply. Join the track in line with it.");
+    }
+    const own2 = (q, r) => q.rail && (q.node ? r.a === q.node.id || r.b === q.node.id : r === q.seg);
+    const XR = crossings(g, around), XT = crossings(g, aroundRail).filter((q) => !(q.d < 0.8 && own2(a, q.s) || q.d > L2 - 0.8 && own2(b, q.s)));
+    const X = [...XR.map((q) => ({ ...q, road: 1 })), ...XT];
+    const n3 = Math.max(2, Math.ceil(L2 / 0.4)), ds = L2 / n3, p = {}, base2 = [], wet2 = [], sea = [], gr = [];
+    for (let i = 0; i <= n3; i++) {
+      along(g, ds * i, p);
+      const w = wetAt(p.x, p.y, T2.tw + 0.6), s = softLand(p.x, p.y, 2) + LIFT;
+      sea.push(w);
+      wet2.push(w && lv >= 0);
+      gr.push(land(p.x, p.y));
+      base2.push(lv < 0 ? w ? clamp(s + lift(lv), -1.05, -0.68) : s + lift(lv) : Math.max(s, w ? OVERWATER : -9) + lift(lv));
+    }
+    const fix = [];
+    if (a.rail) fix.push({ i: 0, h: a.h });
+    if (b.rail) fix.push({ i: n3, h: b.h });
+    const profile = () => {
+      let h2 = base2.slice();
+      const F2 = new Map(fix.map((q) => [q.i, q.h]));
+      for (const [i, v] of F2) h2[i] = v;
+      for (let k = 0; k < 60; k++) {
+        const m = h2.slice();
+        for (let i = 0; i <= n3; i++) if (!F2.has(i)) {
+          m[i] = 0.5 * h2[i] + 0.25 * ((h2[i - 1] ?? h2[i]) + (h2[i + 1] ?? h2[i]));
+          if (wet2[i]) m[i] = Math.max(m[i], OVERWATER);
+          else if (sea[i]) m[i] = Math.min(m[i], -0.68);
+        }
+        h2 = m;
+      }
+      let fits2 = false;
+      for (const G4 of [RGRADE, RMAXG]) {
+        let ok = true;
+        const r = h2.map((v, i) => {
+          let lo = -1e9, up = 1e9;
+          for (const [j, f2] of F2) {
+            lo = Math.max(lo, f2 - G4 * ds * Math.abs(i - j));
+            up = Math.min(up, f2 + G4 * ds * Math.abs(i - j));
+          }
+          if (lo > up + 1e-6) ok = false;
+          return clamp(v, lo, Math.max(lo, up));
+        });
+        const A2 = r.slice(), B = r.slice();
+        for (let i = 1; i <= n3; i++) {
+          A2[i] = Math.max(A2[i], A2[i - 1] - G4 * ds);
+          B[i] = Math.min(B[i], B[i - 1] + G4 * ds);
+        }
+        for (let i = n3 - 1; i >= 0; i--) {
+          A2[i] = Math.max(A2[i], A2[i + 1] - G4 * ds);
+          B[i] = Math.min(B[i], B[i + 1] + G4 * ds);
+        }
+        h2 = lv < 0 ? B : A2.map((v, i) => (v + B[i]) / 2);
+        fits2 ||= ok;
+        if (ok && !(lv < 0 && h2.some((v, i) => sea[i] && v > -0.6))) return h2;
+      }
+      if (!fits2) bad2("Too steep for trains. Make it longer.");
+      return h2;
+    };
+    let h = profile();
+    for (const q of X) {
+      const i = clamp(Math.round(q.d / ds), 1, n3 - 1), dh = h[i] - q.h;
+      if (Math.abs(dh) < 0.28 && q.s.k === 0) {
+        q.level = 1;
+        fix.push({ i, h: q.h });
+      } else if (Math.abs(dh) < 0.44) fix.push({ i, h: q.h + Math.sign(dh || 1) * 0.45 });
+    }
+    if (fix.length) h = profile();
+    const hAt = (d) => {
+      const f2 = clamp(d / ds, 0, n3), i = Math.min(n3 - 1, f2 | 0);
+      return lerp(h[i], h[i + 1], f2 - i);
+    };
+    const kind = h.map((v, i) => sea[i] ? v > 0.2 ? 1 : v < -0.6 ? 2 : 0 : v - gr[i] > 0.75 || lv > 0 && v - gr[i] > 0.25 ? 1 : gr[i] - v > 0.85 || lv < 0 && gr[i] - v > 0.46 ? 2 : 0);
+    for (const q of X) {
+      const i = clamp(Math.round(q.d / ds), 0, n3);
+      if (q.level) {
+        if (Math.abs(h[i] - q.h) > 0.05 || kind[i]) bad2(q.road ? "Not enough room to pass over or under that road" : "Not enough room to pass over or under that track");
+        else if (q.road) bad2(crossingOk(q, q.s));
+        else if (q.sin < 0.5) bad2("Tracks can only cross each other at a wider angle");
+      } else if (Math.abs(h[i] - q.h) < 0.4) bad2(q.road ? "Not enough room to pass over or under that road" : "Not enough room to pass over or under that track");
+    }
+    const runs = [];
+    for (let i = 0; i <= n3; i++) if (!runs.length || runs[runs.length - 1].k !== kind[i]) runs.push({ k: kind[i], a: i, b: i });
+    else runs[runs.length - 1].b = i;
+    for (const r of runs) if (r.k === 2 && (r.b - r.a + 1) * ds < 1.2 || r.k === 0 && runs.length > 1 && (r.b - r.a + 1) * ds < 0.7 && r.a > 0 && r.b < n3) r.k = r.k === 2 ? 0 : kind[Math.max(0, r.a - 1)];
+    for (const r of runs) for (let i = r.a; i <= r.b; i++) if (r.k === 0 && h[i] < 0.12) {
+      along(g, ds * i, p);
+      if (sea[i] || wetNear(p.x, p.y, T2.tw + 1.6)) bad2(FLOODED);
+    } else if (r.k === 0 && sea[i]) bad2(FLOODED);
+    const cuts2 = [{ d: 0, at: a, h: h[0] }, { d: L2, at: b, h: h[n3] }];
+    for (let i = 1; i < runs.length; i++) if (runs[i].k !== runs[i - 1].k) {
+      const d = (runs[i].a - 0.5) * ds;
+      if (!cuts2.some((q) => Math.abs(q.d - d) < 0.5)) cuts2.push({ d, h: hAt(d) });
+    }
+    cuts2.sort((p2, q) => p2.d - q.d);
+    const all = [cuts2[0]];
+    for (let i = 1; i < cuts2.length; i++) {
+      const p2 = cuts2[i - 1], q = cuts2[i], m = Math.ceil((q.d - p2.d) / 5.2);
+      for (let k = 1; k < m; k++) {
+        const d = lerp(p2.d, q.d, k / m);
+        all.push({ d, h: hAt(d) });
+      }
+      all.push(q);
+    }
+    for (const q of all) {
+      q.t = param(a, c, b, g, q.d);
+      q.p = q.at || along(g, q.d);
+    }
+    for (let i = 1; i < all.length; i++) {
+      const p2 = all[i - 1], q = all[i], [, m] = piece(a, c, b, p2.t, q.t), P3 = p2.p, Q4 = q.p, C3 = g.straight ? { x: (P3.x + Q4.x) / 2, y: (P3.y + Q4.y) / 2 } : m;
+      const r = [0, 0, 0];
+      for (let j = 0; j <= n3; j++) if (ds * j >= p2.d - 1e-6 && ds * j <= q.d + 1e-6) r[kind[j]]++;
+      const k = r[1] >= r[0] && r[1] >= r[2] && r[1] ? 1 : r[2] > r[0] ? 2 : 0, s = { A: p2, B: q, cx: C3.x, cy: C3.y, t: t3, k, g: curveTable(P3, C3, Q4), ha: p2.h, hb: q.h, trim: [0, 0] };
+      const e = Math.max(0.1, ds), sl = (d) => (hAt(Math.min(L2, d + e)) - hAt(Math.max(0, d - e))) / (Math.min(L2, d + e) - Math.max(0, d - e));
+      s.ma = sl(p2.d);
+      s.mb = sl(q.d);
+      s.wet = k === 1 && wet2[clamp(Math.round((p2.d + q.d) / 2 / ds), 0, n3)];
+      o.cost += s.g.L * T2.cost * (s.wet ? SEA2 : PRICE[k]);
+      o.segs.push(s);
+    }
+    o.cost = Math.round(o.cost);
+    for (let d = 0; d <= L2; d += 0.4) {
+      along(g, d, p);
+      const hh = hAt(d);
+      const band = (q, tx3, ty, w) => q.rail && Math.abs((p.x - q.x) * ty - (p.y - q.y) * tx3) < w;
+      for (const [find, what] of [[around, "a road"], [aroundRail, "a track"]]) for (const s of find(p.x, p.y, 1.2)) {
+        const q = project(s.g, p.x, p.y), w = (T2.tw + ROADS[s.t].tw) * 0.9 + 0.05;
+        if (what === "a track" && (d < 14 && band(a, g.TX[0], g.TY[0], w) || d > L2 - 14 && band(b, g.TX[g.m], g.TY[g.m], w))) continue;
+        if (q.d > (T2.tw + ROADS[s.t].tw) * 0.9 || Math.abs(high(s, q.s) - hh) > 0.36) continue;
+        if (X.some((z) => !!z.road === (what === "a road") && Math.hypot(z.x - p.x, z.y - p.y) < (T2.tw + ROADS[s.t].tw) / Math.max(0.3, z.sin) + 0.3)) continue;
+        bad2(`There is already ${what} here`);
+      }
+    }
+    for (let d = 0; d <= L2; d += 0.4) {
+      along(g, d, p);
+      for (const r of [-T2.tw * 0.9, 0, T2.tw * 0.9]) if (!owned(Math.floor(p.x - p.ty * r), Math.floor(p.y + p.tx * r))) bad2("You do not own this land yet");
+    }
+    inTheWay(o);
+    if (!o.why && !afford(o.cost)) bad2("Not enough money");
+    return o;
+  }
+  function railNodeAt(q) {
+    const p = q.p;
+    if (p.node && net.rn.has(p.node.id)) return net.rn.get(p.node.id);
+    if (!p.rail) return null;
+    const e = p.seg && net.rs.has(p.seg.id) ? { seg: p.seg, s: p.s } : nearestRail(p.x, p.y, 0.25);
+    if (!e) return railNodeNear(p.x, p.y, 0.3);
+    shapeRail(e.seg);
+    return splitRail(e.seg, e.s, param);
+  }
+  function buildRail(o) {
+    const u = keepUndo(), fresh2 = /* @__PURE__ */ new Set(), all = [o.segs[0].A, ...o.segs.map((s) => s.B)], at22 = /* @__PURE__ */ new Map();
+    for (const q of all) at22.set(q, railNodeAt(q) || addRailNode(q.p.x, q.p.y, q.h));
+    for (const s of o.segs) {
+      const a = at22.get(s.A), b = at22.get(s.B);
+      if (a !== b) fresh2.add(addRail(a, b, s.cx, s.cy, s.t, s.k).id);
+    }
+    u.gone = applyNet(u, fresh2);
+    return u;
+  }
 
   // src/game.js
   var game_exports = {};
@@ -15323,14 +16660,14 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     leaveTitle: () => leaveTitle,
     loadCity: () => loadCity,
     newCity: () => newCity,
-    plan: () => plan3,
+    plan: () => plan4,
     roadDown: () => roadDown,
     roadHover: () => roadHover,
     roadPoint: () => roadPoint,
     roadSet: () => roadSet,
     roadUp: () => roadUp,
     rotateGhost: () => rotateGhost,
-    run: () => run,
+    run: () => run2,
     sel: () => sel,
     select: () => select,
     setSpeed: () => setSpeed,
@@ -15500,7 +16837,7 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
   function setLand(k, v) {
     pick4[k] = k === "map" ? v : +v;
     words();
-    draw2(k === "map" || k === "n" ? 0 : 40);
+    draw3(k === "map" || k === "n" ? 0 : 40);
   }
   function surprise() {
     pick4.seed = 1 + (Math.random() * 99999 | 0);
@@ -15515,21 +16852,21 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
   }
   function openLand() {
     words();
-    draw2(0);
+    draw3(0);
   }
   function words() {
     $2("#map-t").textContent = LANDS[pick4.map].text;
     const weak = R.quality === "low" || matchMedia("(pointer:coarse)").matches;
     $2("#size-t").textContent = pick4.n === 128 ? "Runs well on any computer." : pick4.n === 256 ? "Room for several towns. " + (weak ? "Fine on this device until the city gets very big." : "A very big city needs a good computer.") : weak ? "This device may struggle once a city this size fills up. Large is the safer choice." : "Room for a whole region. A city that fills it needs a strong computer.";
   }
-  function draw2(ms) {
+  function draw3(ms) {
     clearTimeout(timer);
     timer = setTimeout(paint, ms);
   }
   function paint() {
-    const cv = $2("#lmap"), P3 = cv.width, c = cv.getContext("2d"), g = gen2(), n3 = pick4.n, at3 = surface(pick4.map, g, n3), m = 10 * n3 / 128, k = (n3 + 2 * m) / P3, img = c.createImageData(P3, P3), row2 = new Float32Array(P3 + 1), old = new Float32Array(P3 + 1), dry = pick4.map === "desert", w = g || { type: pick4.map, seed: MAPS[pick4.map].seed, forest: 50 };
+    const cv = $2("#lmap"), P3 = cv.width, c = cv.getContext("2d"), g = gen2(), n3 = pick4.n, at4 = surface(pick4.map, g, n3), m = 10 * n3 / 128, k = (n3 + 2 * m) / P3, img = c.createImageData(P3, P3), row2 = new Float32Array(P3 + 1), old = new Float32Array(P3 + 1), dry = pick4.map === "desert", w = g || { type: pick4.map, seed: MAPS[pick4.map].seed, forest: 50 };
     for (let j = 0; j < P3; j++) {
-      for (let i = 0; i <= P3; i++) row2[i] = at3(i * k - m, j * k - m);
+      for (let i = 0; i <= P3; i++) row2[i] = at4(i * k - m, j * k - m);
       for (let i = 0; i < P3; i++) {
         const x = i * k - m, y = j * k - m, h = row2[i], o = (j * P3 + i) * 4, inside2 = x > 0 && y > 0 && x < n3 && y < n3;
         let r, q, b;
@@ -15591,11 +16928,11 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
   };
   var row = (name, val, why, tr = "") => `<li><span><b>${name}</b><small>${why}</small></span><strong>${val}${tr}</strong></li>`;
   function cityTab() {
-    const e = C2.eco, un = C2.workers ? 1 - C2.employed / C2.workers : 0, free2 = C2.homes ? 1 - C2.pop / C2.homes : 0, short = C2.jobs > C2.workers * 1.05, share = e.burden * 0.31, L2 = [];
+    const e = C2.eco, un = C2.workers ? 1 - C2.employed / C2.workers : 0, free3 = C2.homes ? 1 - C2.pop / C2.homes : 0, short = C2.jobs > C2.workers * 1.05, share = e.burden * 0.31, L2 = [];
     const wave = e.cyc > 1.07 ? "Boom" : e.cyc > 1.02 ? "Growing" : e.cyc > 0.97 ? "Steady" : e.cyc > 0.92 ? "Slow" : "Slump";
     L2.push(row("Regional economy", wave, e.cyc > 1.02 ? "Good prices and strong demand. Waves like this come and go." : e.cyc < 0.97 ? "Prices and demand are down. It will pass." : "Prices and demand are normal.", trend(5)));
     L2.push(row("Wages", money(wage()), short ? "Firms compete for too few workers. They need more homes nearby." : un > 0.08 ? `${pct(un)} of workers have no job, which keeps pay low.` : C2.edu > 0.45 ? "Educated workers earn more." : "Workers and jobs are in balance.", trend(0)));
-    L2.push(row("Rent", money(rentOf()), free2 < 0.08 ? "Almost every home is taken. Zone more homes to bring it down." : e.rent > 1.2 ? "Good locations and good pay push rents up." : "There are homes to spare.", trend(1, -1)));
+    L2.push(row("Rent", money(rentOf()), free3 < 0.08 ? "Almost every home is taken. Zone more homes to bring it down." : e.rent > 1.2 ? "Good locations and good pay push rents up." : "There are homes to spare.", trend(1, -1)));
     L2.push(row("Rent as a share of pay", pct(share), share > 0.4 ? "Too much. People cut spending, and crime creeps up." : share > 0.34 ? "A bit tight." : "Comfortable, so people spend in the shops."));
     L2.push(row("Trip to work", Math.round(e.com) + " min", e.com > 34 ? "Long trips wear people out and make them late. Mix jobs and homes, or add transit." : e.com > 24 ? "Acceptable." : "Short. People arrive fresh and firms get more done.", trend(2, -1)));
     L2.push(row("Off sick", pct(e.sick), e.sick > 0.08 ? "Smoke, garbage and thin health care keep people home." : "Clean air and good care keep people at work.", trend(3, -1)));
@@ -15841,12 +17178,12 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     if (k === "roads") h = [1, 4, 2, 5, 6, 8, 3, 9, 7].map((i) => ROADS[i]).map((r) => card("road", r.id, r.name, money(r.cost) + " a tile", roadPic(r.id), r.lvl || 0, 0, r.text)).join("");
     else if (k === "zones") h = ZONES.slice(1).map((z, i) => card("zone", i + 1, z.name, z.den, `<i class="zp" style="--z:${ZCOL[i + 1]}">${zonePic(i + 1)}</i>`, z.lvl, 0, z.text)).join("") + card("zone", 0, "Clear zone", "removes zoning", `<i class="zp" style="--z:#c9cfcc">${ic2("close", 30)}</i>`, 0, 0, "Erase zoning from empty land.");
     else if (k === "land") h = card("area", 1, "Buy district", money(areaPrice()), ic2("zones", 38), 0, 0, "Expand onto neighbouring land.") + [["tree", "Plant trees", "§12 a tile", "parks"], ["up", "Raise land", "§35 a tile", "land"], ["down", "Lower land", "§35 a tile", "water"], ["flat", "Level land", "§35 a tile", "menu"]].map((a) => card("land", a[0], a[1], a[2], ic2(a[3], 38), 0, 0, { tree: "Soaks up smoke and lifts land value.", up: "Hold to build hills.", down: "Dig below sea level to make water.", flat: "Smooths slopes to the height where you start." }[a[0]])).join("") + [["meteor", "Meteor"], ["tornado", "Tornado"], ["quake", "Earthquake"]].map((a) => card("disaster", a[0], a[1], "disaster", ic2("disaster", 38), 0, 0, "Cause trouble on purpose. Cannot be undone.")).join("");
-    else h = (k === "port" ? WAYS.slice(1).map((w) => card("way", w.id, w.name, money(w.cost) + " a tile", wayPic(w), w.lvl || 0, 0, w.text)).join("") + card("way", 0, "Fill in", "a river or canal you dug", ic2("close", 34), 0, 0, "Turns a river or canal you dug back into land.") : "") + Object.entries(S).filter(([, s]) => s.c === k).map(([id, s]) => card("svc", id, s.n, money(s.cost), thumbs[id] ? `<img alt="" src="${thumbs[id]}">` : `<img alt="" data-t="${id}">`, s.lvl, s.cost, s.t)).join("");
+    else h = (k === "transit" ? [12, 13].map((i) => ROADS[i]).map((r) => card("road", r.id, r.name, money(r.cost) + " a tile", railPic(r), r.lvl || 0, 0, r.text)).join("") : "") + (k === "port" ? WAYS.slice(1).map((w) => card("way", w.id, w.name, money(w.cost) + " a tile", wayPic(w), w.lvl || 0, 0, w.text)).join("") + card("way", 0, "Fill in", "a river or canal you dug", ic2("close", 34), 0, 0, "Turns a river or canal you dug back into land.") : "") + Object.entries(S).filter(([, s]) => s.c === k).map(([id, s]) => card("svc", id, s.n, money(s.cost), thumbs[id] ? `<img alt="" src="${thumbs[id]}">` : `<img alt="" data-t="${id}">`, s.lvl, s.cost, s.t)).join("");
     if (LINEUP[k]) {
       const L2 = LINEUP[k].map((i) => LINES[i]).map((l) => card("grid", l.id, l.n, money(l.cost) + " a tile", linePic(l), l.lvl || 0, 0, l.text)).join("") + card("grid", 0, "Take away", "a pipeline", ic2("close", 34), 0, 0, "Click an oil pipeline to take it away.");
       h = k === "trade" ? h.replace(/(<button class="card" data-a="svc" data-v="refinery")/, L2 + "$1") : h + L2;
     }
-    $22("#tray").innerHTML = `${k === "roads" || LINEUP[k] || k === "port" ? '<div id="rb"></div>' : ""}<div class="row">${h}</div><p id="tip"></p>`;
+    $22("#tray").innerHTML = `${k === "roads" || LINEUP[k] || k === "port" || k === "transit" ? '<div id="rb"></div>' : ""}<div class="row">${h}</div><p id="tip"></p>`;
     $22("#tray").hidden = false;
     sized2 ||= new ResizeObserver(([e]) => e.target.offsetHeight && document.documentElement.style.setProperty("--tray", e.target.offsetHeight + "px"));
     sized2.observe($22("#tray"));
@@ -15856,14 +17193,14 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
       thumbs[im.dataset.t] = u;
       im.src = u;
     }));
-    const t3 = { roads: "Click or drag to lay a road.", zones: "Drag a box beside a street. Buildings arrive when there is demand.", land: "Expand, plant and shape the land.", port: "Dig rivers and canals, or open a harbour. Harbours must stand on the water and touch a road." }[k];
+    const t3 = { roads: "Click or drag to lay a road.", zones: "Drag a box beside a street. Buildings arrive when there is demand.", land: "Expand, plant and shape the land.", port: "Dig rivers and canals, or open a harbour. Harbours must stand on the water and touch a road.", transit: "Lay a railway, then put stations along it with a street in front. A track run to the edge of the map joins the region." }[k];
     tipD = t3 || "Pick a building, then click a spot that touches a street.";
     tip(tipD);
     if (k === "roads") {
       setTool({ k: "road", t: 1 });
       roadBar();
     }
-    if (k === "port" || LINEUP[k]) roadBar();
+    if (k === "port" || k === "transit" || LINEUP[k]) roadBar();
   }
   var tipD = "";
   var tip = (t3) => {
@@ -15893,10 +17230,20 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     if (T2.trees > 1) for (const s of [-1, 1]) for (let x = 8; x < 88; x += 18) h += `<circle cx="${x}" cy="${y(s * 0.9).toFixed(1)}" r="4" fill="#4d7d34"/>`;
     return `<svg viewBox="0 0 88 60" width="88" height="60">${h}</svg>`;
   };
-  var MODES = [["line", "Straight", "M4 20 20 4", "Click to start, click to finish. The next stretch carries on from there."], ["curve", "Curve", "M4 20C4 8 10 4 20 4", "Three clicks: the start, the way it should bend, the end."], ["flow", "Follow", "M3 20h6c7 0 5-14 12-14", "Carries on smoothly from the end of another road, or peels off the side of one like a slip road."], ["ring0", "Roundabout", "M12 6a6 6 0 1 0 .01 0M12 2v4M12 18v4", "Click a crossing to turn it into a roundabout. No lights, no waiting."], ["ring1", "Big roundabout", "M12 4a8 8 0 1 0 .01 0M12 8a4 4 0 1 0 .01 0", "Two lanes round a planted middle, for avenues."], ["up", "Upgrade", "M12 20V5M6 11l6-6 6 6", "Click a stretch of road to change it to the type picked below, or a junction to add or remove traffic lights."]];
+  var MODES = [["line", "Straight", "M4 20 20 4", "Click to start, click to finish. The next stretch carries on from there."], ["curve", "Curve", "M4 20C4 8 10 4 20 4", "Three clicks: the start, the way it should bend, the end."], ["flow", "Follow", "M3 20h6c7 0 5-14 12-14", "Carries on smoothly from the end of another road, or peels off the side of one like a slip road."], ["ring0", "Roundabout", "M12 6a6 6 0 1 0 .01 0M12 2v4M12 18v4", "Click a crossing to turn it into a roundabout. No lights, no waiting."], ["ring1", "Big roundabout", "M12 4a8 8 0 1 0 .01 0M12 8a4 4 0 1 0 .01 0", "Two lanes round a planted middle, for avenues."], ["up", "Upgrade", "M12 20V5M6 11l6-6 6 6", "Click a road to change the whole stretch between junctions to the type picked below. Buildings in the way are cleared."], ["lights", "Lights", "M9 3h6v18H9zM12 7h.01M12 12h.01M12 17h.01", "Click a junction to put up traffic lights, or to take them down again for give-way signs."]];
   var sized2 = null;
+  var railPic = (T2) => {
+    let h = '<path fill="#8fa26d" d="M0 0h88v60H0z"/>', y0 = T2.tracks > 1 ? [21, 39] : [30];
+    h += `<path fill="#8a8277" d="M0 ${y0[0] - 13}h88v${y0.at(-1) - y0[0] + 26}H0z"/>`;
+    for (const y of y0) {
+      for (let x = 3; x < 88; x += 7) h += `<path fill="#a7a197" d="M${x} ${y - 9}h4v18h-4z"/>`;
+      h += `<path stroke="#3d3b39" stroke-width="2.4" d="M0 ${y - 5}h88M0 ${y + 5}h88"/>`;
+    }
+    return `<svg viewBox="0 0 88 60" width="88" height="60">${h}</svg>`;
+  };
   var LINEUP = { trade: [6] };
   var linePic = () => '<svg viewBox="0 0 88 60" width="88" height="60"><path fill="#7fa356" d="M0 0h88v18H0z"/><path fill="#8a6f4e" d="M0 18h88v42H0z"/><path fill="none" stroke="#00000033" stroke-width="14" d="M-4 42h96"/><path fill="none" stroke="#8d5bc0" stroke-width="10" d="M-4 40h96"/><path fill="none" stroke="#ffffff66" stroke-width="2" d="M-4 37h96"/></svg>';
+  var RAILHOW = { line: "Click to start, click to finish. From the end of a track it carries straight on, and from the side of one it branches off.", curve: "Three clicks: the start, the way it should bend, the end. Trains need wide curves.", flow: "Carries on smoothly from the end of a track, or branches off the side of one." };
   var WAYHOW = { line: "Click to start, click to finish. Roads in its way get a bridge.", curve: "Three clicks: the start, the way it should bend, the end.", flow: "Carries on smoothly from the end of another channel." };
   var wayPic = (w) => `<svg viewBox="0 0 88 60" width="88" height="60"><path fill="${w.wall ? "#b9b6ac" : "#7fa356"}" d="M0 0h88v60H0z"/>${w.wall ? `<path stroke="#d9d3c4" stroke-width="${12 + w.hw * 9}" d="M0 30h88"/><path stroke="#2d7d9c" stroke-width="${6 + w.hw * 9}" d="M0 30h88"/>` : `<path fill="none" stroke="#dcc894" stroke-width="${9 + w.hw * 6.5}" d="M-4 36c30-22 56 14 98-12"/><path fill="none" stroke="#2d7d9c" stroke-width="${3 + w.hw * 6.5}" d="M-4 36c30-22 56 14 98-12"/>`}</svg>`;
   var roadBar = () => {
@@ -15907,6 +17254,13 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
       e.hidden = !on2;
       e.innerHTML = `<div class="seg2"><button data-a="rg" aria-pressed="${G3.road.grid}" title="Keep ends to the tile grid (G). Hold Shift to place freely.">Snap to grid</button></div>`;
       if (on2 !== void 0) tip(on2 ? LINES[on2].text + " Click to start, then click for each stretch." : "Click an oil pipeline to take it away.");
+      return;
+    }
+    if (cat === "transit") {
+      const on2 = G3.tool?.k === "road", m = ["curve", "flow"].includes(G3.road.m) ? G3.road.m : "line", lv2 = ["Tunnel", "Ground", "Bridge", "High bridge", "Highest"][G3.road.lv + 1];
+      e.hidden = !on2;
+      e.innerHTML = `<div class="seg2" role="group" aria-label="How to draw">${MODES.slice(0, 3).map(([k, n3, d, t3]) => `<button data-a="rm" data-v="${k}" aria-pressed="${m === k}" title="${t3}"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="${d}"/></svg>${n3}</button>`).join("")}</div><div class="seg2" role="group" aria-label="Height"><button data-a="rl" data-v="-1" aria-label="Lower" title="Lower (Page Down)">−</button><output>${lv2}</output><button data-a="rl" data-v="1" aria-label="Higher" title="Higher (Page Up)">+</button></div><div class="seg2"><button data-a="rg" aria-pressed="${G3.road.grid}" title="Keep ends to the tile grid (G). Hold Shift to place freely.">Snap to grid</button></div>`;
+      if (on2) tip(ROADS[G3.tool.t].text + " " + RAILHOW[m]);
       return;
     }
     if (cat === "port") {
@@ -16018,7 +17372,7 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     }
     open("insp", h + `</div><footer><button class="btn red" data-a="raze-sel">Bulldoze${s ? " and recover " + money(s.cost * 0.25) : ""}</button></footer>`);
   }
-  var PR = { road: "No street connection.", power: "No electricity.", water: "No running water.", trash: "Garbage is not being collected.", sewage: "Sewage is backing up.", workers: "Cannot find enough workers.", sad: "Close to moving out.", sea: "Ships cannot get here. The water must be wide enough, with no low bridge on the way to the open sea.", pipe: "Its oil has no way ashore. Lay an oil pipeline to a street or a works, or open a cargo harbour." };
+  var PR = { road: "No street connection.", power: "No electricity.", water: "No running water.", trash: "Garbage is not being collected.", sewage: "Sewage is backing up.", workers: "Cannot find enough workers.", sad: "Close to moving out.", sea: "Ships cannot get here. The water must be wide enough, with no low bridge on the way to the open sea.", pipe: "Its oil has no way ashore. Lay an oil pipeline to a street or a works, or open a cargo harbour.", rail: "No trains yet. Join it by track to another station, or run the track to the edge of the map.", freight: "No trains yet. Run its track to the edge of the map, where the railway joins the region." };
   var prob = (b) => b.s && b.prob === "road" ? `<p class="al">${b.net === 0 ? PR.road : "Not joined by road to the highway, so its goods can not leave."}</p>` : b.prob === "sea" && b.s && berthOf(b).why ? `<p class="al">${berthOf(b).why.replace(/\.?$/, ".")}</p>` : b.prob && PR[b.prob] ? `<p class="al">${PR[b.prob]}</p>` : b.s && (!b.pw || !b.wa) ? `<p class="al">${b.pw ? PR.water : PR.power}</p>` : "";
   function hint2(b) {
     if ((b.sc || 0) >= b.need) return "Ready. Work starts once the building is full and content.";
@@ -16437,7 +17791,7 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
   }
 
   // src/game.js
-  var pools3 = /* @__PURE__ */ new Map();
+  var pools4 = /* @__PURE__ */ new Map();
   var TINT = {
     R1: [[0.9, 0.84, 0.7], [0.8, 0.66, 0.48], [0.6, 0.7, 0.68], [0.86, 0.58, 0.4], [0.52, 0.64, 0.52], [0.9, 0.88, 0.84], [0.7, 0.42, 0.32], [0.46, 0.58, 0.7], [0.9, 0.72, 0.38], [0.72, 0.56, 0.6]],
     R2: [[0.86, 0.8, 0.68], [0.74, 0.5, 0.36], [0.6, 0.34, 0.26], [0.62, 0.68, 0.68], [0.86, 0.68, 0.46], [0.5, 0.57, 0.62], [0.82, 0.76, 0.74], [0.46, 0.32, 0.26], [0.78, 0.62, 0.5]],
@@ -16453,8 +17807,8 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
   };
   function show(b) {
     const id = modelId(b);
-    let p = pools3.get(id);
-    if (!p) pools3.set(id, p = new LodPool(R.scene, id, R.city, "b"));
+    let p = pools4.get(id);
+    if (!p) pools4.set(id, p = new LodPool(R.scene, id, R.city, "b"));
     b.pool = p;
     p.add(b);
     const t3 = b.s ? [1, 1, 1] : TINT[ZONES[b.z].k][Math.floor(b.seed * 97) % TINT[ZONES[b.z].k].length];
@@ -16571,7 +17925,7 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     G2.on = false;
     undo.length = 0;
     select(null);
-    for (const p of pools3.values()) p.clear();
+    for (const p of pools4.values()) p.clear();
     clearBlocks();
     building.clear();
     clearAgents();
@@ -16641,6 +17995,7 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     if (!u) return;
     if (u.nu) {
       undoNet(u.nu);
+      for (const [s, x, y, rot, o] of u.nu.back || []) if (!canPlace(s, x, y, rot, o) || canPlace(s, x, y, rot, o) === "Not enough money") place(s, x, y, rot, true, o);
       rp = [];
       hovD = true;
     }
@@ -16674,7 +18029,8 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     showTiles(null);
     showRoad(null);
     cost2(null);
-    if (t3?.k === "road" && t3.way === void 0 && t3.line === void 0) G2.road.m === "up" && (t3.up = true);
+    if (t3?.k === "road" && isRail(t3.t) && (G2.road.m === "up" || G2.road.m === "ring")) G2.road.m = "line";
+    else if (t3?.k === "road" && t3.way === void 0 && t3.line === void 0) G2.road.m === "up" && (t3.up = true);
     R.gridT = t3 ? t3.k === "road" || t3.k === "place" || t3.k === "land" ? 0.8 : 1 : 0;
     R.zoneT = t3 && (t3.k === "zone" || t3.k === "road" || t3.k === "place") ? 1 : 0;
     if (t3?.k === "place") {
@@ -16761,6 +18117,7 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
   var strip = (s, col, a, b) => ({ g: s.g, tw: ROADS[s.t].tw, col, a, b, h: (d) => high(s, d) });
   function roadSet(k, v) {
     const r = G2.road;
+    if (k === "m") sure = "";
     if (k === "lv") v = clamp(v, -1, 3);
     if (k === "m" && v !== r.m) rp = [];
     r[k] = v;
@@ -16939,8 +18296,15 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     rnew = false;
   }
   function roadPoint(p) {
-    const u = p.wx + HALF, v = p.wz + HALF, r = G2.road, t3 = r.m === "ring" ? r.big ? 11 : 10 : G2.tool.t, free2 = keys.has("shift"), g = r.grid && !free2;
+    const u = p.wx + HALF, v = p.wz + HALF, r = G2.road, t3 = r.m === "ring" ? r.big ? 11 : 10 : G2.tool.t, free3 = keys.has("shift"), g = r.grid && !free3;
     const deck2 = p.wy !== void 0 && p.wy > softLand(u, v, 0.5) + 0.25;
+    if (isRail(t3)) {
+      if (r.lv && !deck2) {
+        const q = snapRail(u, v, false, Math.max(0.1, softLand(u, v)) + lift(r.lv));
+        if (q.node) return q;
+      }
+      return snapRail(u, v, g, deck2 ? p.wy : softLand(u, v));
+    }
     if (r.lv && !deck2) {
       const q = snap(u, v, t3, false, Math.max(0.1, softLand(u, v)) + lift(r.lv));
       if (q.node) return q;
@@ -16950,6 +18314,17 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
   function roadPlan(b) {
     const r = G2.road, t3 = G2.tool.t, a = rp[0];
     let c = null;
+    if (isRail(t3)) {
+      if (r.m === "curve" && rp.length > 1) return planRail(a, rp[1], b, t3, r.lv);
+      const d = railHeading(a, b) || (r.m === "flow" ? null : null);
+      if (!d) return planRail(a, null, b, t3, r.lv);
+      const ex = b.x - a.x, ey = b.y - a.y, l = Math.hypot(ex, ey) || 1;
+      if (Math.abs(ex / l * d.y - ey / l * d.x) < 0.01 && ex * d.x + ey * d.y > 0) return planRail(a, null, b, t3, r.lv);
+      c = arcTo(a, d, b);
+      const o = planRail(a, c, b, t3, r.lv);
+      if (!c) o.why ||= "Trains cannot turn back on themselves";
+      return o;
+    }
     if (r.m === "curve") {
       if (rp.length < 2) return planRoad(a, null, b, t3, r.lv);
       c = rp[1];
@@ -16969,7 +18344,7 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     if (G2.tool.way !== void 0) return wayHover(p);
     const r = G2.road, t3 = G2.tool;
     rplan = null;
-    const under3 = list.filter((s) => s.k === 2).map((s) => strip(s, [0.35, 0.55, 0.95]));
+    const under3 = [...list, ...rails].filter((s) => s.k === 2).map((s) => strip(s, [0.35, 0.55, 0.95]));
     if (!p?.in) {
       showRoad(under3);
       showTiles(null);
@@ -16977,6 +18352,14 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
       return;
     }
     const u = p.wx + HALF, v = p.wz + HALF;
+    if (r.m === "lights") {
+      const n4 = nodeNear(u, v, 0.9, (q) => q.kind === "cross" && q.ctl > 0 && q.ctl < 4 && q.arms.filter((a) => a.T.b || a.end).length > 1);
+      rplan = n4 ? { lights: n4, cost: n4.ctl === 1 ? 0 : 150, why: "" } : null;
+      showRoad(under3, n4 && { x: n4.x, y: n4.y, h: n4.h, r: 0.6, col: [1, 0.85, 0.3] });
+      showTiles(null);
+      cost2(rplan?.cost ?? null, n4 ? n4.ctl === 1 ? "Click to take the traffic lights down" : "Click to put up traffic lights" : "Point at a junction", px, py2);
+      return;
+    }
     if (r.m === "up") {
       const n4 = nodeNear(u, v, 0.4, (q) => q.kind === "cross" && q.ctl > 0 && q.ctl < 4 && q.arms.filter((a) => a.T.b || a.end).length > 1);
       if (n4) {
@@ -16992,10 +18375,11 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
         cost2(null);
         return;
       }
-      const o2 = rplan = planUpgrade(hit.seg, t3.t), same = o2.why === "same";
-      showRoad([...under3, strip(o2.segs[0], same ? DIM : o2.why ? NO : OK)]);
+      const o2 = rplan = planUpgrade(hit.seg, t3.t), same = o2.why === "same", keep = o2.raze.filter((b2) => b2.s), zn = o2.raze.length - keep.length;
+      showRoad([...under3, ...o2.segs.map((s) => strip(s, same ? DIM : o2.why ? NO : keep.length ? [1, 0.7, 0.25] : OK))]);
       razeTiles(o2);
-      same ? cost2(0, "Already " + (/^[aeiou]/i.test(ROADS[t3.t].name) ? "an " : "a ") + ROADS[t3.t].name.toLowerCase(), px, py2) : cost2(o2.cost, o2.why || (o2.flip ? "Click to turn it round" : ""), px, py2);
+      const what = [zn && `${zn} building${zn > 1 ? "s" : ""} will go`, keep.length && `${[...new Set(keep.map((b2) => S[b2.s].n))].join(", ")} will be pulled down. Click twice to go ahead`].filter(Boolean).join(". ");
+      same ? cost2(0, "Already " + (/^[aeiou]/i.test(ROADS[t3.t].name) ? "an " : "a ") + ROADS[t3.t].name.toLowerCase(), px, py2) : cost2(o2.cost, o2.why || (o2.flip ? "Click to turn it round" : what), px, py2);
       return;
     }
     const b = roadPoint(p), H = b.h ?? Math.max(0, softLand(b.x, b.y)) + lift(r.lv);
@@ -17037,7 +18421,7 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
       return;
     }
     const m = G2.road.m;
-    if (m === "up" || m === "ring") {
+    if (m === "up" || m === "ring" || m === "lights") {
       roadHover(p);
       return;
     }
@@ -17050,12 +18434,20 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     if (G2.tool.way !== void 0) return wayUp(p, moved);
     const r = G2.road;
     if (!p?.in) return;
-    if (r.m === "up" || r.m === "ring") {
+    if (r.m === "up" || r.m === "ring" || r.m === "lights") {
       if (moved && touch2) return;
       roadHover(p);
       const o2 = rplan;
       if (!o2 || o2.why === "same") return;
       if (roadFail(o2)) return;
+      const keep = o2.raze?.filter((b2) => b2.s) || [], key4 = keep.map((b2) => b2.id).join() + ":" + (o2.segs?.[0]?.id ?? "");
+      if (keep.length && sure !== key4) {
+        sure = key4;
+        const names = [...new Set(keep.map((b2) => "the " + S[b2.s].n.toLowerCase()))];
+        toast(`Click again to upgrade and pull down ${names.length > 1 ? names.slice(0, -1).join(", ") + " and " + names.at(-1) : names[0]}.`, "warn", "tool");
+        return;
+      }
+      sure = "";
       finishRoad(o2, o2.lights ? toggleLights(o2.lights) : r.m === "up" ? buildUpgrade(o2) : buildRing(o2));
       return;
     }
@@ -17078,12 +18470,21 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
       return;
     }
     const drag2 = rnew && moved, to = o.segs[o.segs.length - 1];
+    if (o.rail) {
+      finishRoad(o, buildRail(o));
+      const n4 = [...net.rn.values()].find((q) => Math.hypot(q.x - to.B.p.x, q.y - to.B.p.y) < 0.2 && Math.abs(q.h - to.hb) < 0.4);
+      rp = drag2 || !n4 || n4.arms.length > 1 ? [] : [{ x: n4.x, y: n4.y, h: n4.h, node: n4, rail: 1 }];
+      rnew = false;
+      hovD = true;
+      return;
+    }
     finishRoad(o, buildRoad(o));
     const end = { x: to.B.p.x, y: to.B.p.y, h: to.hb }, n3 = [...net.n.values()].find((q) => Math.hypot(q.x - end.x, q.y - end.y) < 0.2 && Math.abs(q.h - end.h) < 0.4);
     rp = drag2 || !n3 || n3.arms.length > 1 ? [] : [{ x: n3.x, y: n3.y, h: n3.h, node: n3 }];
     rnew = false;
     hovD = true;
   }
+  var sure = "";
   function roadFail(o) {
     if (!o.why) return false;
     toast(o.why, "warn", "tool");
@@ -17111,7 +18512,7 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     }
     return !!nearest(x + 0.5, y + 0.5, 3.9, curved);
   };
-  function plan3(t3, a, b, flip) {
+  function plan4(t3, a, b, flip2) {
     const o = { list: [], cost: 0, why: "", show: [] };
     if (t3.k === "zone") {
       const c = t3.z ? ZC[t3.z] : [1, 0.5, 0.4];
@@ -17258,7 +18659,7 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
   function landStroke(t3, b, dt) {
     if ((landT -= dt) > 0) return;
     landT = 0.11;
-    const o = plan3(t3, b, b);
+    const o = plan4(t3, b, b);
     if (!o.list.length || o.poor) return;
     pay(o.cost, "Construction");
     if (t3.m === "tree") {
@@ -17321,16 +18722,16 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
       if (!best || !a.why) best = a;
       if (!a.why) break;
     }
-    const at3 = best || { x: Math.round(p.wx + HALF - c.w / 2), y: Math.round(p.wz + HALF - c.d / 2), r: 0, w: c.w, d: c.d };
-    if (!best) at3.why = fits(at3.x, at3.y, at3.w, at3.d) || "Its back must stand on open waterfront";
-    G2.gp = at3;
+    const at4 = best || { x: Math.round(p.wx + HALF - c.w / 2), y: Math.round(p.wz + HALF - c.d / 2), r: 0, w: c.w, d: c.d };
+    if (!best) at4.why = fits(at4.x, at4.y, at4.w, at4.d) || "Its back must stand on open waterfront";
+    G2.gp = at4;
     const L2 = [];
-    for (let y = at3.y; y < at3.y + at3.d; y++) for (let x = at3.x; x < at3.x + at3.w; x++) L2.push([x, y, at3.why ? NO : OK]);
+    for (let y = at4.y; y < at4.y + at4.d; y++) for (let x = at4.x; x < at4.x + at4.w; x++) L2.push([x, y, at4.why ? NO : OK]);
     showTiles(L2);
-    if (best?.o) showRoad([], { x: best.o.x, y: best.o.y, h: 0.06, r: 0.55, col: at3.why ? NO : [0.3, 0.7, 1] });
+    if (best?.o) showRoad([], { x: best.o.x, y: best.o.y, h: 0.06, r: 0.55, col: at4.why ? NO : [0.3, 0.7, 1] });
     else showRoad(null);
-    ghost("S_" + s, at3.x + at3.w / 2 - HALF, Math.max(0.1, lotHeight(at3.x, at3.y, at3.w, at3.d)), at3.y + at3.d / 2 - HALF, at3.r * Math.PI / 2, !at3.why);
-    cost2(c.cost, at3.why || "", px, py2);
+    ghost("S_" + s, at4.x + at4.w / 2 - HALF, Math.max(0.1, lotHeight(at4.x, at4.y, at4.w, at4.d)), at4.y + at4.d / 2 - HALF, at4.r * Math.PI / 2, !at4.why);
+    cost2(c.cost, at4.why || "", px, py2);
   }
   function ghostAt(p) {
     const t3 = G2.tool, c = S[t3.s];
@@ -17547,7 +18948,7 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
       if (drag) {
         if (t3?.k === "land") {
           if (drag.uh) pushUndo({ h: [...drag.uh], cost: drag.uc });
-        } else if (e.type !== "pointercancel") commit(t3, plan3(t3, drag.a, drag.b, e.shiftKey));
+        } else if (e.type !== "pointercancel") commit(t3, plan4(t3, drag.a, drag.b, e.shiftKey));
         drag = null;
         showTiles(null);
         showRoad(null);
@@ -17576,7 +18977,7 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
       if (t3?.k === "area") {
         const p2 = pick(e.clientX, e.clientY);
         if (p2?.in) {
-          const o = plan3(t3, p2, p2);
+          const o = plan4(t3, p2, p2);
           if (touch2 && G2.areaPick !== o.area) {
             G2.areaPick = o.area;
             showTiles(o.show);
@@ -17693,7 +19094,7 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
         const p = pick(px, py2);
         if (p?.in) {
           landStroke(t3, p, dt);
-          showTiles(plan3(t3, p, p).show);
+          showTiles(plan4(t3, p, p).show);
           cost2(null);
         }
         return;
@@ -17701,7 +19102,7 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
       const key22 = drag.b.x + "," + drag.b.y + keys.has("shift");
       if (key22 !== drag.key) {
         drag.key = key22;
-        const o = plan3(t3, drag.a, drag.b, keys.has("shift"));
+        const o = plan4(t3, drag.a, drag.b, keys.has("shift"));
         showTiles(o.show);
         showRoad(o.lanes);
         cost2(o.cost, o.why, px, py2, o.list.length);
@@ -17714,7 +19115,7 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     if (!hov) return;
     if (t3.k === "place") ghostAt(hov);
     else if (hov.in) {
-      const o = plan3(t3, hov, hov);
+      const o = plan4(t3, hov, hov);
       showTiles(o.show.length ? o.show : o.lanes?.length ? null : [[hov.x, hov.y, NO]]);
       showRoad(o.lanes);
       cost2(o.cost, o.why, px, py2);
@@ -17759,7 +19160,11 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     ["Run a works that turns raw materials into goods", () => cnt(["furniture", "foodworks", "steel", "electronics"]), 1e4, "trade"],
     ["Put boats on the water: a fishing harbour, or two ferry stops", () => Math.max(cnt("fishery"), ferryLines([...C2.b.values()].filter((b) => b.s === "ferry" && b.bt >= 1)).length), 4e3, "port"],
     ["Open a cargo harbour and trade by sea", () => W.gen?.type === "desert" || W.gen?.type === "lake" || W.map === "lake" ? 1 : cnt("harbour"), 12e3, "port"],
-    ["Strike oil: drill an oil well over a dark patch in the Underground view", () => cnt("oilwell") + cnt("oilrig"), 9e3, "trade"]
+    ["Strike oil: drill an oil well over a dark patch in the Underground view", () => cnt("oilwell") + cnt("oilrig"), 9e3, "trade"],
+    ["Open a railway: two stations joined by track", () => {
+      const B = [...C2.b.values()].filter((b) => b.s && S[b.s].stop).map((b) => (b.st = S[b.s].stop, b)), ok = railed(B).ok;
+      return B.filter((b) => b.s === "station" && ok.has(b.id)).length / 2;
+    }, 15e3, "transit"]
   ];
   function goals() {
     const g = GOALS[C2.goal];
@@ -17863,7 +19268,7 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     }
     P2.lock?.();
   }
-  function step22(dt, draw3 = true) {
+  function step22(dt, draw4 = true) {
     const sp = G2.speed, st = P2.on;
     let days = 0, cars3 = false;
     if (G2.on) {
@@ -17895,7 +19300,7 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     }
     if (P2.on) update2(dt);
     else camUpdate(dt);
-    if (draw3) frame(dt);
+    if (draw4) frame(dt);
     else U.uTime.value += dt;
     thumbStep();
     if (G2.on) {
@@ -17941,7 +19346,7 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
   function leaveTitle() {
     G2.title = false;
   }
-  function run() {
+  function run2() {
     last3 = performance.now();
     requestAnimationFrame(loop);
   }
@@ -17973,10 +19378,10 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
       if (data?.save) await loadCity(data.save).catch(() => titleScene());
       else await titleScene();
       window.__cat = S;
-      window.__g = { Nav: nav_exports, Ships: ships_exports, Net: net_exports, Lay: lay_exports, Tr: traffic_exports, C: city_exports, Street: street_exports, X: render_exports, Ag: agents_exports, Game: game_exports, Sim: city_exports, R, UI: ui_exports, W, Save: save_exports, L, compare, flush };
+      window.__g = { Nav: nav_exports, Ships: ships_exports, Net: net_exports, Lay: lay_exports, Rail: rail_exports, Trains: trains_exports, Tr: traffic_exports, C: city_exports, Street: street_exports, X: render_exports, Ag: agents_exports, Game: game_exports, Sim: city_exports, R, UI: ui_exports, W, Save: save_exports, L, compare, flush };
       initPerf();
       if (location.search.includes("hold")) G2.hold = true;
-      run();
+      run2();
       await wait2();
       await wait2();
       document.body.classList.add("ready");

@@ -5,10 +5,11 @@ import { SIZES } from "./land.js";
 import { W, generate, refreshTiles } from "./world.js";
 import { C2, dirty, newDeal, newEco, reset } from "./city.js";
 import { S } from "./catalog.js";
+import { rails } from "./rail.js";
 import { settleIn } from "./econ.js";
 import { prime } from "./sim.js";
 import { KEYS2, edits, unrle } from "./save.js";
-import { fromTiles, list, refreshNet, levelLand, mend, settle, uncover, unpackNet } from "./net.js";
+import { cover, fromTiles, list, refreshNet, levelLand, mend, settle, uncover, unpackNet } from "./net.js";
 
 const raise = (i, h) => {
   W.H[i] = h;
@@ -49,7 +50,7 @@ function unpack(s, add) {
       levelLand(list.filter((q) => F.has(q.id)), raise);
     }
     refreshNet();
-    uncover(list, raise); // cities saved by the first version with curved roads
+    uncover([...list, ...rails], raise); // cities saved by the first version with curved roads
   } else oldRoads(s);
   refreshTiles();
   for (const k in W.ver) W.ver[k]++;
@@ -59,6 +60,8 @@ function unpack(s, add) {
     const free = q[14] === 1 || q[2] % 1 !== 0 || q[3] % 1 !== 0, odd = !free && q[4] % 2;
     add({ id: q[0], ...svc ? { s: p[1] } : { z: q[1] }, x: q[2], y: q[3], rot: q[4], lv: q[5], v: q[6], pop: q[7], job: q[8], hap: q[9], ab: q[10], bt: q[11], w: q[12], d: q[13], o: free ? 1 : 0, fw: odd ? q[13] : q[12], fd: odd ? q[12] : q[13] });
   }
+  // ground that has sunk to the roof of a tunnel (after the buildings, which keep theirs)
+  if (s.net && cover([...list, ...rails], raise)) refreshTiles();
   dirty.net = dirty.cov = dirty.lots = true;
   prime();
 }

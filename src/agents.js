@@ -1,4 +1,5 @@
 // Brightwater: agents.js
+import { clearTrains, runTrains } from "./trains.js";
 import { HALF, clamp, lerp } from "./util.js";
 import { ground } from "./world.js";
 import { net, route } from "./net.js";
@@ -182,7 +183,7 @@ function iconAtlas() {
   return t;
 }
 
-var ICON = { power: 0, water: 1, road: 2, trash: 3, sad: 4, fire: 5, left: 6, sewage: 7, workers: 8, sea: 1, pipe: 1 };
+var ICON = { power: 0, water: 1, road: 2, trash: 3, sad: 4, fire: 5, left: 6, sewage: 7, workers: 8, sea: 1, pipe: 1, rail: 2, freight: 2 };
 
 function emit(x, y, z, o) {
   if (parts.length < PMAX) parts.push({ x, y, z, vx: o.vx || 0, vy: o.vy ?? 0.5, vz: o.vz || 0, s: o.s || 0.1, g: o.g || 0.2, l: o.l || 3, t: 0, c: o.c ?? 0.8, b: o.b ?? 0, a: o.a ?? 0.35, k: o.k || 0 });
@@ -205,6 +206,7 @@ function clearAgents() {
   clearTraffic();
   A.planes.length = parts.length = 0;
   clearShips();
+  clearTrains();
   events.length = 0;
   rotors.clear();
   cranes.clear();
@@ -679,6 +681,7 @@ function agents(dt, sim, height2, get) {
     doCranes();
   }
   ships(sim ? sp : 0, Math.min(dt, 0.05), emit);
+  runTrains(sim ? sp : 0, Math.min(dt, 0.05));
   spin();
   signals(dt);
   particles(Math.min(dt, 0.05) * (sim ? 1 : 0.3));

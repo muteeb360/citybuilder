@@ -7,6 +7,8 @@ import { initPerf } from "./perf.js";
 import * as render_exports from "./render.js";
 import * as net_exports from "./net.js";
 import * as lay_exports from "./lay.js";
+import * as rail_exports from "./rail.js";
+import * as trains_exports from "./trains.js";
 import * as traffic_exports from "./traffic.js";
 import * as city_exports from "./city.js";
 import { R, init } from "./render.js";
@@ -50,7 +52,7 @@ async function boot(data) {
     if (data?.save) await loadCity(data.save).catch(() => titleScene());
     else await titleScene();
     window.__cat = S;
-    window.__g = { Nav: nav_exports, Ships: ships_exports, Net: net_exports, Lay: lay_exports, Tr: traffic_exports, C: city_exports, Street: street_exports, X: render_exports, Ag: agents_exports, Game: game_exports, Sim: sim_exports, R, UI: ui_exports, W, Save: save_exports, L, compare, flush };
+    window.__g = { Nav: nav_exports, Ships: ships_exports, Net: net_exports, Lay: lay_exports, Rail: rail_exports, Trains: trains_exports, Tr: traffic_exports, C: city_exports, Street: street_exports, X: render_exports, Ag: agents_exports, Game: game_exports, Sim: sim_exports, R, UI: ui_exports, W, Save: save_exports, L, compare, flush };
     initPerf();
     if (location.search.includes("hold")) G2.hold = true;
     run();

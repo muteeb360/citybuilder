@@ -14,8 +14,13 @@ export const ROADS = [
   { id: 8, name: "Ramp", cost: 90, up: 0.7, cap: 1500, sp: 1.6, hw: 0.17, tw: 0.25, f: 1, b: 0, med: 0, cls: 2, zone: 0, util: 1, text: "One lane, one way. Links highways and flyovers to the streets below." },
   { id: 9, name: "One-way highway", cost: 210, up: 1.4, cap: 4100, sp: 2.8, hw: 0.4, tw: 0.48, f: 3, b: 0, med: 0, cls: 3, zone: 0, util: 1, lvl: 3, text: "Three fast lanes in one direction. Build two side by side, with ramps for exits." },
   { id: 10, name: "Roundabout", cost: 120, up: 0.9, cap: 1300, sp: 0.95, hw: 0.2, tw: 0.36, f: 1, b: 0, med: 0, cls: 2, walk: 1, zone: 0, util: 1, hide: 1, text: "" },
-  { id: 11, name: "Large roundabout", cost: 170, up: 1.3, cap: 2400, sp: 1.1, hw: 0.3, tw: 0.46, f: 2, b: 0, med: 0, cls: 2, walk: 1, zone: 0, util: 1, hide: 1, text: "" }
+  { id: 11, name: "Large roundabout", cost: 170, up: 1.3, cap: 2400, sp: 1.1, hw: 0.3, tw: 0.46, f: 2, b: 0, med: 0, cls: 2, walk: 1, zone: 0, util: 1, hide: 1, text: "" },
+  // railways: a network of their own (rail.js). gauge: half the distance between the rails; rmin: tightest curve.
+  { id: 12, name: "Railway", rail: 1, tracks: 1, cost: 150, up: 0.9, cap: 0, sp: 3, hw: 0.26, tw: 0.4, f: 0, b: 0, med: 0, cls: 0, zone: 0, util: 0, hide: 1, gauge: 0.1, rmin: 3.5, text: "A single track. Trains pass each other at stations." },
+  { id: 13, name: "Double track", rail: 1, tracks: 2, cost: 260, up: 1.5, cap: 0, sp: 3.4, hw: 0.5, tw: 0.66, f: 0, b: 0, med: 0, cls: 0, zone: 0, util: 0, hide: 1, gauge: 0.1, rmin: 4.5, lvl: 3, text: "Two tracks side by side: trains run both ways at once, at higher speed." }
 ];
+// the middle of each track, from the middle of the railway
+export const trackOff = (T) => T.tracks > 1 ? [-0.24, 0.24] : [0];
 
 // How far lane i is from the centre line, to the right of its own direction. Lane 0 is the one nearest the middle.
 export function laneOff(T, i) {

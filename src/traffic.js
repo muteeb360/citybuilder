@@ -4,7 +4,7 @@
 // door on the pavements and cross at junctions.
 import { HALF, clamp, hash2, lerp } from "./util.js";
 import { ROADS, laneOff } from "./roadinfo.js";
-import { along, gate, high, list, net, pointAt, roadAt, route } from "./net.js";
+import { along, gate, high, list, net, pointAt, roadAt, route, slow } from "./net.js";
 import { CURB } from "./roads.js";
 import { U } from "./mats.js";
 import { R } from "./render.js";
@@ -166,7 +166,7 @@ export function addCar(codes, from, to, kind, extra) {
     for (const [n, w] of KINDS) if ((r -= w) < 0) return n;
     return "sedan";
   })());
-  const r = legs(codes), l = r[0], p = getPool(k), c = { r, i: 0, u: l.d ? l.s.g.L - from.p : from.p, v: 0, lane: 0, lat: 0, k, pool: p, s: 0, wait: 0, len: LEN[k] || 0.34, from, to, go: null, j: null, out: from.out ? 1 : 0, in: 0, tl: r[r.length - 1], ...extra };
+  const r = legs(codes), l = r[0], p = getPool(k), c = { r, i: 0, u: l.d ? l.s.g.L - from.p : from.p, v: 0, lane: 0, lat: 0, k, pool: p, s: 0, wait: 0, sq: 0, len: LEN[k] || 0.34, from, to, go: null, j: null, out: from.out ? 1 : 0, in: 0, tl: r[r.length - 1], ...extra };
   c.lane = c.want = lanesOf(l.s, l.d) - 1;
   if (from.out) c.lane = Math.random() * lanesOf(l.s, l.d) | 0;
   c.lat = laneOff(ROADS[l.s.t], c.lane);
@@ -204,7 +204,7 @@ function remap() {
     }
     const at = c.x === undefined ? null : roadAt(c.x + HALF, c.z + HALF, c.y, 0.1);
     if (at && end) {
-      const o = along(at.seg.g, at.s), d = o.tx * Math.sin(c.h) + o.ty * Math.cos(c.h) < 0 && ROADS[at.seg.t].b ? 1 : 0, w = route({ s: at.seg, p: at.s, side: 0, d }, end);
+      const o = along(at.seg.g, at.s), d = o.tx * Math.sin(c.h) + o.ty * Math.cos(c.h) < 0 && ROADS[at.seg.t].b ? 1 : 0, w = route({ s: at.seg, p: at.s, side: 0, d }, end, 2);
       if (w) {
         c.r = legs(w);
         c.i = 0;
@@ -336,6 +336,44 @@ function bendSpeed(s) {
   return s.vb;
 }
 
+// Queues as they are now: cars that crawl or stand make that road slower in the routes other cars pick (s.lv)
+const qn = new Map();
+function queues(dt) {
+  qn.clear();
+  for (const c of A.cars) if (!c.j && c.out >= 1 && !c.in && c.v < 0.3) {
+    const l = c.r[c.i], k = l.s.i * 2 + l.d;
+    qn.set(k, (qn.get(k) || 0) + 1);
+  }
+  const f = Math.min(1, dt * 0.25);
+  for (const s of list) {
+    const e = s.lv ||= [0, 0];
+    for (const d of [0, 1]) {
+      const n = qn.get(s.i * 2 + d) || 0, want = n ? Math.min(6, n * 1.6 / Math.max(1, lanesOf(s, d)) / Math.max(0.5, s.g.L)) : 0;
+      e[d] += (want - e[d]) * f;
+    }
+  }
+}
+
+// what is left of a trip, in time
+const timeLeft = (r, i, u) => {
+  let k = 0;
+  for (let j = i; j < r.length; j++) k += (j === i ? Math.max(0, endOf(r[j]) - u) : r[j].s.g.L) * slow(r[j].s, r[j].d, 2) + 0.3;
+  return k;
+};
+function reroute(c) {
+  const l = c.r[c.i], end = c.to;
+  if (!end?.s || end.s.i === undefined || list[end.s.i] !== end.s) return;
+  const w = route({ s: l.s, p: l.d ? l.s.g.L - c.u : c.u, side: 0, d: l.d }, end, 2);
+  if (!w || list[w[0] >> 1] !== l.s) return;
+  const R = legs(w);
+  if (timeLeft(R, 0, c.u) < timeLeft(c.r, c.i, c.u) * 0.85 - 0.3) {
+    c.r = R;
+    c.i = 0;
+    c.tl = R[R.length - 1];
+    plan(c);
+  }
+}
+
 export function cars(dt) {
   if (T.ver !== net.ver) remap();
   spawn(dt);
@@ -363,10 +401,18 @@ export function cars(dt) {
     a.sort((p, q) => q.u - p.u);
     for (let i = 0; i < a.length; i++) if (a[i].lane === k % 4) a[i].li = i;
   }
+  queues(dt);
+  let budget = 8; // new routes worked out this frame
   const night = U.uNight.value > 0.02, ha = A.headGlow.instanceMatrix.array, now = performance.now();
   let hg = 0;
   for (let q = A.cars.length - 1; q >= 0; q--) {
-    const c = A.cars[q], l = c.r[c.i], TT = ROADS[l.s.t], last = c.i === c.r.length - 1;
+    const c = A.cars[q];
+    // stuck or crawling: is there a quicker way from here, now that the queues are known?
+    if (!c.j && !c.go && c.out >= 1 && !c.in && c.i < c.r.length - 1 && (c.rr = (c.rr ?? 1 + Math.random() * 3) - dt) < 0) {
+      c.rr = 2.5 + Math.random() * 2.5;
+      if ((c.v < ROADS[c.r[c.i].s.t].sp * 0.4 || c.wait > 1.5) && budget-- > 0) reroute(c);
+    }
+    const l = c.r[c.i], TT = ROADS[l.s.t], last = c.i === c.r.length - 1;
     let vmax = (c.j ? Math.min(c.j.c.v, TT.sp * 0.9) : Math.min(TT.sp * 0.9, bendSpeed(l.s))) * (c.em ? 1.4 : 1) * (c.k === "truck" || c.k === "bus" || c.k === "garbage" ? 0.85 : 1), gap = 9;
     const front = c.u + c.len / 2;
     if (c.out < 1 && !c.from.out) {
@@ -452,6 +498,11 @@ export function cars(dt) {
           continue;
         }
       }
+      // a level crossing with its barriers down
+      if (l.s.xs) for (const x of l.s.xs) if (x.shut) {
+        const X = (l.d ? l.s.g.L - x.sd : x.sd) - x.tw - 0.14;
+        if (X - front > -0.12) gap = Math.min(gap, Math.max(0, X - front));
+      }
       shift(c, l, gap, dt);
     }
     if (c.em) gap = 9; // sirens on: straight down the middle
@@ -487,10 +538,14 @@ export function cars(dt) {
     c.v = Math.max(0, c.v);
     if (c.v < 0.04) {
       c.wait += dt;
-      if (c.wait > 45) {
-        // hopelessly stuck: squeeze through
+      if (c.wait > 30) {
+        // hopelessly stuck: squeeze through, and after a few tries give up the trip
         c.late = 1.5;
         c.wait = 10;
+        if (++c.sq > 3) {
+          kill(q);
+          continue;
+        }
       }
     } else if (c.v > 0.15) c.wait = 0;
     c.s = Math.min(1, c.s + dt * 2);
@@ -648,7 +703,7 @@ function spawn(dt) {
     const [a, b, k] = pick(T.trips), from = endpoint(a), to = endpoint(b);
     if (!from || !to) continue;
     if (from.out && [0, 1, 2].some((l) => laneList(from.s, 0, l).some((o) => o.u < 0.9))) continue;
-    const r = route(from, to);
+    const r = route(from, to, 2);
     if (!r) continue;
     const c = addCar(r, from, to, k, { toId: b });
     if (!full) continue;

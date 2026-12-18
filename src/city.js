@@ -4,6 +4,7 @@
 import { N, clamp, hash2, idx, inMap, lerp, onSize, AN } from "./util.js";
 import { W, corner, lotHeight, nearWater, owned } from "./world.js";
 import { LINES, ROADS, WAYS } from "./roadinfo.js";
+import { stationTrack } from "./rail.js";
 import { dockAt, sideOf } from "./nav.js";
 import { GOODS, POLICIES, S, ZONES } from "./catalog.js";
 import { along, around, land, list, nearest, net, project, walled, wayShape } from "./net.js";
@@ -118,6 +119,10 @@ function canPlace(s, x, y, rot, o) {
     if (p.why) return p.why;
   }
   if (c.shore && !nearWater(Math.floor(x), Math.floor(y), Math.ceil(w), Math.ceil(d), o ? 2 : 1)) return "Must touch a shore";
+  if (c.stop) {
+    if (o) return "A station must stand square to a straight street";
+    if (!stationTrack(x, y, w, d, rot)) return "Needs a straight track along its back";
+  }
   if (c.dock) {
     if (o) return "Harbours must stand square to the water";
     const a = dockAt(s, x, y, w, d, sideOf(rot));
@@ -407,6 +412,7 @@ function monthly(ahead) {
     else o.O += b.job * tax.O * (0.23 + b.lv * 0.032) * inO;
   }
   for (const s of list) if (!s.hwy) o.roads -= ROADS[s.t].up * s.g.L * [1, 2.5, 3.5][s.k] * fund.roads / 100;
+  for (const s of net.rs.values()) o.transit -= ROADS[s.t].up * (s.g?.L || 0) * [1, 2.5, 3.5][s.k] * fund.transit / 100;
   for (const c of net.cn) if (walled(c)) o.port -= wayShape(c).L * WAYS[c.t].cost * 0.006; // quays need care
   for (const l of net.li) o[{ power: "power", water: "water", sewer: "water", oil: "trade" }[LINES[l.t].m]] -= Math.hypot(l.x1 - l.x0, l.y1 - l.y0) * LINES[l.t].up;
   for (const k in POLICIES) o.policy -= C2.pop * POLICIES[k].per * pol(k);

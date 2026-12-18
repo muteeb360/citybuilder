@@ -9,6 +9,7 @@ import { S } from "./catalog.js";
 import { C2, afford, at, box, boxDist, clash, dirty, frees, removeB, runsInto } from "./city.js";
 import { BED, DEEP, LEVEL, LIFT, OVERWATER, addNode, addSeg, along, around, channel, curveTable, derive, dropSeg, fillet, high, land, levelLand, list, nearest, net, nodeNear, packNet, param, piece, project, refreshNet, roomToMerge, round, softLand, splitSeg, turnTo, unpackNet, walled, wayShape } from "./net.js";
 import { edits } from "./save.js";
+import { addRail, addRailNode, aroundRail, cuts, dropRail, isRail, nearestRail, railNodeNear, rails, shapeRail, splitRail } from "./rail.js";
 
 const GRADE = 0.2, MAXG = 0.24;
 export const lift = (l) => l < 0 ? l * DEEP : l * LEVEL;
@@ -243,14 +244,35 @@ export function planRoad(a, c, b, t, lv) {
       if (joined(q)) for (const e of [1, -1]) fix.push(...hold(i, e, q.h).filter((z) => !fix.some((y) => y.i === z.i)));
     } else if (Math.abs(dh) < 0.44) fix.push({ i, h: q.h + Math.sign(dh) * 0.45 });
   }
+  // railways: across on the level, or over or under with room to spare
+  const XT = crossings(g, aroundRail);
+  for (const q of XT) {
+    const i = clamp(Math.round(q.d / ds), 1, n - 1), dh = h[i] - q.h;
+    if (Math.abs(dh) < 0.28 && q.s.k === 0) {
+      q.level = 1;
+      fix.push({ i, h: q.h });
+    } else if (Math.abs(dh) < 0.44) fix.push({ i, h: q.h + Math.sign(dh || 1) * 0.45 });
+  }
   if (joins.length || fix.length) h = profile();
   for (const q of X) if (!joins.includes(q) && Math.abs(h[clamp(Math.round(q.d / ds), 0, n)] - q.h) < 0.4) bad("Not enough room to pass over or under that road");
+  for (const q of XT) {
+    const v = h[clamp(Math.round(q.d / ds), 0, n)];
+    if (!q.level) {
+      if (Math.abs(v - q.h) < 0.4) bad("Not enough room to pass over or under the railway");
+      continue;
+    }
+    if (Math.abs(v - q.h) > 0.05) bad("Not enough room to pass over or under the railway");
+    if (q.sin < 0.5) bad("A level crossing needs the road to cross at a wider angle");
+    // not where this road meets another
+    if ([a, b, ...joins].some((z) => z.h !== undefined && Math.hypot(z.x - q.x, z.y - q.y) < 1.3 && (z.seg || z.node?.arms.length > 1 || z.s?.g))) bad("A level crossing cannot be at a junction");
+  }
   const hAt = (d) => {
     const f = clamp(d / ds, 0, n), i = Math.min(n - 1, f | 0);
     return lerp(h[i], h[i + 1], f - i);
   };
   // bridge, ground or tunnel
   const kind = h.map((v, i) => sea[i] ? v > 0.2 ? 1 : v < -0.6 ? 2 : 0 : v - gr[i] > 0.25 ? 1 : gr[i] - v > 0.46 ? 2 : 0);
+  for (const q of XT) if (q.level && kind[clamp(Math.round(q.d / ds), 0, n)]) bad("Not enough room to pass over or under the railway");
   const runs = [];
   for (let i = 0; i <= n; i++) if (!runs.length || runs[runs.length - 1].k !== kind[i]) runs.push({ k: kind[i], a: i, b: i });
   else runs[runs.length - 1].b = i;
@@ -323,6 +345,11 @@ export function planRoad(a, c, b, t, lv) {
       const e = along(s.g, q.s);
       if (Math.abs(e.tx * p.ty - e.ty * p.tx) < 0.5) bad("There is already a road here. Use Upgrade to change it.");
     }
+    for (const s of aroundRail(p.x, p.y, 1.2)) {
+      const q = project(s.g, p.x, p.y);
+      if (q.d > (T.tw + ROADS[s.t].tw) * 0.9 || Math.abs(high(s, q.s) - hh) > 0.36) continue;
+      if (!XT.some((z) => Math.hypot(z.x - p.x, z.y - p.y) < (T.tw + ROADS[s.t].tw) / Math.max(0.3, z.sin) + 0.3)) bad("The railway is in the way");
+    }
   }
   for (const [q, d] of [[a, 0], [b, L]]) if (q.h === undefined) {
     const e = nearest(q.x, q.y, 2, (s) => Math.abs(high(s, project(s.g, q.x, q.y).s) - hAt(d)) < 0.36 && project(s.g, q.x, q.y).d < T.tw + ROADS[s.t].tw - 0.1);
@@ -338,7 +365,8 @@ export function planRoad(a, c, b, t, lv) {
   return o;
 }
 
-function inTheWay(o, test) {
+// keep: special buildings in the way go too, instead of stopping the plan
+function inTheWay(o, test, keep) {
   const hit = new Set(), p = {};
   if (test) for (const b of C2.b.values()) test(b) && hit.add(b);
   for (const s of o.segs) if (s.k < 2) {
@@ -350,8 +378,8 @@ function inTheWay(o, test) {
     for (const b of [...[...seen].map((i) => C2.b.get(i)), ...frees]) if (b && !hit.has(b) && runsInto(s.g, tw, box(b))) hit.add(b);
   }
   o.raze = [...hit];
-  const keep = o.raze.find((b) => b.s);
-  if (keep) o.why ||= S[keep.s].n + " is in the way";
+  const big = o.raze.find((b) => b.s);
+  if (big && !keep) o.why ||= S[big.s].n + " is in the way";
 }
 
 // ---- changing the network ----
@@ -362,7 +390,7 @@ export function applyNet(u, fresh) {
   roomToMerge(fresh);
   round();
   derive();
-  const F = list.filter((s) => fresh.has(s.id));
+  const F = [...list, ...rails].filter((s) => fresh.has(s.id));
   const roof = new Map();
   for (const b of C2.b.values()) for (const i of b.cells) for (const [a, c] of [[0, 0], [1, 0], [0, 1], [1, 1]]) roof.set((i / N + c | 0) * 1e3 + i % N + a, b.h - 0.03);
   const n = levelLand(F, (i, h) => {
@@ -381,6 +409,7 @@ export function applyNet(u, fresh) {
     gone++;
   }
   for (let i = 0; i < N * N; i++) if (W.road[i] || W.over[i] || W.wire[i]) W.zone[i] = W.tree[i] = 0;
+  for (const s of rails) for (const i of s.clear) W.tree[i] = 0;
   W.ver.zone++;
   W.ver.tree++;
   dirty.net = dirty.cov = dirty.lots = true;
@@ -544,20 +573,44 @@ const ringOf = (s) => {
 };
 
 // ---- upgrade ----
+// The whole stretch of the same road between junctions changes at once.
+function stretch(s) {
+  const out = [s], seen = new Set([s.id]);
+  for (const id of [s.a, s.b]) {
+    let n = net.n.get(id), cur = s;
+    while (n && n.arms.length === 2) {
+      const a = n.arms.find((q) => q.s !== cur);
+      if (!a || seen.has(a.s.id) || a.s.t !== s.t || a.s.hwy || a.s.ring) break;
+      // a one-way road must carry on the same way to belong
+      if (!ROADS[s.t].b && (a.s.a === n.id) !== (cur.b === n.id)) break;
+      seen.add(a.s.id);
+      out.push(a.s);
+      cur = a.s;
+      n = net.n.get(a.s.a === n.id ? a.s.b : a.s.a);
+    }
+  }
+  return out;
+}
+
 export function planUpgrade(s, t) {
-  const T = ROADS[t], O = ROADS[s.t], o = { up: s, t, segs: [{ ...s, t }], raze: [], why: "", cost: 0, flip: s.t === t && !T.b };
+  const T = ROADS[t], O = ROADS[s.t], run = s.hwy || s.ring ? [s] : stretch(s), o = { up: s, run, t, segs: run.map((q) => ({ ...q, t })), raze: [], why: "", cost: 0, flip: s.t === t && !T.b };
+  const L = run.reduce((n, q) => n + q.g.L * PRICE[q.k], 0), mine = new Set(run.flatMap((q) => [q.a, q.b]));
   if (s.hwy) o.why = "The regional highway stays";
   else if (s.ring) o.why = "Place a larger roundabout instead";
   else if (s.t === t && !o.flip) o.why = "same";
   else if (o.flip) o.cost = 10;
-  else o.cost = Math.round(Math.max(T.cost * 0.1, T.cost - O.cost * 0.5) * s.g.L * PRICE[s.k]);
+  else o.cost = Math.round(Math.max(T.cost * 0.1, T.cost - O.cost * 0.5) * L);
   if (T.tw > O.tw && !o.why) {
-    inTheWay(o);
-    for (let d = 0; d <= s.g.L; d += 0.5) {
-      const p = along(s.g, d);
-      for (const q of around(p.x, p.y, 1.5)) if (q !== s && q.a !== s.a && q.a !== s.b && q.b !== s.a && q.b !== s.b) {
+    inTheWay(o, null, true);
+    for (const q0 of run) for (let d = 0; d <= q0.g.L; d += 0.5) {
+      const p = along(q0.g, d);
+      for (const q of around(p.x, p.y, 1.5)) if (!run.includes(q) && !mine.has(q.a) && !mine.has(q.b)) {
         const e = project(q.g, p.x, p.y);
-        if (e.d < (T.tw + ROADS[q.t].tw) * 0.86 && Math.abs(high(q, e.s) - high(s, d)) < 0.36) o.why ||= "Another road is too close";
+        if (e.d < (T.tw + ROADS[q.t].tw) * 0.86 && Math.abs(high(q, e.s) - high(q0, d)) < 0.36) o.why ||= "Another road is too close";
+      }
+      for (const q of aroundRail(p.x, p.y, 1.5)) {
+        const e = project(q.g, p.x, p.y);
+        if (e.d < (T.tw + ROADS[q.t].tw) * 0.86 && Math.abs(high(q, e.s) - high(q0, d)) < 0.36 && Math.abs(along(q.g, e.s).tx * p.ty - along(q.g, e.s).ty * p.tx) < 0.5) o.why ||= "The railway is too close";
       }
     }
   }
@@ -566,11 +619,15 @@ export function planUpgrade(s, t) {
 }
 
 export function buildUpgrade(o) {
-  const u = keepUndo(), s = o.up;
-  if (o.flip) [s.a, s.b] = [s.b, s.a];
-  else s.t = o.t;
-  s.ld = [s.ld[1], s.ld[0]];
-  u.gone = applyNet(u, new Set([s.id]));
+  const u = keepUndo();
+  // special buildings that make way are put back if this is undone
+  u.back = o.raze.filter((b) => b.s).map((b) => [b.s, b.x, b.y, b.rot, b.o || 0]);
+  for (const s of o.run) {
+    if (o.flip) [s.a, s.b] = [s.b, s.a];
+    else s.t = o.t;
+    s.ld = [s.ld[1], s.ld[0]];
+  }
+  u.gone = applyNet(u, new Set(o.run.map((s) => s.id)));
   return u;
 }
 
@@ -578,7 +635,7 @@ export function buildUpgrade(o) {
 // Takes out the road inside a box of tiles. A single click on a curved road takes the whole stretch.
 export function planCut(x0, y0, x1, y1) {
   const one = x0 === x1 && y0 === y1, cut = [], inside = (p) => p.x > x0 && p.y > y0 && p.x < x1 + 1 && p.y < y1 + 1, p = {};
-  for (const s of list) {
+  for (const s of [...list, ...rails]) {
     if (s.hwy) continue;
     const n = Math.ceil(s.g.L / 0.05);
     let a = -1, runs = [];
@@ -601,6 +658,10 @@ export function planCut(x0, y0, x1, y1) {
 
 export function buildCut(cut, u = keepUndo()) {
   for (const [s, runs] of cut) {
+    if (isRail(s.t)) {
+      cutRail(s, runs);
+      continue;
+    }
     if (!net.s.has(s.id)) continue;
     if (s.ring) {
       const r = ringOf(s);
@@ -632,6 +693,31 @@ export function buildCut(cut, u = keepUndo()) {
   for (const r of net.rb) r.fresh = 0;
   u.gone = applyNet(u, new Set());
   return u;
+}
+
+function cutRail(s, runs) {
+  if (!net.rs.has(s.id)) return;
+  let cur = s, off = 0;
+  const after = (n, c) => [...net.rs.values()].find((q) => q.a === n.id && q.b === c.b);
+  for (let [a, b] of runs) {
+    a -= off;
+    b -= off;
+    if (a > 0.3) {
+      const n = splitRail(cur, a, param);
+      cur = after(n, cur);
+      off += a;
+      b -= a;
+    }
+    if (cur.g.L - b > 0.3) {
+      const n = splitRail(cur, b, param), rest = after(n, cur);
+      dropRail([...net.rs.values()].find((q) => q.a === cur.a && q.b === n.id));
+      cur = rest;
+      off += b;
+    } else {
+      dropRail(cur);
+      break;
+    }
+  }
 }
 
 export function undoNet(u) {
@@ -952,5 +1038,242 @@ export function cutLine(l) {
   const u = keepUndo();
   net.li = net.li.filter((q) => q !== l);
   u.gone = applyNet(u, new Set());
+  return u;
+}
+
+// ---- railways (rail.js) ----
+const RGRADE = 0.07, RMAXG = 0.1;
+// What the pointer means for a track: the end of a track, a spot along one, the middle of a tile, or just there.
+export function snapRail(u, v, grid, y) {
+  const level = (h) => y === undefined || Math.abs(h - y) < 0.4;
+  const n = railNodeNear(u, v, 0.62, (q) => level(q.h));
+  if (n) return { x: n.x, y: n.y, h: n.h, node: n, rail: 1 };
+  const e = nearestRail(u, v, 0.9, (s) => level(high(s, project(s.g, u, v).s)));
+  if (e) {
+    const s = e.seg, d = e.s, p = along(s.g, d);
+    for (const [id, at2] of [[s.a, 0], [s.b, s.g.L]]) if (Math.abs(d - at2) < 0.7) {
+      const q = net.rn.get(id);
+      return { x: q.x, y: q.y, h: q.h, node: q, rail: 1 };
+    }
+    return { x: p.x, y: p.y, h: high(s, d), seg: s, s: d, tx: p.tx, ty: p.ty, rail: 1 };
+  }
+  if (grid) return { x: Math.floor(u) + 0.5, y: Math.floor(v) + 0.5 };
+  return { x: u, y: v };
+}
+
+// the way a new track must leave a: straight on from a track end, or along the track it branches off
+export function railHeading(a, b) {
+  const D = a.node ? a.node.arms.map((q) => [-q.dx, -q.dy]) : a.seg ? [[a.tx, a.ty], [-a.tx, -a.ty]] : [];
+  if (!D.length || !b) return null;
+  const l = Math.hypot(b.x - a.x, b.y - a.y) || 1, e = [(b.x - a.x) / l, (b.y - a.y) / l], [x, y] = D.reduce((p, q) => q[0] * e[0] + q[1] * e[1] > p[0] * e[0] + p[1] * e[1] ? q : p);
+  return { x, y };
+}
+
+// roads or tracks a curve crosses: { d along it, s, sd along that one, h, sin of the angle }
+function crossings(g, find) {
+  const near = new Set(), out = [];
+  for (let d = 0; d <= g.L + 1; d += 1) {
+    const p = along(g, d);
+    for (const r of find(p.x, p.y, 1.2)) near.add(r);
+  }
+  for (const r of near) for (const c of cuts(g, r.g)) {
+    const e = along(g, c.a), f = along(r.g, c.b);
+    out.push({ d: c.a, s: r, sd: c.b, h: high(r, c.b), sin: Math.abs(e.tx * f.ty - e.ty * f.tx), x: e.x, y: e.y });
+  }
+  return out.sort((p, q) => p.d - q.d);
+}
+
+// a level crossing needs a road that crosses at a fair angle, away from its junctions
+function crossingOk(q, road) {
+  if (q.sin < 0.5) return "A level crossing needs the road to cross at a wider angle";
+  for (const [id, at2] of [[road.a, 0], [road.b, road.g.L]]) if (Math.abs(q.sd - at2) < 1.3 && net.n.get(id)?.arms.length > 2) return "A level crossing cannot be at a junction";
+  return "";
+}
+
+// a: start, c: control point or null, b: end, t: 12 or 13, lv: height step to run at
+export function planRail(a, c, b, t, lv) {
+  const T = ROADS[t], o = { t, rail: 1, segs: [], cost: 0, why: "", raze: [], len: 0 }, bad = (w) => {
+    o.why ||= w;
+    return o;
+  };
+  c ||= { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  const g = curveTable(a, c, b), L = g.L;
+  o.len = L;
+  o.g = g;
+  if (L < 1) return bad("Too short");
+  for (let i = 1; i <= g.m && !g.straight; i++) if (Math.abs(turnTo(Math.atan2(g.TY[i - 1], g.TX[i - 1]), Math.atan2(g.TY[i], g.TX[i]))) / (L / g.m) > 1 / T.rmin) {
+    bad("That curve is too tight for trains. Make it wider.");
+    break;
+  }
+  // ends that join tracks carry straight on from them, or branch off at a switch
+  for (const [q, dx, dy] of [[a, g.TX[0], g.TY[0]], [b, -g.TX[g.m], -g.TY[g.m]]]) if (q.rail) {
+    const arms = q.node ? q.node.arms.map((z) => [z.dx, z.dy]) : [[q.tx, q.ty], [-q.tx, -q.ty]];
+    if (q.node && q.node.arms.length > 2) bad("Three tracks already meet there");
+    if (!arms.some(([x, y]) => -(dx * x + dy * y) > Math.cos(0.33))) bad("Trains cannot turn that sharply. Join the track in line with it.");
+  }
+  const own = (q, r) => q.rail && (q.node ? r.a === q.node.id || r.b === q.node.id : r === q.seg);
+  // tunnels count too: what passes over them needs room
+  const XR = crossings(g, around), XT = crossings(g, aroundRail).filter((q) => !(q.d < 0.8 && own(a, q.s) || q.d > L - 0.8 && own(b, q.s)));
+  const X = [...XR.map((q) => ({ ...q, road: 1 })), ...XT];
+  // height along the way
+  const n = Math.max(2, Math.ceil(L / 0.4)), ds = L / n, p = {}, base = [], wet = [], sea = [], gr = [];
+  for (let i = 0; i <= n; i++) {
+    along(g, ds * i, p);
+    const w = wetAt(p.x, p.y, T.tw + 0.6), s = softLand(p.x, p.y, 2) + LIFT;
+    sea.push(w);
+    wet.push(w && lv >= 0);
+    gr.push(land(p.x, p.y));
+    base.push(lv < 0 ? w ? clamp(s + lift(lv), -1.05, -0.68) : s + lift(lv) : Math.max(s, w ? OVERWATER : -9) + lift(lv));
+  }
+  const fix = [];
+  if (a.rail) fix.push({ i: 0, h: a.h });
+  if (b.rail) fix.push({ i: n, h: b.h });
+  const profile = () => {
+    let h = base.slice();
+    const F = new Map(fix.map((q) => [q.i, q.h]));
+    for (const [i, v] of F) h[i] = v;
+    for (let k = 0; k < 60; k++) {
+      const m = h.slice();
+      for (let i = 0; i <= n; i++) if (!F.has(i)) {
+        m[i] = 0.5 * h[i] + 0.25 * ((h[i - 1] ?? h[i]) + (h[i + 1] ?? h[i]));
+        if (wet[i]) m[i] = Math.max(m[i], OVERWATER);
+        else if (sea[i]) m[i] = Math.min(m[i], -0.68);
+      }
+      h = m;
+    }
+    let fits = false;
+    for (const G of [RGRADE, RMAXG]) {
+      let ok = true;
+      const r = h.map((v, i) => {
+        let lo = -1e9, up = 1e9;
+        for (const [j, f] of F) {
+          lo = Math.max(lo, f - G * ds * Math.abs(i - j));
+          up = Math.min(up, f + G * ds * Math.abs(i - j));
+        }
+        if (lo > up + 1e-6) ok = false;
+        return clamp(v, lo, Math.max(lo, up));
+      });
+      const A = r.slice(), B = r.slice();
+      for (let i = 1; i <= n; i++) {
+        A[i] = Math.max(A[i], A[i - 1] - G * ds);
+        B[i] = Math.min(B[i], B[i - 1] + G * ds);
+      }
+      for (let i = n - 1; i >= 0; i--) {
+        A[i] = Math.max(A[i], A[i + 1] - G * ds);
+        B[i] = Math.min(B[i], B[i + 1] + G * ds);
+      }
+      h = lv < 0 ? B : A.map((v, i) => (v + B[i]) / 2);
+      fits ||= ok;
+      if (ok && !(lv < 0 && h.some((v, i) => sea[i] && v > -0.6))) return h;
+    }
+    if (!fits) bad("Too steep for trains. Make it longer.");
+    return h;
+  };
+  let h = profile();
+  for (const q of X) {
+    const i = clamp(Math.round(q.d / ds), 1, n - 1), dh = h[i] - q.h;
+    if (Math.abs(dh) < 0.28 && q.s.k === 0) {
+      q.level = 1;
+      fix.push({ i, h: q.h });
+    } else if (Math.abs(dh) < 0.44) fix.push({ i, h: q.h + Math.sign(dh || 1) * 0.45 });
+  }
+  if (fix.length) h = profile();
+  const hAt = (d) => {
+    const f = clamp(d / ds, 0, n), i = Math.min(n - 1, f | 0);
+    return lerp(h[i], h[i + 1], f - i);
+  };
+  // bridge, ground or tunnel: a railway runs on an embankment or in a cutting before it needs either
+  const kind = h.map((v, i) => sea[i] ? v > 0.2 ? 1 : v < -0.6 ? 2 : 0 : v - gr[i] > 0.75 || lv > 0 && v - gr[i] > 0.25 ? 1 : gr[i] - v > 0.85 || lv < 0 && gr[i] - v > 0.46 ? 2 : 0);
+  for (const q of X) {
+    const i = clamp(Math.round(q.d / ds), 0, n);
+    if (q.level) {
+      if (Math.abs(h[i] - q.h) > 0.05 || kind[i]) bad(q.road ? "Not enough room to pass over or under that road" : "Not enough room to pass over or under that track");
+      else if (q.road) bad(crossingOk(q, q.s));
+      else if (q.sin < 0.5) bad("Tracks can only cross each other at a wider angle");
+    } else if (Math.abs(h[i] - q.h) < 0.4) bad(q.road ? "Not enough room to pass over or under that road" : "Not enough room to pass over or under that track");
+  }
+  const runs = [];
+  for (let i = 0; i <= n; i++) if (!runs.length || runs[runs.length - 1].k !== kind[i]) runs.push({ k: kind[i], a: i, b: i });
+  else runs[runs.length - 1].b = i;
+  for (const r of runs) if (r.k === 2 && (r.b - r.a + 1) * ds < 1.2 || r.k === 0 && runs.length > 1 && (r.b - r.a + 1) * ds < 0.7 && r.a > 0 && r.b < n) r.k = r.k === 2 ? 0 : kind[Math.max(0, r.a - 1)];
+  for (const r of runs) for (let i = r.a; i <= r.b; i++) if (r.k === 0 && h[i] < 0.12) {
+    along(g, ds * i, p);
+    if (sea[i] || wetNear(p.x, p.y, T.tw + 1.6)) bad(FLOODED);
+  } else if (r.k === 0 && sea[i]) bad(FLOODED);
+  const cuts2 = [{ d: 0, at: a, h: h[0] }, { d: L, at: b, h: h[n] }];
+  for (let i = 1; i < runs.length; i++) if (runs[i].k !== runs[i - 1].k) {
+    const d = (runs[i].a - 0.5) * ds;
+    if (!cuts2.some((q) => Math.abs(q.d - d) < 0.5)) cuts2.push({ d, h: hAt(d) });
+  }
+  cuts2.sort((p2, q) => p2.d - q.d);
+  const all = [cuts2[0]];
+  for (let i = 1; i < cuts2.length; i++) {
+    const p2 = cuts2[i - 1], q = cuts2[i], m = Math.ceil((q.d - p2.d) / 5.2);
+    for (let k = 1; k < m; k++) {
+      const d = lerp(p2.d, q.d, k / m);
+      all.push({ d, h: hAt(d) });
+    }
+    all.push(q);
+  }
+  for (const q of all) {
+    q.t = param(a, c, b, g, q.d);
+    q.p = q.at || along(g, q.d);
+  }
+  for (let i = 1; i < all.length; i++) {
+    const p2 = all[i - 1], q = all[i], [, m] = piece(a, c, b, p2.t, q.t), P = p2.p, Q = q.p, C = g.straight ? { x: (P.x + Q.x) / 2, y: (P.y + Q.y) / 2 } : m;
+    const r = [0, 0, 0];
+    for (let j = 0; j <= n; j++) if (ds * j >= p2.d - 1e-6 && ds * j <= q.d + 1e-6) r[kind[j]]++;
+    const k = r[1] >= r[0] && r[1] >= r[2] && r[1] ? 1 : r[2] > r[0] ? 2 : 0, s = { A: p2, B: q, cx: C.x, cy: C.y, t, k, g: curveTable(P, C, Q), ha: p2.h, hb: q.h, trim: [0, 0] };
+    const e = Math.max(0.1, ds), sl = (d) => (hAt(Math.min(L, d + e)) - hAt(Math.max(0, d - e))) / (Math.min(L, d + e) - Math.max(0, d - e));
+    s.ma = sl(p2.d);
+    s.mb = sl(q.d);
+    s.wet = k === 1 && wet[clamp(Math.round((p2.d + q.d) / 2 / ds), 0, n)];
+    o.cost += s.g.L * T.cost * (s.wet ? SEA : PRICE[k]);
+    o.segs.push(s);
+  }
+  o.cost = Math.round(o.cost);
+  // running along a road or another track
+  for (let d = 0; d <= L; d += 0.4) {
+    along(g, d, p);
+    const hh = hAt(d);
+    // where it leaves a track at a switch it runs beside it for a while: still within that track's line there
+    const band = (q, tx, ty, w) => q.rail && Math.abs((p.x - q.x) * ty - (p.y - q.y) * tx) < w;
+    for (const [find, what] of [[around, "a road"], [aroundRail, "a track"]]) for (const s of find(p.x, p.y, 1.2)) {
+      const q = project(s.g, p.x, p.y), w = (T.tw + ROADS[s.t].tw) * 0.9 + 0.05;
+      if (what === "a track" && (d < 14 && band(a, g.TX[0], g.TY[0], w) || d > L - 14 && band(b, g.TX[g.m], g.TY[g.m], w))) continue;
+      if (q.d > (T.tw + ROADS[s.t].tw) * 0.9 || Math.abs(high(s, q.s) - hh) > 0.36) continue;
+      // beside a crossing: the piece of track or road next to the one it crosses counts too
+      if (X.some((z) => !!z.road === (what === "a road") && Math.hypot(z.x - p.x, z.y - p.y) < (T.tw + ROADS[s.t].tw) / Math.max(0.3, z.sin) + 0.3)) continue;
+      bad(`There is already ${what} here`);
+    }
+  }
+  for (let d = 0; d <= L; d += 0.4) {
+    along(g, d, p);
+    for (const r of [-T.tw * 0.9, 0, T.tw * 0.9]) if (!owned(Math.floor(p.x - p.ty * r), Math.floor(p.y + p.tx * r))) bad("You do not own this land yet");
+  }
+  inTheWay(o);
+  if (!o.why && !afford(o.cost)) bad("Not enough money");
+  return o;
+}
+
+// the rail node at a spot, splitting a track if need be
+function railNodeAt(q) {
+  const p = q.p;
+  if (p.node && net.rn.has(p.node.id)) return net.rn.get(p.node.id);
+  if (!p.rail) return null;
+  const e = p.seg && net.rs.has(p.seg.id) ? { seg: p.seg, s: p.s } : nearestRail(p.x, p.y, 0.25);
+  if (!e) return railNodeNear(p.x, p.y, 0.3);
+  shapeRail(e.seg);
+  return splitRail(e.seg, e.s, param);
+}
+
+export function buildRail(o) {
+  const u = keepUndo(), fresh = new Set(), all = [o.segs[0].A, ...o.segs.map((s) => s.B)], at2 = new Map();
+  for (const q of all) at2.set(q, railNodeAt(q) || addRailNode(q.p.x, q.p.y, q.h));
+  for (const s of o.segs) {
+    const a = at2.get(s.A), b = at2.get(s.B);
+    if (a !== b) fresh.add(addRail(a, b, s.cx, s.cy, s.t, s.k).id);
+  }
+  u.gone = applyNet(u, fresh);
   return u;
 }

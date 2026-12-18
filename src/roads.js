@@ -3,7 +3,8 @@
 // tunnels, markings, lamp and signal positions. Built block by block; an edit only rebuilds the blocks it touches.
 import { HALF, clamp, hash2, idx, inMap, lerp } from "./util.js";
 import { W } from "./world.js";
-import { ROADS, laneOff } from "./roadinfo.js";
+import { ROADS, laneOff, trackOff } from "./roadinfo.js";
+import { isRail, rails } from "./rail.js";
 import { along, around, curveTable, high, land, leads, list, net, pointAt, project } from "./net.js";
 import { cutBanks, drawQuay, quaysOf } from "./quays.js";
 import { Picked, SHADOW, V, blockAt, blocks } from "./blocks.js";
@@ -26,6 +27,7 @@ export function roadTexture() {
     }
   };
   for (let t = 1; t < ROADS.length; t++) {
+    if (ROADS[t].rail) continue;
     const T = ROADS[t], w = Math.round(2 * T.hw * PX), mid = x + PAD + w / 2, half = t === 10 || t === 11;
     g.fillStyle = T.cls > 2 ? "#5a5c5d" : T.cls ? "#525454" : "#5c5a55";
     g.fillRect(x, 0, w + 2 * PAD, TH);
@@ -263,6 +265,100 @@ function segment(s, b, o) {
   if (!T.b && s.t < 10) put(s.t === 8 ? 3 : 4, (p) => {
     for (let i = 0; i < T.f; i++) arrow(o, p, laneOff(T, i));
   });
+}
+
+// ---- railways ----
+const BALLAST = [0.2, 0.185, 0.17], SLEEPER = [0.4, 0.34, 0.28], STEEL = [0.2, 0.19, 0.18], SHINE = [0.62, 0.62, 0.64], GAUGE = 0.085;
+// one track, only the parts in block b. Where a road crosses on the level, the rails lie flush in it.
+function railSeg(s, b, o) {
+  const T = ROADS[s.t], L = s.g.L, offs = trackOff(T), bw = T.tw * 0.74, top = 0.035;
+  const gaps = (s.xs || []).map((x) => [x.d - x.rw - 0.04, x.d + x.rw + 0.04]);
+  const inGap = (d) => gaps.some(([a, e]) => d > a && d < e);
+  // the stretches between level crossings
+  const runs = [];
+  let from = 0;
+  for (const [a, e] of gaps.slice().sort((p, q) => p[0] - q[0])) {
+    if (a > from + 1e-3) runs.push([from, Math.min(a, L)]);
+    from = Math.max(from, e);
+  }
+  if (from < L - 1e-3) runs.push([from, L]);
+  for (const far of [false, true]) {
+    for (const [ra, rb] of runs) {
+      const S = steps(s, ra, rb, !far);
+      let p = section(s, S[0]);
+      for (let i = 1; i < S.length; i++) {
+        const q = section(s, S[i]);
+        if (inBlock(b, (p.x + q.x) / 2, (p.y + q.y) / 2)) {
+          // ballast: a flat top and sloping sides, or a deck on a bridge, or the floor of a tunnel
+          o.quad(far, p.at(-bw, top), p.at(bw, top), q.at(bw, top), q.at(-bw, top), UP, BALLAST);
+          for (const k of [1, -1]) {
+            const n = k > 0 ? p.r : p.l, back = k > 0 ? p.l : p.r;
+            if (s.k === 0) o.quad(far, p.at(k * bw, top), p.at(k * T.tw, -0.06), q.at(k * T.tw, -0.06), q.at(k * bw, top), [n[0] * 0.6, 0.8, n[2] * 0.6], BALLAST, 0.9);
+            else if (s.k === 1) {
+              o.quad(far, p.at(k * bw, top), p.at(k * T.tw, top), q.at(k * T.tw, top), q.at(k * bw, top), UP, DECKC, 0.9);
+              deck(o, far, p.at(k * T.tw, top), q.at(k * T.tw, top), n, back, T, 0.06, S[i] - S[i - 1]);
+            } else {
+              o.quad(far, p.at(k * bw, top), p.at(k * T.tw, top), q.at(k * T.tw, top), q.at(k * bw, top), UP, CONC, 0.8);
+              o.wall(far, p.at(k * T.tw), q.at(k * T.tw), top, BORE, back, CONC, 1.5);
+            }
+          }
+          under(o, far, s, T, p, q);
+          for (const off of offs) {
+            if (far) {
+              o.quad(far, p.at(off - GAUGE - 0.01, top + 0.012), p.at(off + GAUGE + 0.01, top + 0.012), q.at(off + GAUGE + 0.01, top + 0.012), q.at(off - GAUGE - 0.01, top + 0.012), UP, STEEL, 1.2);
+              continue;
+            }
+            for (const g of [-GAUGE, GAUGE]) {
+              const A = p.at(off + g - 0.008, top + 0.04), B2 = p.at(off + g + 0.008, top + 0.04), C = q.at(off + g + 0.008, top + 0.04), D = q.at(off + g - 0.008, top + 0.04);
+              o.quad(far, A, B2, C, D, UP, SHINE);
+              o.wall(far, p.at(off + g + 0.008), q.at(off + g + 0.008), top + 0.012, top + 0.04, p.r, STEEL);
+              o.wall(far, p.at(off + g - 0.008), q.at(off + g - 0.008), top + 0.012, top + 0.04, p.l, STEEL);
+            }
+          }
+        }
+        p = q;
+      }
+      // sleepers, near only
+      if (!far) for (let d = ra + 0.07; d < rb; d += 0.13) {
+        const p2 = section(s, d);
+        if (!inBlock(b, p2.x, p2.y)) continue;
+        for (const off of offs) {
+          const f = (u, v) => [p2.x - p2.ty * u + p2.tx * v, p2.h + top + 0.012, p2.y + p2.tx * u + p2.ty * v];
+          o.quad(false, f(off - 0.16, -0.025), f(off + 0.16, -0.025), f(off + 0.16, 0.025), f(off - 0.16, 0.025), UP, SLEEPER);
+        }
+      }
+    }
+    // across a road: only the rails show, flush with the asphalt
+    for (const [ga, gb] of gaps) {
+      const a = Math.max(0, ga), e = Math.min(L, gb);
+      if (e - a < 0.02) continue;
+      const p = section(s, a), q = section(s, e);
+      if (!inBlock(b, (p.x + q.x) / 2, (p.y + q.y) / 2)) continue;
+      for (const off of offs) for (const g of [-GAUGE, GAUGE]) o.quad(far, p.at(off + g - 0.012, 0.006), p.at(off + g + 0.012, 0.006), q.at(off + g + 0.012, 0.006), q.at(off + g - 0.012, 0.006), UP, far ? STEEL : SHINE, far ? 1 : 0.8);
+      if (!far) for (const off of offs) o.quad(false, p.at(off - 0.13, 0.004), p.at(off + 0.13, 0.004), q.at(off + 0.13, 0.004), q.at(off - 0.13, 0.004), UP, [0.4, 0.4, 0.39]);
+    }
+  }
+  if (s.k === 1) {
+    o.bridge = true;
+    const n = Math.max(1, Math.round(L / 2.4));
+    for (let i = 0; i < n; i++) pier(o, b, section(s, L * (i + 0.5) / n), T, s);
+  }
+}
+
+// where tracks end or go underground
+function railNode(n, b, o) {
+  if (!inBlock(b, n.x, n.y)) return;
+  const A = n.arms;
+  if (A.length === 1 && A[0].s.k < 2) {
+    // a buffer stop
+    const p = A[0], T = p.T, c = -p.dy, s = p.dx;
+    for (const far of [false, true]) for (const off of trackOff(T)) {
+      const x = n.x - p.dy * off + p.dx * 0.12, y = n.y + p.dx * off + p.dy * 0.12;
+      o.box(far, x, n.h + 0.03, y, 0.14, 0.05, 0.12, c, -s, [0.62, 0.2, 0.14]);
+      if (!far) o.box(far, x - p.dx * 0.06, n.h + 0.12, y - p.dy * 0.06, 0.16, 0.012, 0.02, c, -s, [0.92, 0.9, 0.86]);
+    }
+  }
+  if (A.some((p) => p.s.k === 2) && A.some((p) => p.s.k !== 2)) for (const p of A) if (p.s.k === 2) portal(n, p, o);
 }
 
 function arrow(o, p, off) {
@@ -597,6 +693,10 @@ export function holes() {
     const t = p.s.trim[p.end];
     M.push({ near: [...around(n.x + p.dx * t, n.y + p.dy * t, 4)].filter((s) => s.k < 2), x: n.x + p.dx * t, y: n.y + p.dy * t, h: n.h, dx: p.dx, dy: p.dy, w: p.T.tw, g: Math.max(0, (high(o.s, o.end ? o.s.g.L - 1.5 : Math.min(1.5, o.s.g.L)) - n.h) / 1.5) });
   }
+  for (const n of net.rn.values()) for (const p of n.arms) if (p.s.k === 2 && n.arms.some((q) => q.s.k !== 2)) {
+    const o = n.arms.find((q) => q.s.k !== 2);
+    M.push({ near: [...around(n.x, n.y, 4), ...rails].filter((s) => s.k < 2 && s !== o.s && Math.hypot(s.g.X[0] - n.x, s.g.Y[0] - n.y) < 12), x: n.x, y: n.y, h: n.h, dx: p.dx, dy: p.dy, w: p.T.tw, g: Math.max(0, (high(o.s, o.end ? o.s.g.L - 1.5 : Math.min(1.5, o.s.g.L)) - n.h) / 1.5) });
+  }
   const local = (m, u, v) => {
     const a = u - m.x, b = v - m.y;
     return [a * m.dx + b * m.dy, Math.abs(-a * m.dy + b * m.dx)];
@@ -703,8 +803,8 @@ export class RoadLayer {
   // redo: blocks whose ground height changed
   build(redo) {
     const D = new Set(), now = blocks.map(() => 0), S = blocks.map(() => new Set()), J = blocks.map(() => []), I = blocks.map(() => []), Q = blocks.map(() => []), p = {};
-    for (const s of list) {
-      const h = hashS([s.key, s.t, s.k, s.ring, s.slip, s.side.flat().map(r2), r2(s.ha), r2(s.hb), r2(s.ma), r2(s.mb), r2(s.trim[0]), r2(s.trim[1])].join()), n = Math.ceil(s.g.L / 1) + 1;
+    for (const s of [...list, ...rails]) {
+      const h = hashS([s.key, s.t, s.k, s.ring, s.slip, (s.xs || []).map((x) => r2(x.d) + "/" + r2(x.rw)).join(":"), s.side.flat().map(r2), r2(s.ha), r2(s.hb), r2(s.ma), r2(s.mb), r2(s.trim[0]), r2(s.trim[1])].join()), n = Math.ceil(s.g.L / 1) + 1;
       s.sg_ = h;
       for (let i = 0; i <= n; i++) {
         along(s.g, s.g.L * i / n, p);
@@ -718,6 +818,12 @@ export class RoadLayer {
       const b = blockAt(n.x - HALF, n.y - HALF).id;
       J[b].push(n);
       now[b] = now[b] + hashS(n.ctl + "," + n.arms.map((a) => a.s.sg_ + a.end).join()) * 3 | 0;
+    }
+    const RN = blocks.map(() => []);
+    for (const n of net.rn.values()) {
+      const b = blockAt(n.x - HALF, n.y - HALF).id;
+      RN[b].push(n);
+      now[b] = now[b] + hashS(n.arms.map((a) => a.s.sg_ + a.end).join()) * 11 | 0;
     }
     for (const r of net.rb) {
       const b = blockAt(r.x - HALF, r.y - HALF).id;
@@ -735,7 +841,8 @@ export class RoadLayer {
     if (!D.size) return false;
     for (const id of D) {
       const b = blocks[id], o = new Out();
-      for (const s of S[id]) segment(s, b, o);
+      for (const s of S[id]) (isRail(s.t) ? railSeg : segment)(s, b, o);
+      for (const n of RN[id]) railNode(n, b, o);
       for (const n of J[id]) junction(n, b, o);
       for (const r of I[id]) island(r, o);
       for (const q of Q[id]) drawQuay(q, o);

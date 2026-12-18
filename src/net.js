@@ -6,10 +6,12 @@ import { G, M, N, clamp, idx, inMap, lerp, onSize, HALF, sstep } from "./util.js
 import { W, corner, hi } from "./world.js";
 import { LINES, ROADS, WAYS } from "./roadinfo.js";
 import { wireTiles } from "./grid.js";
+import { aroundRail, deriveRails, isRail, nearestRail, packRails, rasterRails, unpackRails } from "./rail.js";
 
 // cn: rivers and canals people dug, { id, t, x0, y0, cx, cy, x1, y1 }
 // li: power lines and pipes, { id, t, x0, y0, x1, y1 }, see grid.js
-export const net = { n: new Map(), s: new Map(), rb: [], cn: [], li: [], nid: 1, ver: 1 };
+// rn, rs: railway nodes and tracks, see rail.js
+export const net = { n: new Map(), s: new Map(), rb: [], cn: [], li: [], rn: new Map(), rs: new Map(), nid: 1, ver: 1 };
 export const LEVEL = 0.5, DEEP = 0.62, OVERWATER = 0.45, LIFT = 0.035;
 const PI = Math.PI, CELL = 4;
 let CW, hash;
@@ -228,6 +230,8 @@ export function clearNet() {
   net.rb = [];
   net.cn = [];
   net.li = [];
+  net.rn = new Map();
+  net.rs = new Map();
   net.nid = 1;
 }
 
@@ -492,6 +496,7 @@ export function derive() {
     for (const e of [0, 1]) if (s.side[e]) s.side[e] = s.side[e].map((v) => Math.min(v, t[e]));
     else s.side[e] = [t[e], t[e]];
   }
+  deriveRails();
 }
 
 // 0 nothing to decide, 1 traffic lights, 2 the bigger road goes first, 3 first come first served, 4 roundabout
@@ -549,6 +554,7 @@ export function raster() {
       }
     }
   }
+  rasterRails();
   for (const o of net.rb) for (let y = Math.floor(o.y - o.r); y <= o.y + o.r; y++) for (let x = Math.floor(o.x - o.r); x <= o.x + o.r; x++) if (inMap(x, y) && Math.hypot(x + 0.5 - o.x, y + 0.5 - o.y) < o.r && !W.road[idx(x, y)]) W.edge[idx(x, y)] = 1;
   wireTiles();
   // 2: covered by a stone bank
@@ -600,13 +606,13 @@ export function levelLand(segs, touch, cap) {
   };
   // neighbours count too, so a new road does not undo the ground of an old one
   const all = new Set(segs);
-  for (const s of segs) for (let i = 0; i <= s.g.m; i++) for (const o of around(s.g.X[i], s.g.Y[i], 3)) all.add(o);
+  for (const s of segs) for (let i = 0; i <= s.g.m; i++) for (const o of [...around(s.g.X[i], s.g.Y[i], 3), ...aroundRail(s.g.X[i], s.g.Y[i], 3)]) all.add(o);
   const mine = new Set(segs);
   const near = new Set();
   for (const s of segs) if (s.k < 2) each(s, ROADS[s.t].tw + 3, (x, y) => near.add(hi(x, y)));
   const mouths = new Map();
   for (const s of all) if (s.k === 0) for (const id of [s.a, s.b]) {
-    const n = net.n.get(id);
+    const n = (isRail(s.t) ? net.rn : net.n).get(id);
     for (const a of n.arms) if (a.s.k === 2) {
       const t = a.s.trim[a.end], m = { x: n.x + a.dx * t, y: n.y + a.dy * t, dx: a.dx, dy: a.dy };
       mouths.has(s) ? mouths.get(s).push(m) : mouths.set(s, [m]);
@@ -648,7 +654,7 @@ export function levelLand(segs, touch, cap) {
     touch(i, Math.round(h * 100) / 100);
     n++;
   }
-  return n + uncover(all, touch);
+  return n + cover([...all], touch) + uncover(all, touch);
 }
 
 // The last word on heights: wherever the ground would still reach the surface of a road, it is lowered.
@@ -687,6 +693,39 @@ export function uncover(segs, touch) {
   return n;
 }
 
+// Over a tunnel the ground must hide its roof (0.3 above the road): where it dips lower it is raised a little. Not at
+// the mouths, which holes() in roads.js shapes, not under water, and not under a building.
+const ROOF = 0.36; // below anything that crosses over a tunnel, which keeps 0.4 above its road
+export function cover(segs, touch) {
+  const p = {};
+  let n = 0;
+  for (const s of segs) if (s.k === 2) {
+    const T = ROADS[s.t], L = s.g.L, m = Math.max(1, Math.ceil(L / 0.25)), nodes = isRail(s.t) ? net.rn : net.n;
+    const open = [s.a, s.b].map((id) => nodes.get(id)?.arms?.some((a) => a.s.k !== 2));
+    for (let i = 0; i <= m; i++) {
+      const d = L * i / m;
+      if (open[0] && d < 1.8 || open[1] && d > L - 1.8) continue;
+      pointAt(s, d, p);
+      const want = Math.round((p.h + ROOF) * 100) / 100;
+      for (const o of [-1, -0.5, 0, 0.5, 1]) {
+        const fx = p.x - p.ty * o * (T.tw + 0.2), fy = p.y + p.tx * o * (T.tw + 0.2);
+        for (const cy of [Math.floor(fy), Math.ceil(fy)]) for (const cx of [Math.floor(fx), Math.ceil(fx)]) {
+          const j = hi(cx, cy);
+          if (W.H[j] === undefined || W.H[j] < -0.02 || W.H[j] >= want) continue;
+          let busy = false;
+          for (const [a, b] of [[0, 0], [-1, 0], [0, -1], [-1, -1]]) if (inMap(cx + a, cy + b) && W.bid[idx(cx + a, cy + b)]) busy = true;
+          // where something runs over the tunnel, that has the say
+          const over = (q) => q.k < 2 && project(q.g, cx, cy).d < ROADS[q.t].tw + 0.7;
+          if (busy || nearest(cx, cy, 1.6, over) || nearestRail(cx, cy, 1.6, over)) continue;
+          touch(j, want);
+          n++;
+        }
+      }
+    }
+  }
+  return n;
+}
+
 // both sides must work with the same numbers
 export function round() {
   for (const n of net.n.values()) {
@@ -694,7 +733,12 @@ export function round() {
     n.y = r3(n.y);
     n.h = r3(n.h);
   }
-  for (const s of net.s.values()) {
+  for (const n of net.rn.values()) {
+    n.x = r3(n.x);
+    n.y = r3(n.y);
+    n.h = r3(n.h);
+  }
+  for (const s of [...net.s.values(), ...net.rs.values()]) {
     s.cx = r3(s.cx);
     s.cy = r3(s.cy);
   }
@@ -985,7 +1029,7 @@ export const gate = () => {
 // ---- saving ----
 const r3 = (v) => Math.round(v * 1000) / 1000;
 // v: 2 since bends are rounded and merging roads keep level; mend() in lay.js puts older ones right
-export const packNet = () => ({ v: 2, i: net.nid, n: [...net.n.values()].map((n) => [n.id, r3(n.x), r3(n.y), r3(n.h), n.lt || 0, n.out || 0]), s: [...net.s.values()].map((s) => [s.id, s.a, s.b, r3(s.cx), r3(s.cy), s.t, s.k, (s.hwy ? 1 : 0) + (s.ring ? 2 : 0), ...s.nm ? [s.nm] : []]), r: net.rb.map((o) => [r3(o.x), r3(o.y), r3(o.r), r3(o.h)]), ...net.cn.length ? { c: net.cn.map((c) => [c.id, c.t, r3(c.x0), r3(c.y0), r3(c.cx), r3(c.cy), r3(c.x1), r3(c.y1)]) } : {}, ...net.li.length ? { l: net.li.map((l) => [l.id, l.t, r3(l.x0), r3(l.y0), r3(l.x1), r3(l.y1)]) } : {} });
+export const packNet = () => ({ v: 2, i: net.nid, n: [...net.n.values()].map((n) => [n.id, r3(n.x), r3(n.y), r3(n.h), n.lt || 0, n.out || 0]), s: [...net.s.values()].map((s) => [s.id, s.a, s.b, r3(s.cx), r3(s.cy), s.t, s.k, (s.hwy ? 1 : 0) + (s.ring ? 2 : 0), ...s.nm ? [s.nm] : []]), r: net.rb.map((o) => [r3(o.x), r3(o.y), r3(o.r), r3(o.h)]), ...net.cn.length ? { c: net.cn.map((c) => [c.id, c.t, r3(c.x0), r3(c.y0), r3(c.cx), r3(c.cy), r3(c.x1), r3(c.y1)]) } : {}, ...net.li.length ? { l: net.li.map((l) => [l.id, l.t, r3(l.x0), r3(l.y0), r3(l.x1), r3(l.y1)]) } : {}, ...packRails(r3) });
 
 export function unpackNet(o) {
   const old = new Map([...net.s].map(([k, s]) => [k, s.ld]));
@@ -995,9 +1039,12 @@ export function unpackNet(o) {
   net.rb = (o.r || []).map(([x, y, r, h]) => ({ x, y, r, h }));
   net.cn = (o.c || []).map(([id, t, x0, y0, cx, cy, x1, y1]) => ({ id, t, x0, y0, cx, cy, x1, y1 }));
   net.li = (o.l || []).filter((l) => LINES[l[1]]).map(([id, t, x0, y0, x1, y1]) => ({ id, t, x0, y0, x1, y1 }));
+  unpackRails(o);
   let m = (o.i || 1) - 1;
   for (const k of net.n.keys()) if (k > m) m = k;
   for (const k of net.s.keys()) if (k > m) m = k;
+  for (const k of net.rs.keys()) if (k > m) m = k;
+  for (const k of net.rn.keys()) if (k > m) m = k;
   net.nid = m + 1;
 }
 
@@ -1036,9 +1083,11 @@ const pop = () => {
   return t;
 };
 
-const slow = (s, d, jam) => {
+// time to drive a tile. jam: count the expected traffic; 2: also the queues cars on the page see right now (s.lv,
+// which only the page has, so the simulation is never touched by it)
+export const slow = (s, d, jam) => {
   const T = ROADS[s.t], c = jam ? s.ld[d] / (T.cap * (T.b ? 0.5 : 1)) : 0;
-  return (1 + 2.2 * Math.min(1.6, c) ** 2) / T.sp;
+  return (1 + 2.2 * Math.min(1.6, c) ** 2) / T.sp + (jam === 2 && s.lv ? s.lv[d] : 0);
 };
 export const canGo = (s, d) => d === 0 || ROADS[s.t].b > 0;
 // may a car leave or reach this spot while travelling in direction d?
@@ -1095,6 +1144,7 @@ export function route(from, to, jam = true, foot = false) {
       const q = a.s.i * 2 + e, k = slow(a.s, e, jam);
       const dx = d ? -s.g.TX[0] : s.g.TX[s.g.m], dy = d ? -s.g.TY[0] : s.g.TY[s.g.m], cr = dx * a.dy - dy * a.dx, dt = dx * a.dx + dy * a.dy;
       let t = n.kind === "cross" ? n.ring ? 0.1 : dt > 0.7 ? 0.25 : cr > 0 ? 0.5 : 0.9 : 0;
+      if (jam === 2 && n.kind === "cross") t += n.ctl === 1 ? 0.5 : n.ctl === 3 ? 0.4 : n.ctl === 2 && !(n.arms.find((x) => x.s === s)?.main ?? ROADS[s.t].cls >= Math.max(...n.arms.map((x) => x.T.cls))) ? 0.35 : 0;
       if (dt < -0.85) t += 4;
       if (goal(q)) {
         const ng = g + t + (e === 0 ? to.p : a.s.g.L - to.p) * k + (sideOk(to, e) ? 0 : 6);
