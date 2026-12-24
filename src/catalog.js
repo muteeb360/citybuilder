@@ -39,7 +39,7 @@ var S = {
   garden: { c: "parks", n: "Botanical garden", w: 3, d: 3, cost: 11e3, up: 160, park: [13, 0.95], lvl: 5, t: "Glasshouse and flower beds. Lifts a whole district." },
   bus: { c: "transit", n: "Bus depot", w: 2, d: 2, cost: 6e3, up: 220, cov: ["transit", 28, 0.7], lvl: 3, t: "Takes about a third of trips off nearby roads." },
   metro: { c: "transit", n: "Metro station", w: 1, d: 1, cost: 9e3, up: 260, cov: ["transit", 16, 1], lvl: 5, t: "Best in pairs: each station serves the streets around it." },
-  station: { c: "transit", n: "Railway station", w: 4, d: 2, cost: 12e3, up: 240, cov: ["transit", 30, 0.95], stop: 1, jobs: 12, lvl: 3, t: "Trains stop here. It needs a street in front and a straight track along its back, and another station down the line." },
+  station: { c: "transit", n: "Railway station", w: 4, d: 2, cost: 12e3, up: 240, cov: ["transit", 30, 0.95], stop: 1, jobs: 12, lvl: 3, t: "Place it beside a railway and it snaps to the track. People within a short walk ride the train to other stations on the line instead of driving. A street beside it brings people from further away. Trains run once there is a second station on the line, or the track reaches the edge of the map." },
   airport: { c: "transit", n: "Airport", w: 7, d: 4, cost: 95e3, up: 1600, noise: [12, 0.8], tour: 900, lvl: 8, one: 1, t: "Planes, visitors and noise. Boosts shops and offices." },
   quarry: { c: "trade", n: "Quarry", w: 3, d: 3, cost: 7500, up: 190, ore: ["stone"], make: ["stone", 0], jobs: 35, noise: [6, 0.4], pol: [5, 0.2], t: "Digs stone out of a stone deposit. The deposit runs out one day." },
   mine: { c: "trade", n: "Mine", w: 3, d: 3, cost: 11e3, up: 260, ore: ["coal", "iron", "rare"], make: ["coal", 0], jobs: 60, noise: [6, 0.35], pol: [7, 0.35], lvl: 2, t: "Brings up whatever lies below: coal, iron or rare metals." },
@@ -51,7 +51,7 @@ var S = {
   furniture: { c: "trade", n: "Furniture works", w: 3, d: 2, cost: 14e3, up: 320, use: { timber: 60 }, make: ["furniture", 44], jobs: 55, noise: [4, 0.25], lvl: 3, t: "Turns timber into furniture worth far more." },
   foodworks: { c: "trade", n: "Food works", w: 3, d: 3, cost: 14e3, up: 300, use: { crops: 75 }, alt: { crops: "fish" }, make: ["food", 54], jobs: 60, noise: [4, 0.2], lvl: 3, t: "Turns crops or fish into packed food." },
   steel: { c: "trade", n: "Steelworks", w: 4, d: 3, cost: 36e3, up: 780, use: { iron: 80, coal: 50 }, make: ["steel", 78], jobs: 140, pol: [10, 0.8], noise: [7, 0.5], lvl: 5, t: "Iron and coal in, steel out. Pays well and smokes a lot." },
-  freight: { c: "trade", n: "Freight terminal", w: 4, d: 2, cost: 16e3, up: 300, stop: 2, jobs: 30, noise: [4, 0.3], lvl: 4, t: "Loads goods onto trains: more room to store them and better prices, like a small harbour. Needs a street in front, a straight track behind, and the track must run on to the edge of the map." },
+  freight: { c: "trade", n: "Freight terminal", w: 4, d: 2, cost: 16e3, up: 300, stop: 2, jobs: 30, noise: [4, 0.3], lvl: 4, t: "Place it beside a railway and it snaps to the track. Works nearby send their goods away by train instead of by lorry, and goods get more room and better prices, like a small harbour. Its track must run on to the edge of the map." },
   oilwell: { c: "trade", n: "Oil well", w: 1, d: 1, cost: 6500, up: 110, pool: "oil", make: ["oil", 46], jobs: 8, noise: [3, 0.25], pol: [3, 0.14], lvl: 2, t: "A nodding pump over an oil field. The field runs dry one day." },
   oilrig: { c: "trade", n: "Oil rig", w: 3, d: 3, rig: 1, cost: 72e3, up: 1250, pool: "oil", make: ["oil", 360], jobs: 60, lvl: 6, t: "Drills under the sea. Its oil comes ashore by pipeline, or by tanker if you have a cargo harbour." },
   refinery: { c: "trade", n: "Refinery", w: 4, d: 3, cost: 34e3, up: 640, use: { oil: 150 }, make: ["fuel", 115], jobs: 90, pol: [9, 0.7], noise: [6, 0.4], lvl: 4, t: "Turns oil into fuel. Smokes day and night." },
@@ -73,7 +73,16 @@ var S = {
   museum: { c: "marks", n: "Modern museum", w: 3, d: 3, cost: 26e3, up: 260, park: [14, 0.85], tour: 320, lvl: 6, one: 1, t: "Odd angles, famous visitors." },
   stadium: { c: "marks", n: "Stadium", w: 4, d: 4, cost: 48e3, up: 480, park: [16, 0.8], noise: [6, 0.4], tour: 600, lvl: 7, one: 1, t: "Match days fill the shops." },
   spire: { c: "marks", n: "Lookout spire", w: 2, d: 2, cost: 6e4, up: 350, park: [18, 1], tour: 700, lvl: 8, one: 1, t: "A sky deck over the whole region." },
-  arcology: { c: "marks", n: "Garden arcology", w: 4, d: 4, cost: 24e4, up: 900, park: [20, 1], lvl: 10, one: 1, home: 5e3, happy: 5, t: "Five thousand people in one green tower. The final project." }
+  arcology: { c: "marks", n: "Garden arcology", w: 4, d: 4, cost: 24e4, up: 900, park: [20, 1], lvl: 10, one: 1, home: 5e3, happy: 5, t: "Five thousand people in one green tower. The final project." },
+  // multiplayer only: the Military menu shows in online games
+  lab: { c: "military", n: "Research lab", w: 2, d: 2, cost: 9e3, up: 260, jobs: 24, mp: 1, t: "Speeds up research. More labs, faster progress." },
+  testrange: { c: "military", n: "Test range", w: 4, d: 3, cost: 22e3, up: 400, jobs: 16, noise: [8, 0.5], mp: 1, t: "Where prototypes are tried. Advanced research cannot finish without one." },
+  barracks: { c: "military", n: "Barracks", w: 3, d: 2, cost: 12e3, up: 300, jobs: 40, noise: [4, 0.3], mp: 1, t: "Trains infantry, tanks and artillery. Room for 30 units." },
+  airbase: { c: "military", n: "Air base", w: 6, d: 3, cost: 45e3, up: 900, jobs: 60, noise: [12, 0.8], mp: 1, t: "Helicopters, jets and drones. Room for 18. Also flies land forces over the sea." },
+  navalbase: { c: "military", n: "Naval base", w: 4, d: 3, cost: 38e3, up: 700, jobs: 50, dock: 3, sea: 1, noise: [6, 0.4], mp: 1, t: "Frigates and destroyers. Room for 12. Must stand on deep water and touch a road." },
+  bunker: { c: "military", n: "Bunker", w: 2, d: 2, cost: 5e3, up: 90, mp: 1, t: "Holds off land attacks." },
+  airdef: { c: "military", n: "Air defence", w: 1, d: 1, cost: 3500, up: 80, mp: 1, t: "Missiles against aircraft." },
+  coastgun: { c: "military", n: "Coastal battery", w: 2, d: 2, cost: 6e3, up: 120, shore: 1, mp: 1, t: "Guns against warships. Must stand on a shore." }
 };
 var CATS = [
   { k: "roads", n: "Roads" },
@@ -89,6 +98,7 @@ var CATS = [
   { k: "trade", n: "Earn" },
   { k: "marks", n: "Landmarks" },
   { k: "port", n: "Ports" },
+  { k: "military", n: "Military" },
   { k: "land", n: "Land" }
 ];
 var LEVELS = [

@@ -119,16 +119,14 @@ function canPlace(s, x, y, rot, o) {
     if (p.why) return p.why;
   }
   if (c.shore && !nearWater(Math.floor(x), Math.floor(y), Math.ceil(w), Math.ceil(d), o ? 2 : 1)) return "Must touch a shore";
-  if (c.stop) {
-    if (o) return "A station must stand square to a straight street";
-    if (!stationTrack(x, y, w, d, rot)) return "Needs a straight track along its back";
-  }
+  if (c.stop && !stationTrack(x, y, w, d, rot, o)) return "Needs a track along its back: point at a railway";
   if (c.dock) {
     if (o) return "Harbours must stand square to the water";
     const a = dockAt(s, x, y, w, d, sideOf(rot));
     if (typeof a === "string") return a;
   }
-  if (!o && !c.off && !c.rig && frontage(x, y, w, d) < 0) return "Must touch a street or avenue";
+  // a station needs no street: people walk to it (a street beside it also lets buses bring them from further off)
+  if (!o && !c.off && !c.rig && !c.stop && frontage(x, y, w, d) < 0) return "Must touch a street or avenue";
   if (!afford(c.cost)) return "Not enough money";
   return "";
 }
@@ -333,6 +331,21 @@ function place(s, x, y, rot, free, o = 0) {
   return put2({ s, x, y, w, d, fw: c.w, fd: c.d, rot, o, lv: 1, v: ore?.k ? KINDS.indexOf(ore.k) : 0, pop: 0, job: 0, bt: free ? 1 : 0, pw: 1, wa: 1 });
 }
 
+// the same building, slid to another spot (a road got wider): all it has is kept
+function moveB(b, x, y) {
+  const r = record(b);
+  b.moving = 1;
+  removeB(b);
+  r[2] = x;
+  r[3] = y;
+  // a new id: the worker hears of the road change before the move, drops the old one itself, and must not take
+  // the moved one for it
+  r[0] = hook.id ? hook.id() : C2.nid++;
+  const n = setB(unrecord(r), true);
+  tell("put", r);
+  return n;
+}
+
 function removeB(b, burn) {
   for (const k of cells(b)) {
     W.bid[k] = 0;
@@ -407,6 +420,7 @@ function monthly(ahead) {
       const c = S[b.s];
       o[c.c] -= c.up * (fund[c.c] ?? 100) / 100;
       if (c.home) o.R += b.pop * tax.R * 0.17 * inR;
+      if (b.ride) o.transit += b.ride * 0.25; // fares
     } else if (b.z <= 2) o.R += b.pop * tax.R * (0.132 + b.lv * 0.016) * inR;
     else if (b.z <= 4) o.C += b.job * tax.C * (0.2 + b.lv * 0.028) * (0.55 + b.hap / 160) * (1 + pol("shops") * 0.12) * inC;
     else if (b.z === 5) o.I += b.job * tax.I * (0.19 + b.lv * 0.02) * (1 - pol("green") * 0.1) * inI;
@@ -490,4 +504,4 @@ function fireTick(dt) {
   }
 }
 
-export { poolAt, BONDS, bond, deposit, newEco, newDeal, C2 as C, setB, grant, hook, record, unrecord, warned, C2, CAPR, F32, FIELDS, LOANS, access, afford, areaPrice, areasAllowed, at, avg, boxDist, box, boxesMeet, call, canPlace, capOf, cells, clash, curved, date, def, dirty, earn, ev, f, facing, fireTick, fits, freeOk, frees, frontage, ignite, live, loan, modelId, monthly, pay, place, put2, removeB, reset, roadOk, runsInto, setRoad, tier, unlocked };
+export { moveB, poolAt, BONDS, bond, deposit, newEco, newDeal, C2 as C, setB, grant, hook, record, unrecord, warned, C2, CAPR, F32, FIELDS, LOANS, access, afford, areaPrice, areasAllowed, at, avg, boxDist, box, boxesMeet, call, canPlace, capOf, cells, clash, curved, date, def, dirty, earn, ev, f, facing, fireTick, fits, freeOk, frees, frontage, ignite, live, loan, modelId, monthly, pay, place, put2, removeB, reset, roadOk, runsInto, setRoad, tier, unlocked };

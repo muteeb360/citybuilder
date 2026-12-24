@@ -127,7 +127,7 @@ function at(P, d) {
 // The lines: stations (kind 1) or freight terminals (2) joined by track, and the edge of the map where a track runs
 // out into the region, in the order a train calls at them
 function lines(kind) {
-  const st = [...C2.b.values()].filter((b) => b.s && S[b.s].stop === kind).map((b) => ({ b, q: stationTrack(b.x, b.y, b.w, b.d, b.rot) })).filter((o) => o.q);
+  const st = [...C2.b.values()].filter((b) => b.s && S[b.s].stop === kind).map((b) => ({ b, q: stationTrack(b.x, b.y, b.w, b.d, b.rot, b.o) })).filter((o) => o.q);
   for (const n of net.rn.values()) if (edgeOf(n)) {
     const a = n.arms[0];
     st.push({ edge: 1, q: { s: a.s, d: a.end ? Math.max(0, a.s.g.L - 0.3) : Math.min(0.3, a.s.g.L) } });

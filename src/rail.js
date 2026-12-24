@@ -209,23 +209,49 @@ export function rasterRails() {
 
 // The track along the back of a station: { s, d } or null. x, y, w, d: its box; rot: the way it faces.
 const FRONT = [[0, 1], [1, 0], [0, -1], [-1, 0]];
-export function stationTrack(x, y, w, d, rot) {
-  const cx = x + w / 2, cy = y + d / 2, [fx, fy] = FRONT[Math.round(rot) % 4], half = Math.abs(fx) * w / 2 + Math.abs(fy) * d / 2;
+// the track along the back of a station or freight terminal: { s, d, dist }, or null. o: set at an angle
+const frontOf = (rot) => [Math.sin(rot * Math.PI / 2), Math.cos(rot * Math.PI / 2)];
+export function stationTrack(x, y, w, d, rot, o) {
+  const cx = x + w / 2, cy = y + d / 2, [fx, fy] = o ? frontOf(rot) : FRONT[Math.round(rot) % 4], half = o ? d / 2 : Math.abs(fx) * w / 2 + Math.abs(fy) * d / 2;
   let best = null;
   for (const s of aroundRail(cx, cy, half + 2)) {
     if (s.k) continue;
     const p = project(s.g, cx, cy), T = ROADS[s.t], e = along(s.g, p.s);
-    if (p.d > half + T.tw + 0.45 || p.d < half + T.tw - 0.3 || Math.abs(e.tx * fy - e.ty * fx) < 0.97) continue;
+    if (p.d > half + T.tw + 0.7 || p.d < half + T.tw - 0.35 || Math.abs(e.tx * fy - e.ty * fx) < 0.94) continue;
     if ((e.x - cx) * fx + (e.y - cy) * fy > -0.4) continue; // in front, not behind
-    if (p.s < 0.6 || p.s > s.g.L - 0.6 && !(net.rn.get(s.b).arms?.length === 2)) continue;
+    if (p.s < 0.3 || p.s > s.g.L - 0.3 && !(net.rn.get(s.b).arms?.length === 2)) continue;
     if (!best || p.d < best.dist) best = { s, d: p.s, dist: p.d };
   }
   return best;
 }
 
+// Spots for a station (w along the track, d deep) beside the track nearest (u, v), on the side (u, v) is on, nearest
+// first: { x, y, r, o, w, d }. Square to the map where the track is, at an angle beside a curved or slanting one.
+export function stationSpots(u, v, w, d) {
+  const hit = nearestRail(u, v, d + 3.5, (s) => !s.k);
+  if (!hit) return [];
+  const s = hit.seg, T = ROADS[s.t], e = along(s.g, hit.s), side = (u - e.x) * e.ty - (v - e.y) * e.tx > 0 ? 1 : -1;
+  // the front faces away from the track
+  const nx = e.ty * side, ny = -e.tx * side, out = [], gap = T.tw + d / 2 + 0.05;
+  const square = Math.abs(e.tx) > 0.985 || Math.abs(e.ty) > 0.985;
+  for (const k of [0, 0.5, -0.5, 1, -1, 1.5, -1.5, 2, -2, 2.5, -2.5, 3, -3]) {
+    const t = hit.s + k;
+    if (t < 0.3 || t > s.g.L - 0.3) continue;
+    const q = along(s.g, t), cx = q.x + nx * gap, cy = q.y + ny * gap;
+    if (square) {
+      const r = FRONT.findIndex(([fx, fy]) => fx * nx + fy * ny > 0.9), W2 = r % 2 ? d : w, D2 = r % 2 ? w : d;
+      out.push({ x: Math.round(cx - W2 / 2), y: Math.round(cy - D2 / 2), r, o: 0, w: W2, d: D2 });
+      // rounding may leave it a little too far out or too close in: try the tile on either side too
+      out.push({ x: Math.round(cx - W2 / 2 - nx), y: Math.round(cy - D2 / 2 - ny), r, o: 0, w: W2, d: D2 });
+      out.push({ x: Math.round(cx - W2 / 2 + nx), y: Math.round(cy - D2 / 2 + ny), r, o: 0, w: W2, d: D2 });
+    } else out.push({ x: cx - w / 2, y: cy - d / 2, r: Math.atan2(nx, ny) / (Math.PI / 2), o: 1, w, d });
+  }
+  return out;
+}
+
 // Which stations and freight terminals have trains: { ok: those that reach another of their kind or the edge of the
 // map, out: those that reach the edge, where the railway runs on into the region }
-let railKey = "", railSet = { ok: new Set(), out: new Set() };
+let railKey = "", railSet = { ok: new Set(), out: new Set(), at: new Map() };
 export const edgeOf = (n) => n.arms?.length === 1 && (n.x < 1.2 || n.y < 1.2 || n.x > N - 1.2 || n.y > N - 1.2);
 export function railed(B) {
   const st = B.filter((b) => b.st), k = net.ver + ":" + st.map((b) => b.id + "." + b.st).join();
@@ -240,7 +266,7 @@ export function railed(B) {
   }
   const edge = new Set([...net.rn.values()].filter(edgeOf).map((n) => f(n.id))), at = new Map(), n = new Map();
   for (const b of st) {
-    const q = stationTrack(b.x, b.y, b.w, b.d, b.rot);
+    const q = stationTrack(b.x, b.y, b.w, b.d, b.rot, b.o);
     if (!q) continue;
     const g = f(q.s.a) + ":" + b.st;
     at.set(b.id, g);
@@ -248,7 +274,7 @@ export function railed(B) {
   }
   railKey = k;
   const out = new Set([...at].filter(([, g]) => edge.has(+g.split(":")[0])).map(([id]) => id));
-  railSet = { ok: new Set([...at].filter(([id, g]) => n.get(g) > 1 || out.has(id)).map(([id]) => id)), out };
+  railSet = { ok: new Set([...at].filter(([id, g]) => n.get(g) > 1 || out.has(id)).map(([id]) => id)), out, at };
   return railSet;
 }
 

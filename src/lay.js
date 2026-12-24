@@ -6,7 +6,7 @@ import { W, hi, owned, refreshTiles } from "./world.js";
 import { LINES, ROADS, WAYS } from "./roadinfo.js";
 import { lineAt, plugs } from "./grid.js";
 import { S } from "./catalog.js";
-import { C2, afford, at, box, boxDist, clash, dirty, frees, removeB, runsInto } from "./city.js";
+import { C2, afford, at, box, boxDist, boxesMeet, cells, clash, dirty, freeOk, frees, moveB, removeB, runsInto } from "./city.js";
 import { BED, DEEP, LEVEL, LIFT, OVERWATER, addNode, addSeg, along, around, channel, curveTable, derive, dropSeg, fillet, high, land, levelLand, list, nearest, net, nodeNear, packNet, param, piece, project, refreshNet, roomToMerge, round, softLand, splitSeg, turnTo, unpackNet, walled, wayShape } from "./net.js";
 import { edits } from "./save.js";
 import { addRail, addRailNode, aroundRail, cuts, dropRail, isRail, nearestRail, railNodeNear, rails, shapeRail, splitRail } from "./rail.js";
@@ -595,6 +595,10 @@ function stretch(s) {
 export function planUpgrade(s, t) {
   const T = ROADS[t], O = ROADS[s.t], run = s.hwy || s.ring ? [s] : stretch(s), o = { up: s, run, t, segs: run.map((q) => ({ ...q, t })), raze: [], why: "", cost: 0, flip: s.t === t && !T.b };
   const L = run.reduce((n, q) => n + q.g.L * PRICE[q.k], 0), mine = new Set(run.flatMap((q) => [q.a, q.b]));
+  // roads that meet this one a junction away: near that junction they are bound to come close, and that is fine
+  const ends = [...mine].map((id) => net.n.get(id)).filter(Boolean), hop = new Set();
+  for (const n of ends) for (const a of n.arms) for (const id of [a.s.a, a.s.b]) hop.add(id);
+  const nearEnd = (p) => ends.some((n) => Math.hypot(n.x - p.x, n.y - p.y) < T.tw + 1.6);
   if (s.hwy) o.why = "The regional highway stays";
   else if (s.ring) o.why = "Place a larger roundabout instead";
   else if (s.t === t && !o.flip) o.why = "same";
@@ -602,9 +606,10 @@ export function planUpgrade(s, t) {
   else o.cost = Math.round(Math.max(T.cost * 0.1, T.cost - O.cost * 0.5) * L);
   if (T.tw > O.tw && !o.why) {
     inTheWay(o, null, true);
+    makeWay(o);
     for (const q0 of run) for (let d = 0; d <= q0.g.L; d += 0.5) {
       const p = along(q0.g, d);
-      for (const q of around(p.x, p.y, 1.5)) if (!run.includes(q) && !mine.has(q.a) && !mine.has(q.b)) {
+      for (const q of around(p.x, p.y, 1.5)) if (!run.includes(q) && !mine.has(q.a) && !mine.has(q.b) && !((hop.has(q.a) || hop.has(q.b)) && nearEnd(p))) {
         const e = project(q.g, p.x, p.y);
         if (e.d < (T.tw + ROADS[q.t].tw) * 0.86 && Math.abs(high(q, e.s) - high(q0, d)) < 0.36) o.why ||= "Another road is too close";
       }
@@ -618,8 +623,92 @@ export function planUpgrade(s, t) {
   return o;
 }
 
+// ---- making way ----
+// A building in the way of a wider road slides back one or two tiles, away from the road, if there is room behind
+// it and it still faces the road; only those that can't are pulled down.
+function makeWay(o) {
+  o.move = [];
+  if (!o.raze.length) return;
+  const roads = o.segs.filter((s) => s.k < 2), taken = new Set(), boxes = [], stay = [];
+  for (const b of o.raze) {
+    const m = slideBack(b, roads, taken, boxes);
+    if (!m) {
+      stay.push(b);
+      continue;
+    }
+    o.move.push(m);
+    boxes.push(m.box);
+    for (const k of m.cells) taken.add(k);
+  }
+  o.raze = stay;
+}
+function slideBack(b, roads, taken, boxes) {
+  const c = b.s && S[b.s];
+  // tied to its spot: water, ore, a track
+  if (c && (c.rig || c.shore || c.ore || c.pool || c.stop || c.dock || c.sea)) return null;
+  const q = box(b);
+  let near = null;
+  for (const s of roads) {
+    const e = project(s.g, q.x, q.y);
+    if (!near || e.d < near.d) near = { d: e.d, p: along(s.g, e.s) };
+  }
+  if (!near) return null;
+  const clear = (nb) => !roads.some((s) => runsInto(s.g, ROADS[s.t].tw, nb)) && roads.some((s) => {
+    const e = project(s.g, nb.x, nb.y), p = along(s.g, e.s);
+    return boxDist(nb, p.x, p.y) < ROADS[s.t].tw + 1.15; // the road still at its door
+  }) && !boxes.some((o) => boxesMeet(o, nb));
+  const ax = q.x - near.p.x, ay = q.y - near.p.y;
+  if (b.o) {
+    // set at an angle beside a curved road: straight back from the road, as little as will do
+    const l = Math.hypot(ax, ay) || 1, nx = ax / l, ny = ay / l, own = cells(b);
+    for (const k of own) W.bid[k] = 0;
+    frees.delete(b);
+    let found = null;
+    for (const e of [0.25, 0.45, 0.7, 1, 1.35]) {
+      const nb = { ...q, x: q.x + nx * e, y: q.y + ny * e };
+      if (!clear(nb) || freeOk(nb.x, nb.y, b.w, b.d, b.rot)) continue;
+      const x = b.x + nx * e, y = b.y + ny * e, cs = cells({ ...b, x, y, cells: null });
+      if (cs.some((k) => taken.has(k))) continue;
+      found = { b, x, y, cells: cs, box: nb, from: [b.x, b.y] };
+      break;
+    }
+    for (const k of own) W.bid[k] = b.id;
+    frees.add(b);
+    return found;
+  }
+  const dirs = Math.abs(ax) > Math.abs(ay) ? [[Math.sign(ax) || 1, 0]] : [[0, Math.sign(ay) || 1]];
+  for (const [dx, dy] of dirs) for (let k = 1; k <= 2; k++) {
+    const x = b.x + dx * k, y = b.y + dy * k, cs = [];
+    let ok = true;
+    for (let j = y; j < y + b.d && ok; j++) for (let i = x; i < x + b.w; i++) {
+      if (!inMap(i, j) || !owned(i, j)) {
+        ok = false;
+        break;
+      }
+      const n = idx(i, j);
+      if (W.water[n] || !W.build[n] || W.road[n] || W.edge[n] || W.over[n] || W.wire[n] || W.hwy?.[n] || W.brim[n] || W.bid[n] && W.bid[n] !== b.id || taken.has(n)) {
+        ok = false;
+        break;
+      }
+      cs.push(n);
+    }
+    const nb = { ...q, x: q.x + dx * k, y: q.y + dy * k };
+    if (ok && clear(nb)) return { b, x, y, cells: cs, box: nb, from: [b.x, b.y] };
+  }
+  return null;
+}
+
 export function buildUpgrade(o) {
   const u = keepUndo();
+  // buildings slide back first; undo slides them home again
+  u.moved = [];
+  for (const m of o.move || []) {
+    if (!C2.b.has(m.b.id)) continue;
+    const z = m.b.z, x0 = m.b.x, y0 = m.b.y, n = moveB(m.b, m.x, m.y);
+    u.moved.push([n.id, x0, y0]);
+    if (z) for (const k of n.cells) W.zone[k] = z;
+  }
+  if (u.moved.length) W.ver.zone++;
   // special buildings that make way are put back if this is undone
   u.back = o.raze.filter((b) => b.s).map((b) => [b.s, b.x, b.y, b.rot, b.o || 0]);
   for (const s of o.run) {
@@ -728,6 +817,16 @@ export function undoNet(u) {
   unpackNet(u.net);
   refreshNet();
   refreshTiles();
+  for (const [id, x, y] of u.moved || []) {
+    const b = C2.b.get(id);
+    if (!b) continue;
+    let free = true;
+    for (let j = y; j < y + b.d && free; j++) for (let i = x; i < x + b.w; i++) {
+      const v = W.bid[idx(i, j)];
+      if (v && v !== id) free = false;
+    }
+    if (free) moveB(b, x, y);
+  }
   W.zone.set(u.zone);
   W.tree.set(u.tree);
   for (let i = 0; i < N * N; i++) if (W.bid[i]) W.tree[i] = 0;
@@ -1172,10 +1271,12 @@ export function planRail(a, c, b, t, lv) {
   let h = profile();
   for (const q of X) {
     const i = clamp(Math.round(q.d / ds), 1, n - 1), dh = h[i] - q.h;
-    if (Math.abs(dh) < 0.28 && q.s.k === 0) {
+    // where a level crossing is not allowed (at a junction, at a slant, track over track) it goes over instead
+    const flat = q.s.k === 0 && (q.road ? !crossingOk(q, q.s) : q.sin >= 0.5);
+    if (Math.abs(dh) < 0.28 && flat) {
       q.level = 1;
       fix.push({ i, h: q.h });
-    } else if (Math.abs(dh) < 0.44) fix.push({ i, h: q.h + Math.sign(dh || 1) * 0.45 });
+    } else if (Math.abs(dh) < 0.44 || Math.abs(dh) < 0.28) fix.push({ i, h: q.h + Math.sign(dh || 1) * 0.45 });
   }
   if (fix.length) h = profile();
   const hAt = (d) => {

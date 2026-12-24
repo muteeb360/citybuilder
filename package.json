@@ -4,7 +4,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "node build.mjs"
+    "build": "node build.mjs",
+    "server": "node server/server.mjs",
+    "start": "node build.mjs && node server/server.mjs"
   },
   "devDependencies": {
     "esbuild": "^0.28.2"

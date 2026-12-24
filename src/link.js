@@ -115,8 +115,8 @@ const ownText = () => JSON.stringify(Object.fromEntries(OWN.map((k) => [k, C2[k]
 hook.cmd = (c) => {
   if (hold) return;
   queue.push(c);
-  const n = c[0] === "pay" ? -c[1] : c[0] === "grant" ? c[1] : c[0] === "loan" ? LOANS[c[1]].sum : c[0] === "bond" ? c[1] : 0;
-  if (n && !(c[0] === "pay" && C2.sandbox)) owing.push({ seq: seq + 1, n, loan: c[0] === "loan" || c[0] === "bond" });
+  const n = c[0] === "pay" ? -c[1] : c[0] === "grant" ? c[1] : c[0] === "loan" ? LOANS[c[1]].sum : c[0] === "bond" ? c[1] : c[0] === "mp" ? c[1].money || 0 : 0;
+  if (n && !((c[0] === "pay" || c[0] === "mp") && C2.sandbox)) owing.push({ seq: seq + 1, n, loan: c[0] === "loan" || c[0] === "bond" });
   if (c[0] === "answer") owing.push({ seq: seq + 1, n: 0, eco: 1 });
 };
 

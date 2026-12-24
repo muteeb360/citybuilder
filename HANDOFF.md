@@ -56,6 +56,9 @@ separately.
 | `link.js` | The page's side of the worker |
 | `save.js` | Writing saves, slots |
 | `check.js` | Checksums for testing that page and worker agree |
+| `mp/rules.js` | Multiplayer rules shared by the server and the page: modes, units, research, battles, travel, score |
+| `mp/client.js`, `mp/panel.js`, `mp/hooks.js` | Multiplayer on the page: the connection, events, visits; the panel and title section; hooks the rest of the game calls |
+| `../server/` | The multiplayer server (Node, no packages): `server.mjs` serves `dist/` and the WebSocket, `game.mjs` runs rooms, `ws.mjs` is the WebSocket code |
 
 Nothing that `worker.js` imports may use `THREE` or the page. The build warns if it does.
 
@@ -89,6 +92,14 @@ Nothing that `worker.js` imports may use `THREE` or the page. The build warns if
 
 - `uncover()` in `net.js` has the last word on land heights: it lowers the ground wherever it would reach a road.
   It runs after every road change and on every load, so a badly levelled save mends itself.
+
+### Upgrades that widen a road
+
+A building in the way slides back from the road (`makeWay()` / `slideBack()` in `lay.js`): one or two tiles for one
+on the grid, as little as will do for one set at an angle, if the ground behind is free and the road is still at its
+door. It gets a new id (`moveB()` in `city.js`), because the worker hears of the road change before the move and
+drops the old one itself. Undo slides it home. Only those that can't move are pulled down. Roads that meet the upgraded
+one a junction away no longer count as too close near that junction.
 
 ### Corners, merges and tunnels
 
@@ -148,6 +159,15 @@ Nothing that `worker.js` imports may use `THREE` or the page. The build warns if
 - Trains on the page are only for show (`trains.js`). A line runs from one end to the other, calling at every station;
   a train holds the track to its next stop before it leaves, so trains never meet head on.
 - Track upkeep is booked under Transit.
+- Placing a station or freight terminal snaps it to the track nearest the pointer (`stationSpots()`): beside it,
+  facing away, square to the map where the track is, at an angle (`o: 1`) beside a slanting or curved one. No street is
+  needed; without one it runs on its own power and water.
+- Riding: in `traffic()` (sim.js) a commuter within a walk (`WALK`, 10 tiles) of a station with trains takes the
+  train to a station near the destination on the same line when that beats the drive by car (or no road goes there).
+  Those trips put no load on the roads. `b.ride` (passengers a day) and fares (0.25 a passenger a month, under
+  Transit). Lorries leaving the region from works within 11 tiles of a freight terminal joined to the region go by
+  train (`b.fr`).
+- Where a level crossing is not allowed (at a junction, at a slant) a new track goes over the road instead.
 
 ## Oil
 
@@ -182,6 +202,11 @@ buildings.
   has `s.lv`, so the simulation is not touched by it. A car that crawls or stands looks for a quicker way from where it
   is every few seconds (`reroute()`), at most 8 a frame. A car stuck for 30 seconds squeezes through; after a few
   tries it gives up the trip.
+
+- What you see follows the simulation (`fillView()`): the simulation counts every trip (`s.ld`), but only 720 to
+  1200 cars can be drawn (by graphics setting). About two thirds of them are spent around the camera: every 0.35 s each
+  road in view gets as many cars as its load says (`dens()`, about one car every three car lengths per lane when full),
+  placed already under way and routed on to a real destination. Cars far out of view are taken away to make room.
 
 ## How drawing works
 
@@ -252,6 +277,38 @@ On bigger maps with about 2,200 buildings, canals, harbours and full forest: 0.7
 
 After oil (18 December 2026), cities without oil run on exactly as before. With about 960 tiles of double track
 added to the largest test city: 0.56M on Low (railways add about 0.04M).
+
+## Multiplayer (beta, 22 December 2026)
+
+Run it with `npm run server` (or `npm start`, which builds first). It listens on port 8080 (`PORT=…` to change it),
+serves `dist/` and a WebSocket at `/ws`, and prints the addresses friends on the same network can open. Each player
+opens `http://<that address>:8080`, presses Multiplayer, and makes or joins a room. The artifact and the Netlify
+page are https, so they can only reach a server that has https too (`wss://`); a plain LAN server is reached through
+its own `http://` page.
+
+How it works:
+
+- Every city runs in its own player's browser, as in single player, and sends a short summary (money, population,
+  goods, counts of military and research buildings) every few seconds.
+- The server owns everything shared: market prices, armies, battles, research, spies, alliances, news and chat.
+  What it does to a city is sent as an event (`charge`, `raided`, `sabotage`, `snapReq`); the page applies it with
+  the worker command `mp` and answers `ack`. Events wait on the server while a player is away.
+- Two modes, set in `MODES` in `mp/rules.js`. Burst: 10 to 30 minutes, a new 128 map per match, speed locked at 4,
+  §160k to start, standings at the end. Long: a 256 city that lives on the server for good; the city itself is kept in
+  the player's browser (`brightwater.mp.city.<room>`), and the server keeps a copy for visits. Long rooms are saved
+  to `server/data/rooms/` every 20 seconds; burst rooms with no one in them go after 10 minutes.
+- Military buildings (category `military`, shown only in multiplayer): lab, test range, barracks, air base, naval
+  base, bunker, air defence, coastal gun. Barracks, air and naval bases set how many units can be held; labs (and
+  universities, data centres) set research speed; tier 3 research needs a test range.
+- Attacks are raids or strikes on power, industry, port or the military. A win takes a capped share of money and
+  goods and sends missile strikes that burn or flatten buildings (`strike()` in `agents.js`). Cities can't be taken.
+  New players have a shield; a city just hit has a cooldown.
+- Alliances: a leader chosen by vote, roles, a shared bank, votes on members, war and peace, no-confidence votes,
+  elections each term in long mode, a notice period before leaving, and betrayal (leave at once with a share of the
+  bank, at a cost in reputation).
+- Visits: the visitor's city is packed and kept, the other city's latest snapshot is loaded, and both see each other
+  driving as ghost cars with name tags (`vpos`). Going home loads the visitor's city again.
+- `BW_QUICK=1` shortens every wait on the server, for testing.
 
 ## The plan (the owner's 14 items)
 

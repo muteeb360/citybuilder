@@ -18,6 +18,7 @@ import { roadSet, G2, VIEWS, confirmGhost, doUndo, drive2, getSel, loadCity, new
 import { fresh, smooth, smoothOn } from "./smooth.js";
 import { copyPerf, perfOn, showPerf } from "./perf.js";
 import { SLOTS, list, pack, save } from "./save.js";
+import { MPH } from "./mp/hooks.js";
 
 var $2 = (s) => document.querySelector(s);
 var esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -56,7 +57,9 @@ var I = {
   people: '<circle cx="9" cy="8" r="4"/><path d="M2 21c0-4 3-7 7-7s7 3 7 7M16 4.500a4 4 0 0 1 0 7.500M18 14.500c2.500 1 4 3.500 4 6.500"/>',
   smile: '<circle cx="12" cy="12" r="9"/><path d="M8 14c1 2 2.500 3 4 3s3-1 4-3M9 9.500h.01M15 9.500h.01"/>',
   coin: '<circle cx="12" cy="12" r="9"/><path d="M14.500 8.500C13 7 9.500 7.500 9.500 9.500s5 2.500 5 5-3.500 2.500-5 1"/>',
-  disaster: '<path d="M4 4h16M6 8h13M8 12h9M10 16h5M12 20h2"/>'
+  disaster: '<path d="M4 4h16M6 8h13M8 12h9M10 16h5M12 20h2"/>',
+  mp: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/>',
+  military: '<path d="M12 2.500 20 6v6c0 5-3.500 8-8 9.500C7.500 20 4 17 4 12V6z"/><path d="m9 12 2 2 4-4"/>'
 };
 var ic2 = (k, s = 22) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I[k]}</svg>`;
 var G3 = null;
@@ -68,7 +71,7 @@ var bname = (b) => b.s ? S[b.s].n : { R1: b.w * b.d >= 4 ? "Terraced homes" : "H
 function build() {
   G3 = G2;
   $2("#cats").innerHTML = CATS.map((c) => `<button class="cat" data-a="cat" data-v="${c.k}" data-k="${c.k}" aria-label="${c.n}">${ic2(c.k)}<span>${c.n}</span></button>`).join("") + `<button class="cat" data-a="raze" data-k="raze" id="b-raze" aria-label="Bulldoze">${ic2("raze")}<span>Bulldoze</span></button>`;
-  $2("#tools").innerHTML = [["view", "Info views"], ["budget", "Budget"], ["eco", "Economy"], ["undo", "Undo"], ["photo", "Photo mode"], ["mute", "Sound"], ["menu", "Menu"]].map(([k, n]) => `<button class="rb" data-a="${k === "mute" ? "sound" : k}" id="b-${k}" title="${n}" aria-label="${n}">${ic2(k)}</button>`).join("");
+  $2("#tools").innerHTML = [["view", "Info views"], ["budget", "Budget"], ["eco", "Economy"], ["mp", "Multiplayer"], ["undo", "Undo"], ["photo", "Photo mode"], ["mute", "Sound"], ["menu", "Menu"]].map(([k, n]) => `<button class="rb" data-a="${k === "mute" ? "sound" : k}" id="b-${k}" title="${n}" aria-label="${n}">${ic2(k)}</button>`).join("");
   $2("#spd").innerHTML = [["pause", 0, "Pause"], ["p1", 1, "Normal speed"], ["p2", 2, "Fast"], ["p3", 4, "Very fast"]].map(([k, v, n]) => `<button data-a="speed" data-v="${v}" title="${n}" aria-label="${n}">${ic2(k, 18)}</button>`).join("");
   $2("#chips").innerHTML = `<button class="chip" data-a="budget" title="Treasury">${ic2("coin", 20)}<b id="s-money"></b><i id="s-net"></i></button><button class="chip" data-a="stats" title="Residents">${ic2("people", 20)}<b id="s-pop"></b></button><button class="chip" data-a="viewset" data-v="happy" title="Happiness">${ic2("smile", 20)}<b id="s-hap"></b></button>`;
   document.querySelectorAll("[data-ic]").forEach((e) => e.insertAdjacentHTML("afterbegin", ic2(e.dataset.ic, 26)));
@@ -162,7 +165,7 @@ function openCat(k) {
     thumbs[im.dataset.t] = u;
     im.src = u;
   }));
-  const t = { roads: "Click or drag to lay a road.", zones: "Drag a box beside a street. Buildings arrive when there is demand.", land: "Expand, plant and shape the land.", port: "Dig rivers and canals, or open a harbour. Harbours must stand on the water and touch a road.", transit: "Lay a railway, then put stations along it with a street in front. A track run to the edge of the map joins the region." }[k];
+  const t = { military: "Bases train forces; bunkers, air defence and coastal guns protect the city. Armies and research are in the multiplayer panel.", roads: "Click or drag to lay a road.", zones: "Drag a box beside a street. Buildings arrive when there is demand.", land: "Expand, plant and shape the land.", port: "Dig rivers and canals, or open a harbour. Harbours must stand on the water and touch a road.", transit: "Lay a railway, then put stations along it with a street in front. A track run to the edge of the map joins the region." }[k];
   tipD = t || "Pick a building, then click a spot that touches a street.";
   tip(tipD);
   if (k === "roads") {
@@ -346,6 +349,8 @@ function inspect(b, quiet) {
     if (s.tour) r.push(["Visitors", "up to " + fmt(s.tour) + " a month"]);
     r.push(...plantRows(b, s));
     if (s.home) r.push(["Residents", `${fmt(b.pop)} of ${fmt(s.home)}`]);
+    if (s.stop === 1 && !b.prob) r.push(["Passengers", `${fmt(Math.round(b.ride || 0))} a day`], ["Fares", money((b.ride || 0) * 0.25) + " a month"]);
+    if (s.stop === 2 && !b.prob) r.push(["Off the roads", `${fmt(Math.round(b.fr || 0))} lorries a day`]);
     r.push(["Upkeep", money(s.up) + " a month"]);
     h += `<p>${s.t}</p>${prob(b)}<dl>${r.map((a) => `<dt>${a[0]}</dt><dd>${a[1]}</dd>`).join("")}</dl>`;
   } else {
@@ -491,6 +496,11 @@ async function slots(sel2, canSave) {
 }
 
 function levelUp(n, L) {
+  // online, a big card would get in the way of the race: a note will do
+  if (MPH.on) {
+    toast(`${C2.name} is now a ${L[1].toLowerCase()}${L[2] && !C2.sandbox ? `. Grant: ${money(L[2])}` : ""}.`, "", "lvl");
+    return;
+  }
   const un = [...ZONES.slice(1).filter((z) => z.lvl === n).map((z) => z.name), ...ROADS.slice(1).filter((r) => r.lvl === n).map((r) => r.name), ...Object.values(S).filter((s) => s.lvl === n).map((s) => s.n)];
   const m = $2("#modal");
   m.innerHTML = `<div class="limit"><h2>${esc(C2.name)}</h2><p>${esc(L[1])}</p><p class="pop">Pop. ${fmt(C2.pop)}</p></div><div class="after">${L[2] && !C2.sandbox ? `<p>Grant received: <b>${money(L[2])}</b></p>` : ""}${un.length ? `<p>Now available: ${un.join(", ")}.</p>` : ""}<button class="btn go" data-a="modal">Carry on</button></div>`;
@@ -546,6 +556,11 @@ function photo(on) {
 
 function act(a, v, el) {
   const s = play;
+  if (a.startsWith("mp")) {
+    s("tap");
+    MPH.act?.(a, v, el);
+    return;
+  }
   if (!/^(speed|save|load|road|zone|svc)$/.test(a)) s("tap");
   if (a === "drive") drive2();
   else if (a === "st-out") leave();
@@ -675,7 +690,8 @@ function act(a, v, el) {
     const k = $2("#goal").dataset.v;
     if (k && cat !== k) openCat(k);
   } else if (a === "totitle") {
-    save("auto").then(() => {
+    if (MPH.on) MPH.leave?.();
+    (MPH.on ? Promise.resolve() : save("auto")).then(() => {
       closeAll();
       showTitle();
     });
@@ -736,7 +752,8 @@ var toggle = (k, fn) => {
 };
 
 function input(k, e) {
-  if (k.startsWith("tax-")) {
+  if (k.startsWith("mpi")) MPH.input?.(k, e);
+  else if (k.startsWith("tax-")) {
     C2.tax[k[4]] = +e.value;
     tx2("#v-" + k, e.value + "%");
     tx2("#m-" + k, taxSub(k[4], monthly(), monthly(true)));
@@ -808,4 +825,5 @@ async function refreshSaves() {
   }
 }
 
-export { roadBar, act, bname, build, closeAll, closeSheets, confirmBar, cost, enter2, goal, inspect, levelUp, moveCost, photo, refresh, refreshSaves, speed, tileInfo, toast, toolState, undoState, viewState, enter2 as enter, showTitle };
+var curSheet = () => sheet;
+export { curSheet, head, open as openSheet, roadBar, act, bname, build, closeAll, closeSheets, confirmBar, cost, enter2, goal, inspect, levelUp, moveCost, photo, refresh, refreshSaves, speed, tileInfo, toast, toolState, undoState, viewState, enter2 as enter, showTitle };

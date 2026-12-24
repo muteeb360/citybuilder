@@ -170,6 +170,16 @@ const doing = {
   grant(n) {
     grant(n);
   },
+  // multiplayer: money and goods from the game server (trade, spoils, losses, upkeep)
+  mp(o) {
+    const m = +o.money || 0, why = o.why || "World";
+    if (m) {
+      if (!C2.sandbox) C2.money += m;
+      C2.month[why] = (C2.month[why] || 0) + m;
+    }
+    const st = C2.eco.stock;
+    for (const g in o.goods || {}) st[g] = Math.max(0, (st[g] || 0) + (+o.goods[g] || 0));
+  },
   loan(i) {
     loan(i);
   },
@@ -255,7 +265,7 @@ self.onmessage = (e) => {
         out.hist = C2.hist;
       }
       const b = pick && C2.b.get(pick);
-      if (b) out.sel = { id: b.id, t: b.t, val: b.val, sc: b.sc, need: b.need, out: b.out, com: b.com, net: b.net, yield: b.yield, piped: b.piped };
+      if (b) out.sel = { id: b.id, t: b.t, val: b.val, sc: b.sc, need: b.need, out: b.out, com: b.com, net: b.net, yield: b.yield, piped: b.piped, ride: b.ride, fr: b.fr };
     }
   } catch (err) {
     out = { ack: seq, gen, err: String(err && err.stack || err) };

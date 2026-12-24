@@ -691,9 +691,93 @@ function guess() {
   }
 }
 
+// ---- what you see matches the simulation ----
+// The simulation counts every trip in the city (s.ld), but only a few hundred cars can be drawn. So about half of
+// them are spent where the camera is: each road in view gets as many cars as its load says, placed already under way
+// and sent on to a real destination. Those far from view are taken away again.
+let fillT = 0;
+function view() {
+  if (R.street) return { x: R.cam.position.x + HALF, y: R.cam.position.z + HALF, r: 24 };
+  return { x: R.c.x + HALF, y: R.c.z + HALF, r: clamp(R.c.dist * 0.8, 10, 56) };
+}
+// cars a lane should hold, per tile, at this load (ld / capacity): about one car every three car lengths when full
+const dens = (b) => 1.05 * clamp(b, 0, 1.3);
+// how many cars may be drawn at once, by graphics setting
+const CAP = { low: 720, medium: 900, high: 1100, ultra: 1200 }, carCap = () => CAP[R.quality] || A.maxCars;
+function fillView(dt) {
+  if ((fillT -= dt) > 0 || !list.length) return;
+  fillT = 0.35;
+  const V = view(), late = U.uLate.value > 0.5 ? 0.5 : 1, have = new Map();
+  // take away view cars that have drifted far from it
+  for (let q = A.cars.length - 1; q >= 0; q--) {
+    const c = A.cars[q];
+    if (c.fill && c.x !== undefined && Math.hypot(c.x + HALF - V.x, c.z + HALF - V.y) > V.r * 1.5 + 6) kill(q);
+  }
+  for (const c of A.cars) {
+    if (c.j || !c.out || c.in > 0.35) continue;
+    const l = c.r[c.i], h = have.get(l.s) || have.set(l.s, [0, 0]).get(l.s);
+    h[l.d]++;
+  }
+  const need = [];
+  for (const s of list) {
+    const T0 = ROADS[s.t];
+    if (!T0.cap || s.g.L < 0.8) continue;
+    const m = pointAt(s, s.g.L / 2), far = Math.hypot(m.x - V.x, m.y - V.y) - s.g.L / 2;
+    if (far > V.r) continue;
+    const all = T0.f + T0.b, h = have.get(s) || [0, 0];
+    for (const d of [0, 1]) {
+      const n = d ? T0.b : T0.f;
+      if (!n) continue;
+      const usable = Math.max(0, s.g.L - s.trim[0] - s.trim[1] - 0.4), want = dens(s.ld[d] / (T0.cap * n / all)) * n * usable * late;
+      const miss = want - h[d];
+      if (miss >= 1 || miss > 0 && Math.random() < miss) need.push([s, d, miss, n, usable]);
+    }
+  }
+  if (!need.length) return;
+  // the view comes first: cars far out of sight make room for it
+  const miss = need.reduce((t, a) => t + a[2], 0);
+  for (let q = A.cars.length - 1; q >= 0 && carCap() - A.cars.length < Math.min(miss, 40); q--) {
+    const c = A.cars[q];
+    if (!c.fill && c.x !== undefined && !c.em && Math.hypot(c.x + HALF - V.x, c.z + HALF - V.y) > V.r * 2 + 10) kill(q);
+  }
+  const room = carCap() - A.cars.length;
+  if (room <= 0) return;
+  need.sort((a, b) => b[2] - a[2]);
+  let made = 0, tries = 0;
+  const most = Math.min(room, 40);
+  for (let q = 0; made < most && tries < 90 && need.length; q = (q + 1) % need.length) {
+    tries++;
+    const it = need[q], [s, d, , n, usable] = it;
+    if (it[2] < 0.5) {
+      need.splice(q, 1);
+      q--;
+      continue;
+    }
+    const lo = s.trim[d ? 1 : 0] + 0.2, u = lo + Math.random() * usable, lane = Math.random() * n | 0;
+    // never on top of another car
+    if (laneList(s, d, lane).some((o) => Math.abs(o.u - u) < 0.75)) continue;
+    const t = T.trips.length ? pick(T.trips) : null, id = t ? t[Math.random() < 0.5 ? 1 : 0] : 0, to = (id && endpoint(id)) || wayOut();
+    if (!to) continue;
+    const from = { s, p: d ? s.g.L - u : u, side: 0, d, out: 1 }, r = route(from, to, 2);
+    if (!r || list[r[0] >> 1] !== s || (r[0] & 1) !== d) continue;
+    const c = addCar(r, from, to, t?.[2] === "truck" && Math.random() < 0.5 ? "truck" : "car", { toId: to.out ? undefined : id, fill: 1 });
+    c.u = u;
+    c.lane = lane;
+    c.want = Math.min(c.want, n - 1);
+    c.lat = laneOff(ROADS[s.t], lane);
+    c.s = 1;
+    c.v = ROADS[s.t].sp * 0.5;
+    plan(c);
+    it[2]--;
+    made++;
+  }
+}
+
 // how many cars, and where they come from
 function spawn(dt) {
-  const want = Math.min(A.maxCars, C2.pop / 8 + 5) * (U.uLate.value > 0.5 ? 0.45 : 1);
+  fillView(dt);
+  // the rest of the cars come from trips across the whole city
+  const want = Math.min(carCap() * 0.35, C2.pop / 8 + 5) * (U.uLate.value > 0.5 ? 0.45 : 1);
   if (T.fill && list.length) guess();
   if (!T.trips.length || !list.length) return;
   const n = T.fill ? 700 : A.cars.length < want && Math.random() < dt * 30 ? want - A.cars.length > 60 ? 4 : 1 : 0;

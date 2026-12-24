@@ -1,4 +1,5 @@
 // Brightwater: game.js
+import { MPH } from "./mp/hooks.js";
 import { P2, abort, bind, enter, keyDown, keyUp, keysClear, update } from "./street.js";
 import { AREA, DX, DY, HALF, N, clamp, fmt, hash2, idx, inMap, money, onSize, AN } from "./util.js";
 import { W, corner, generate, hi, lotHeight, nearWater, owned, refreshTiles } from "./world.js";
@@ -12,7 +13,7 @@ import { LINES, ROADS, WAYS } from "./roadinfo.js";
 import { joint, lineAt } from "./grid.js";
 import { HUE, clearLines, drawLines } from "./lines.js";
 import { arcTo, buildCut, buildRing, buildRoad, buildUpgrade, heading, lift, planCut, planRing, planRoad, planUpgrade, snap as snapRoad, toggleLights, undoNet, buildFill, buildWay, planFill, planWay, snapWay, wayHeading, buildLine, cutLine, planLine, snapLine, buildRail, planRail, railHeading, snapRail } from "./lay.js";
-import { isRail, rails, railed } from "./rail.js";
+import { isRail, rails, railed, stationSpots } from "./rail.js";
 import { berth, ferryLines, sideOf } from "./nav.js";
 import { perfFrame, perfOn, showPerf } from "./perf.js";
 import { fresh, govern, onStep } from "./smooth.js";
@@ -93,7 +94,7 @@ ev.removed = (b, burn) => {
   if (sel === b) select(null);
   hide(b);
   building.delete(b);
-  if (G2.on) {
+  if (G2.on && !b.moving) {
     const h = mod(b).h;
     for (let i = 0; i < 10 * b.w * b.d && i < 60; i++) emit(b.x + Math.random() * b.w - HALF, b.h + Math.random() * Math.min(h, 1.2), b.y + Math.random() * b.d - HALF, { vx: Math.random() - 0.5, vz: Math.random() - 0.5, vy: Math.random() * 0.4, s: 0.15, g: 0.35, l: 1.8, c: 0.7, a: 0.45 });
   }
@@ -226,6 +227,9 @@ function home(d) {
 }
 
 function setSpeed(s) {
+  // a burst match runs everyone's clock at the same speed
+  const m = MPH.speed?.(s);
+  if (m != null) s = m;
   G2.speed = s;
   if (s) G2.last = s;
   speed(s);
@@ -660,7 +664,8 @@ function roadHover(p) {
     const o = rplan = planUpgrade(hit.seg, t.t), same = o.why === "same", keep = o.raze.filter((b) => b.s), zn = o.raze.length - keep.length;
     showRoad([...under, ...o.segs.map((s) => strip(s, same ? DIM : o.why ? NO : keep.length ? [1, 0.7, 0.25] : OK))]);
     razeTiles(o);
-    const what = [zn && `${zn} building${zn > 1 ? "s" : ""} will go`, keep.length && `${[...new Set(keep.map((b) => S[b.s].n))].join(", ")} will be pulled down. Click twice to go ahead`].filter(Boolean).join(". ");
+    const mv = o.move?.length || 0;
+    const what = [mv && `${mv} building${mv > 1 ? "s" : ""} will move back`, zn && `${zn} building${zn > 1 ? "s" : ""} will go`, keep.length && `${[...new Set(keep.map((b) => S[b.s].n))].join(", ")} will be pulled down. Click twice to go ahead`].filter(Boolean).join(". ");
     same ? cost(0, "Already " + (/^[aeiou]/i.test(ROADS[t.t].name) ? "an " : "a ") + ROADS[t.t].name.toLowerCase(), px, py) : cost(o.cost, o.why || (o.flip ? "Click to turn it round" : what), px, py);
     return;
   }
@@ -688,7 +693,8 @@ function roadHover(p) {
   cost(o.cost, o.why || (n ? `${n} building${n > 1 ? "s" : ""} will go` : ""), px, py);
 }
 
-var razeTiles = (o) => showTiles(o.raze.flatMap((b) => cells(b).map((i) => [i % N, i / N | 0, NO])));
+// red: pulled down; blue: where a building that makes way will stand
+var razeTiles = (o) => showTiles([...o.raze.flatMap((b) => cells(b).map((i) => [i % N, i / N | 0, NO])), ...(o.move || []).flatMap((m) => m.cells.map((i) => [i % N, i / N | 0, [0.35, 0.65, 1]]))]);
 
 function roadDown(p) {
   if (!p?.in) return;
@@ -1034,12 +1040,46 @@ function dockGhost(p, s, c) {
   cost(c.cost, at.why || "", px, py);
 }
 
+// Stations and freight terminals snap to the railway nearest the pointer: beside it, facing away, along the stretch
+// next to the pointer, square to the map or at an angle as the track runs. The nearest spot that works wins.
+function stationGhost(p, s, c) {
+  const u = p.wx + HALF, v = p.wz + HALF, L = stationSpots(u, v, c.w, c.d);
+  let best = null;
+  for (const a of L) {
+    a.why = canPlace(s, a.x, a.y, a.r, a.o);
+    if (!best) best = a;
+    if (!a.why) {
+      best = a;
+      break;
+    }
+  }
+  if (!best) {
+    const x = Math.round(u - c.w / 2), y = Math.round(v - c.d / 2);
+    best = { x, y, r: 0, o: 0, w: c.w, d: c.d, why: rails.length ? "Point next to a railway: it stands beside the track" : "Lay a railway first: it stands beside the track" };
+  }
+  G2.gp = best;
+  const cx = best.x + best.w / 2, cy = best.y + best.d / 2, ok = !best.why;
+  const h = best.o ? Math.max(0, softLand(cx, cy, 0.8)) + 0.06 : inMap(best.x, best.y) && inMap(best.x + best.w, best.y + best.d) ? Math.max(0, lotHeight(best.x, best.y, best.w, best.d)) : 0.3;
+  ghost("S_" + s, cx - HALF, h, cy - HALF, best.r * Math.PI / 2, ok);
+  if (best.o) showTiles(null);
+  else {
+    const T2 = [];
+    for (let j = best.y; j < best.y + best.d; j++) for (let i = best.x; i < best.x + best.w; i++) if (inMap(i, j)) T2.push([i, j, ok ? OK : NO]);
+    showTiles(T2);
+  }
+  cost(c.cost, best.why || (c.stop === 1 ? "Click to build. Trains run once a second station is on the line, or the track reaches the map edge" : "Click to build. Goods trains run once its track reaches the map edge"), px, py);
+}
+
 function ghostAt(p) {
   const t = G2.tool, c = S[t.s];
   if (!p) return;
   let r = G2.rot, w = r % 2 ? c.d : c.w, d = r % 2 ? c.w : c.d, x = Math.round(p.wx + HALF - w / 2), y = Math.round(p.wz + HALF - d / 2);
   if (c.dock) {
     dockGhost(p, t.s, c);
+    return;
+  }
+  if (c.stop) {
+    stationGhost(p, t.s, c);
     return;
   }
   const fr = frontage(x, y, w, d);
@@ -1622,6 +1662,7 @@ function step2(dt, draw = true) {
   }
   if (P2.on) update(dt);
   else camUpdate(dt);
+  MPH.frame?.(dt);
   if (draw) frame(dt);
   else U.uTime.value += dt;
   thumbStep();
@@ -1636,7 +1677,8 @@ function step2(dt, draw = true) {
     }
     if ((saveT += dt) > 75) {
       saveT = 0;
-      save("auto");
+      if (MPH.on) MPH.autosave?.();
+      else save("auto");
     }
     tick(R.c.dist, C2.pop);
   }

@@ -573,6 +573,29 @@ function disaster(kind, x, y) {
   }
 }
 
+// a missile strike at a tile position (multiplayer raids); r: how far the blast reaches, in tiles
+function strike(tx, ty, r = 1.1) {
+  const a = Math.random() * 6.283, o = { kind: "strike", t: 0, x: tx - HALF, z: ty - HALF, dx: Math.cos(a) * 26, dz: Math.sin(a) * 26, r };
+  pool("missile", false).add(o);
+  events.push(o);
+}
+
+// other players driving or walking in the same city: [{x, y, z, h, k}]
+var GHOST = [[1, 0.25, 0.2], [0.2, 0.55, 1], [0.2, 0.85, 0.3], [1, 0.75, 0.1], [0.75, 0.3, 1], [0.1, 0.85, 0.85]];
+function ghosts(L) {
+  for (const [k, list] of [["visitor", L.filter((g) => g.k !== "walk")], ["walker", L.filter((g) => g.k === "walk")]]) {
+    if (!list.length && !A.pools[k]) continue;
+    const p = pool(k, true);
+    while (p.n < list.length) p.add(null);
+    while (p.n > list.length) p.remove(p.n - 1);
+    list.forEach((g, i) => {
+      p.put(i, g.x, g.y, g.z, g.h);
+      const c = GHOST[[...g.id].reduce((t, ch) => t + ch.charCodeAt(0), 0) % GHOST.length];
+      p.data(i, c[0], c[1], c[2], 0);
+    });
+  }
+}
+
 var smash = (x, z, r, p, fireP) => {
   for (let a = Math.floor(x - r); a <= x + r; a++) for (let b = Math.floor(z - r); b <= z + r; b++) {
     const o = at(a + HALF, b + HALF);
@@ -602,6 +625,22 @@ function doEvents(dt) {
         }
       }
       if (e.t > 5.5) events.splice(i, 1);
+    } else if (e.kind === "strike") {
+      // a missile from a rival city: in fast and low, then a blast that wrecks a few buildings
+      const k = e.t / 1.7, p = A.pools.missile, g0 = ground(e.x, e.z), y = lerp(30, g0, k), x = e.x - (1 - k) * e.dx, z = e.z - (1 - k) * e.dz;
+      p.putQ(e.slot, x, y, z, Math.atan2(e.dx, e.dz), -Math.atan2(Math.hypot(e.dx, e.dz), 30 - g0), 0, 1.1);
+      for (let q = 0; q < 2; q++) emit(x, y, z, { k: q ? 0 : 1, vy: 0.2, s: 0.3, g: 0.2, l: 1, c: 0.4, a: 0.6 });
+      if (k >= 1) {
+        p.remove(e.slot);
+        events.splice(i, 1);
+        R.shake = Math.max(R.shake, 1.6);
+        call_("boom");
+        for (let q = 0; q < 60; q++) {
+          const a = Math.random() * 6.283, v = rnd2(0.3, 2.4);
+          emit(e.x, g0 + 0.2, e.z, { k: q < 30 ? 1 : 0, vx: Math.cos(a) * v, vz: Math.sin(a) * v, vy: rnd2(0.4, 2.2), s: 0.3, g: 0.5, l: rnd2(0.8, 2.5), c: 0.35, a: 0.7 });
+        }
+        smash(e.x, e.z, e.r, 0.85, 0.4);
+      }
     } else if (e.kind === "meteor") {
       const k = e.t / 2.6, p = A.pools.meteor, y = lerp(46, 0, k), x = e.x - (1 - k) * 22, z = e.z - (1 - k) * 10;
       p.putQ(e.slot, x, y, z, Math.atan2(22, 10), Math.PI * 0.5 + 0.95, 0, 0.9);
@@ -687,4 +726,4 @@ function agents(dt, sim, height2, get) {
   particles(Math.min(dt, 0.05) * (sim ? 1 : 0.3));
 }
 
-export { TR, horn, A, agents, clearAgents, crane, disaster, dropCar, emit, firework, furniture, getPool, icons, notePath, onAgent, rebuildSmoke, uncrane, unwatchB, watchB, weather, CCOL, dispatch, events, initAgents, phase, smokeList };
+export { ghosts, strike, TR, horn, A, agents, clearAgents, crane, disaster, dropCar, emit, firework, furniture, getPool, icons, notePath, onAgent, rebuildSmoke, uncrane, unwatchB, watchB, weather, CCOL, dispatch, events, initAgents, phase, smokeList };

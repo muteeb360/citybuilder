@@ -15,6 +15,7 @@ ev.reseed = () => {
   R2 = rng(C2.seed + 5);
   reseed();
   nAcc = 0;
+  RS.day = -1;
 };
 
 // which info maps changed since the page last got a copy
@@ -279,7 +280,7 @@ function utilities() {
         g.w -= b.nw;
         wa = 1;
       }
-    } else if (b.s && S[b.s].rig) pw = wa = 1; // stands at sea and runs on its own
+    } else if (b.s && (S[b.s].rig || S[b.s].stop)) pw = wa = 1; // stands at sea, or by the railway with no street: runs on its own
     if (pw !== b.pw || wa !== b.wa) {
       b.pw = pw;
       b.wa = wa;
@@ -405,7 +406,7 @@ function growFree(z, i) {
   return false;
 }
 
-var nAcc = 0;
+var nAcc = 0, nRail = 0;
 var homes = [];
 var digs = [];
 var quays = [];
@@ -429,6 +430,39 @@ var out_ = () => {
   return a ? { s: a.s, p: a.end ? a.s.g.L : 0, side: 0, out: 1 } : null;
 };
 var busy = (s) => (s.ld[0] + s.ld[1]) / ROADS[s.t].cap;
+
+// ---- by train ----
+// Stations with trains, and freight terminals joined to the region, worked out once a day. People within a walk of a
+// station take the train to a station near where they are going, on the same line, when that is quicker than the drive
+// (or when no road goes there at all). Works near a freight terminal send their goods away by rail.
+let RS = { day: -1, st: [], fr: [] };
+const WALK = 10, LOAD = 11;
+function railStops() {
+  if (RS.day === C2.day) return RS;
+  const B = stations(), R = railed(B), at = (b) => ({ b, x: b.x + b.w / 2, y: b.y + b.d / 2, g: R.at.get(b.id) });
+  RS = { day: C2.day, st: B.filter((b) => b.s === "station" && R.ok.has(b.id)).map(at), fr: B.filter((b) => b.s === "freight" && R.out.has(b.id)).map(at) };
+  return RS;
+}
+function nearStop(L, b, r) {
+  const x = b.x + (b.w || 0) / 2, y = b.y + (b.d || 0) / 2;
+  let best = null, bd = r;
+  for (const o of L) {
+    const d = Math.hypot(o.x - x, o.y - y);
+    if (d < bd) {
+      bd = d;
+      best = o;
+    }
+  }
+  return best && { o: best, d: bd };
+}
+function byTrain(a, b) {
+  const L = railStops().st;
+  if (L.length < 2 || !a.id || !b.id) return null;
+  const p = nearStop(L, a, WALK), q = p && nearStop(L, b, WALK);
+  if (!q || p.o === q.o || p.o.g !== q.o.g) return null;
+  // the walk at each end, a wait on the platform, and the ride
+  return { p, q, mins: 3 + (p.d + q.d) * 0.85 + Math.hypot(p.o.x - q.o.x, p.o.y - q.o.y) * 1.25 / 3.2 * 0.62 };
+}
 
 function traffic_() {
   traffic();
@@ -459,7 +493,14 @@ function traffic() {
     }
     nAcc++;
     if (a.id && kind === "car" && R2() < avg(a, "transit") * (0.45 + 0.15 * (C2.eco.pol.transit || 0))) {
-      if (p < 0.5) commuted(a, 6 + 0.5 * (Math.abs(b.x - a.x) + Math.abs(b.y - a.y)));
+      // on the bus or the metro; or the train, where a station on the line is near both ends
+      const t = byTrain(a, b);
+      if (t) {
+        t.p.o.b.rideAcc = (t.p.o.b.rideAcc || 0) + 1;
+        t.q.o.b.rideAcc = (t.q.o.b.rideAcc || 0) + 1;
+        nRail++;
+      }
+      if (p < 0.5) commuted(a, t ? Math.min(t.mins, 6 + 0.5 * (Math.abs(b.x - a.x) + Math.abs(b.y - a.y))) : 6 + 0.5 * (Math.abs(b.x - a.x) + Math.abs(b.y - a.y)));
       continue;
     }
     // some leave the car at home where parking costs money
@@ -467,6 +508,15 @@ function traffic() {
     const from = p < 0.5 ? a : null;
     // half the trips are the drive home
     if (R2() < 0.5) [a, b] = [b, a];
+    // goods from works near a freight terminal leave by rail
+    if (kind === "truck" && a.id && !b.id) {
+      const t = nearStop(railStops().fr, a, LOAD);
+      if (t) {
+        t.o.b.frAcc = (t.o.b.frAcc || 0) + 1;
+        continue;
+      }
+    }
+    const tr = kind === "car" ? byTrain(a, b) : null;
     let r = route(a.rt, b.rt), mins = 3, sea = false;
     if (!r && a.id && b.id && a.net !== b.net && ferries.length) {
       const w = bySea(a, b);
@@ -476,10 +526,21 @@ function traffic() {
         sea = true;
       }
     }
+    if (r) for (const c of r) {
+      const s = list[c >> 1];
+      mins += s.g.L / ROADS[s.t].sp * 0.62 * (1 + 2.4 * clamp(busy(s) - 0.5, 0, 1.6));
+    }
+    // the train, if it beats the drive (people will put up with a little longer for no jams and no parking)
+    if (tr && (!r || tr.mins < mins * 1.15)) {
+      tr.p.o.b.rideAcc = (tr.p.o.b.rideAcc || 0) + 1;
+      tr.q.o.b.rideAcc = (tr.q.o.b.rideAcc || 0) + 1;
+      nRail++;
+      if (from) commuted(from, tr.mins);
+      continue;
+    }
     if (!r) continue;
     for (const c of r) {
       const s = list[c >> 1];
-      mins += s.g.L / ROADS[s.t].sp * 0.62 * (1 + 2.4 * clamp(busy(s) - 0.5, 0, 1.6));
       s.acc ||= [0, 0];
       s.acc[c & 1]++;
     }
@@ -500,7 +561,18 @@ function traffic() {
       }
     }
     C2.flow = Math.round(100 * (1 - (tot ? bad / tot : 0)));
+    // riders a day at each station, lorry loads a day at each freight terminal
+    for (const o of railStops().st) {
+      o.b.ride = lerp(o.b.ride || 0, (o.b.rideAcc || 0) * k / 2, 0.4);
+      o.b.rideAcc = 0;
+    }
+    for (const o of railStops().fr) {
+      o.b.fr = lerp(o.b.fr || 0, (o.b.frAcc || 0) * k, 0.4);
+      o.b.frAcc = 0;
+    }
+    C2.byRail = lerp(C2.byRail || 0, nRail / nAcc, 0.4);
     nAcc = 0;
+    nRail = 0;
     fresh.add("ld");
   }
 }
@@ -557,7 +629,7 @@ function dayTick() {
         b.job += clamp((b.pw && b.wa ? n : n * 0.3) * clamp(emp * 1.15, 0.15, 1) - b.job, -n * 0.02, n * 0.03);
         jobs.I += b.job;
         if ((d + b.id) % 4 === 0) {
-          const pr = S[b.s].rig ? b.piped ? b.job < n * 0.4 && b.age > 40 ? "workers" : "" : "pipe" : S[b.s].stop && !railed(stations()).ok.has(b.id) ? S[b.s].stop > 1 ? "freight" : "rail" : !b.net || S[b.s].make && b.net !== far && !quays.some((q) => q.net === b.net) ? "road" : S[b.s].dock && !berthOf(b).ok ? "sea" : !b.pw ? "power" : !b.wa ? "water" : b.job < n * 0.4 && b.age > 40 ? "workers" : "";
+          const pr = S[b.s].rig ? b.piped ? b.job < n * 0.4 && b.age > 40 ? "workers" : "" : "pipe" : S[b.s].stop && !railed(stations()).ok.has(b.id) ? S[b.s].stop > 1 ? "freight" : "rail" : !b.net && !S[b.s].stop || S[b.s].make && b.net !== far && !quays.some((q) => q.net === b.net) ? "road" : S[b.s].dock && !berthOf(b).ok ? "sea" : !b.pw ? "power" : !b.wa ? "water" : b.job < n * 0.4 && b.age > 40 ? "workers" : "";
           b.age = (b.age || 0) + 1;
           if (pr !== b.prob) {
             b.prob = pr;
