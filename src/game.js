@@ -662,10 +662,11 @@ function roadHover(p) {
       return;
     }
     const o = rplan = planUpgrade(hit.seg, t.t), same = o.why === "same", keep = o.raze.filter((b) => b.s), zn = o.raze.length - keep.length;
-    showRoad([...under, ...o.segs.map((s) => strip(s, same ? DIM : o.why ? NO : keep.length ? [1, 0.7, 0.25] : OK))]);
+    showRoad([...under, ...(o.why && !same ? o.run.map((q) => ({ s: q, a: 0, b: q.g.L })) : o.parts).map((p) => strip({ ...p.s, t: t.t }, same ? DIM : o.why ? NO : keep.length ? [1, 0.7, 0.25] : OK, p.a, p.b))]);
     razeTiles(o);
     const mv = o.move?.length || 0;
-    const what = [mv && `${mv} building${mv > 1 ? "s" : ""} will move back`, zn && `${zn} building${zn > 1 ? "s" : ""} will go`, keep.length && `${[...new Set(keep.map((b) => S[b.s].n))].join(", ")} will be pulled down. Click twice to go ahead`].filter(Boolean).join(". ");
+    const nar = Math.round(o.narrow || 0);
+    const what = [nar && `${nar} tile${nar > 1 ? "s" : ""} beside another road stay${nar > 1 ? "" : "s"} as ${nar > 1 ? "they are" : "it is"}`, mv && `${mv} building${mv > 1 ? "s" : ""} will move back`, zn && `${zn} building${zn > 1 ? "s" : ""} will go`, keep.length && `${[...new Set(keep.map((b) => S[b.s].n))].join(", ")} will be pulled down. Click twice to go ahead`].filter(Boolean).join(". ");
     same ? cost(0, "Already " + (/^[aeiou]/i.test(ROADS[t.t].name) ? "an " : "a ") + ROADS[t.t].name.toLowerCase(), px, py) : cost(o.cost, o.why || (o.flip ? "Click to turn it round" : what), px, py);
     return;
   }

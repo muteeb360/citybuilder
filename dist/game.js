@@ -16384,32 +16384,77 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     }
     return out;
   }
+  function subG(s, d0, d1) {
+    const A2 = net.n.get(s.a), B = net.n.get(s.b), C3 = { x: s.cx, y: s.cy }, [P3, M4, Q4] = piece(A2, C3, B, param(A2, C3, B, s.g, d0), param(A2, C3, B, s.g, d1));
+    return curveTable(P3, M4, Q4);
+  }
   function planUpgrade(s, t3) {
-    const T2 = ROADS[t3], O = ROADS[s.t], run3 = s.hwy || s.ring ? [s] : stretch(s), o = { up: s, run: run3, t: t3, segs: run3.map((q) => ({ ...q, t: t3 })), raze: [], why: "", cost: 0, flip: s.t === t3 && !T2.b };
-    const L2 = run3.reduce((n3, q) => n3 + q.g.L * PRICE[q.k], 0), mine = new Set(run3.flatMap((q) => [q.a, q.b]));
-    const ends = [...mine].map((id) => net.n.get(id)).filter(Boolean), hop = /* @__PURE__ */ new Set();
-    for (const n3 of ends) for (const a of n3.arms) for (const id of [a.s.a, a.s.b]) hop.add(id);
-    const nearEnd = (p) => ends.some((n3) => Math.hypot(n3.x - p.x, n3.y - p.y) < T2.tw + 1.6);
+    const T2 = ROADS[t3], O = ROADS[s.t], run3 = s.hwy || s.ring ? [s] : stretch(s), o = { up: s, run: run3, t: t3, segs: run3.map((q) => ({ ...q, t: t3 })), parts: run3.map((q) => ({ s: q, a: 0, b: q.g.L })), narrow: 0, raze: [], why: "", cost: 0, flip: s.t === t3 && !T2.b };
+    const mine = new Set(run3.flatMap((q) => [q.a, q.b]));
     if (s.hwy) o.why = "The regional highway stays";
     else if (s.ring) o.why = "Place a larger roundabout instead";
     else if (s.t === t3 && !o.flip) o.why = "same";
-    else if (o.flip) o.cost = 10;
-    else o.cost = Math.round(Math.max(T2.cost * 0.1, T2.cost - O.cost * 0.5) * L2);
     if (T2.tw > O.tw && !o.why) {
-      inTheWay(o, null, true);
-      makeWay(o);
-      for (const q0 of run3) for (let d = 0; d <= q0.g.L; d += 0.5) {
-        const p = along(q0.g, d);
-        for (const q of around(p.x, p.y, 1.5)) if (!run3.includes(q) && !mine.has(q.a) && !mine.has(q.b) && !((hop.has(q.a) || hop.has(q.b)) && nearEnd(p))) {
-          const e = project(q.g, p.x, p.y);
-          if (e.d < (T2.tw + ROADS[q.t].tw) * 0.86 && Math.abs(high(q, e.s) - high(q0, d)) < 0.36) o.why ||= "Another road is too close";
+      const hop = new Map([...mine].map((id) => [id, 0]));
+      let front = [...mine];
+      for (let h = 1; h <= 5; h++) {
+        const next2 = [];
+        for (const id of front) for (const a of net.n.get(id)?.arms || []) for (const j of [a.s.a, a.s.b]) if (!hop.has(j)) {
+          hop.set(j, h);
+          next2.push(j);
         }
-        for (const q of aroundRail(p.x, p.y, 1.5)) {
-          const e = project(q.g, p.x, p.y);
-          if (e.d < (T2.tw + ROADS[q.t].tw) * 0.86 && Math.abs(high(q, e.s) - high(q0, d)) < 0.36 && Math.abs(along(q.g, e.s).tx * p.ty - along(q.g, e.s).ty * p.tx) < 0.5) o.why ||= "The railway is too close";
+        front = next2;
+      }
+      const once = /* @__PURE__ */ new Map();
+      for (const q of run3) for (const id of [q.a, q.b]) once.set(id, (once.get(id) || 0) + 1);
+      const ends = [...mine].map((id) => net.n.get(id)).filter((n3) => n3 && (n3.arms.length !== 2 || once.get(n3.id) === 1));
+      const near3 = (q, p) => (hop.has(q.a) || hop.has(q.b)) && ends.some((n3) => Math.hypot(n3.x - p.x, n3.y - p.y) < T2.tw + ROADS[q.t].tw + 1.2);
+      o.parts = [];
+      o.segs = [];
+      for (const q0 of run3) {
+        const L2 = q0.g.L, bad2 = [];
+        for (let d = 0; d <= L2 + 1e-6; d += 0.25) {
+          const x = Math.min(d, L2), p = along(q0.g, x), hh = high(q0, x);
+          let hit = false;
+          for (const q of around(p.x, p.y, 1.8)) if (!run3.includes(q) && !mine.has(q.a) && !mine.has(q.b) && !near3(q, p)) {
+            const e = project(q.g, p.x, p.y);
+            if (e.d < (T2.tw + ROADS[q.t].tw) * 0.86 && Math.abs(high(q, e.s) - hh) < 0.36) hit = true;
+          }
+          if (!hit) for (const q of aroundRail(p.x, p.y, 1.8)) {
+            const e = project(q.g, p.x, p.y), r = along(q.g, e.s);
+            if (e.d < (T2.tw + ROADS[q.t].tw) * 0.86 && Math.abs(high(q, e.s) - hh) < 0.36 && Math.abs(r.tx * p.ty - r.ty * p.tx) < 0.5) hit = true;
+          }
+          if (hit) bad2.push(x);
         }
+        const keep = [];
+        for (const d of bad2) {
+          const lo = Math.max(0, d - T2.tw - 0.5), up = Math.min(L2, d + T2.tw + 0.5), k = keep[keep.length - 1];
+          if (k && lo <= k[1] + 0.8) k[1] = up;
+          else keep.push([lo, up]);
+        }
+        for (const k of keep) {
+          if (k[0] < 0.8) k[0] = 0;
+          if (k[1] > L2 - 0.8) k[1] = L2;
+        }
+        let at4 = 0;
+        for (const [lo] of [...keep, [L2, L2]]) {
+          if (lo - at4 >= 0.8 || !keep.length) {
+            o.parts.push({ s: q0, a: at4, b: lo });
+            o.segs.push({ ...q0, t: t3, g: at4 === 0 && lo === L2 ? q0.g : subG(q0, at4, lo) });
+          }
+          const k = keep.find((z) => z[0] === lo);
+          at4 = k ? Math.max(at4, k[1]) : L2;
+        }
+        o.narrow += keep.reduce((n3, k) => n3 + k[1] - k[0], 0);
+      }
+      if (!o.parts.length) o.why = "Another road is too close all along it";
+      else {
+        inTheWay(o, null, true);
+        makeWay(o);
       }
     }
+    if (o.flip) o.cost = 10;
+    else if (!o.why) o.cost = Math.round(Math.max(T2.cost * 0.1, T2.cost - O.cost * 0.5) * o.parts.reduce((n3, p) => n3 + (p.b - p.a) * PRICE[p.s.k], 0));
     if (!o.why && !afford(o.cost)) o.why = "Not enough money";
     return o;
   }
@@ -16493,12 +16538,39 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     }
     if (u.moved.length) W.ver.zone++;
     u.back = o.raze.filter((b) => b.s).map((b) => [b.s, b.x, b.y, b.rot, b.o || 0]);
-    for (const s of o.run) {
-      if (o.flip) [s.a, s.b] = [s.b, s.a];
-      else s.t = o.t;
+    const fresh2 = /* @__PURE__ */ new Set();
+    if (o.flip) for (const s of o.run) {
+      [s.a, s.b] = [s.b, s.a];
       s.ld = [s.ld[1], s.ld[0]];
+      fresh2.add(s.id);
     }
-    u.gone = applyNet(u, new Set(o.run.map((s) => s.id)));
+    else for (const s of o.run) {
+      const P3 = o.parts.filter((p) => p.s === s);
+      if (!P3.length || !net.s.has(s.id)) continue;
+      if (P3.length === 1 && P3[0].a < 0.01 && P3[0].b > s.g.L - 0.01) {
+        s.t = o.t;
+        fresh2.add(s.id);
+        continue;
+      }
+      const cuts2 = [...new Set(P3.flatMap((p) => [p.a, p.b]))].filter((d) => d > 0.3 && d < s.g.L - 0.3).sort((x, y) => y - x);
+      let cur = s;
+      const pieces = [];
+      for (const d of cuts2) {
+        const a = cur.a, b = cur.b, n3 = splitSeg(cur, d);
+        pieces.unshift([[...net.s.values()].find((q) => q.a === n3.id && q.b === b), d]);
+        cur = [...net.s.values()].find((q) => q.a === a && q.b === n3.id);
+      }
+      pieces.unshift([cur, 0]);
+      for (const [q, d0] of pieces) {
+        if (!q) continue;
+        const m = d0 + q.g.L / 2;
+        if (P3.some((p) => m > p.a && m < p.b)) {
+          q.t = o.t;
+          fresh2.add(q.id);
+        }
+      }
+    }
+    u.gone = applyNet(u, fresh2);
     return u;
   }
   function planCut(x0, y0, x1, y1) {
@@ -18889,10 +18961,11 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
         return;
       }
       const o2 = rplan = planUpgrade(hit.seg, t3.t), same = o2.why === "same", keep = o2.raze.filter((b2) => b2.s), zn = o2.raze.length - keep.length;
-      showRoad([...under3, ...o2.segs.map((s) => strip(s, same ? DIM : o2.why ? NO : keep.length ? [1, 0.7, 0.25] : OK))]);
+      showRoad([...under3, ...(o2.why && !same ? o2.run.map((q) => ({ s: q, a: 0, b: q.g.L })) : o2.parts).map((p2) => strip({ ...p2.s, t: t3.t }, same ? DIM : o2.why ? NO : keep.length ? [1, 0.7, 0.25] : OK, p2.a, p2.b))]);
       razeTiles(o2);
       const mv2 = o2.move?.length || 0;
-      const what = [mv2 && `${mv2} building${mv2 > 1 ? "s" : ""} will move back`, zn && `${zn} building${zn > 1 ? "s" : ""} will go`, keep.length && `${[...new Set(keep.map((b2) => S[b2.s].n))].join(", ")} will be pulled down. Click twice to go ahead`].filter(Boolean).join(". ");
+      const nar = Math.round(o2.narrow || 0);
+      const what = [nar && `${nar} tile${nar > 1 ? "s" : ""} beside another road stay${nar > 1 ? "" : "s"} as ${nar > 1 ? "they are" : "it is"}`, mv2 && `${mv2} building${mv2 > 1 ? "s" : ""} will move back`, zn && `${zn} building${zn > 1 ? "s" : ""} will go`, keep.length && `${[...new Set(keep.map((b2) => S[b2.s].n))].join(", ")} will be pulled down. Click twice to go ahead`].filter(Boolean).join(". ");
       same ? cost2(0, "Already " + (/^[aeiou]/i.test(ROADS[t3.t].name) ? "an " : "a ") + ROADS[t3.t].name.toLowerCase(), px, py2) : cost2(o2.cost, o2.why || (o2.flip ? "Click to turn it round" : what), px, py2);
       return;
     }

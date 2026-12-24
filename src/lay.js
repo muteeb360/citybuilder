@@ -592,33 +592,85 @@ function stretch(s) {
   return out;
 }
 
+// the geometry of a piece of a road, from d0 to d1 along it
+function subG(s, d0, d1) {
+  const A = net.n.get(s.a), B = net.n.get(s.b), C = { x: s.cx, y: s.cy }, [P, M, Q] = piece(A, C, B, param(A, C, B, s.g, d0), param(A, C, B, s.g, d1));
+  return curveTable(P, M, Q);
+}
+
 export function planUpgrade(s, t) {
-  const T = ROADS[t], O = ROADS[s.t], run = s.hwy || s.ring ? [s] : stretch(s), o = { up: s, run, t, segs: run.map((q) => ({ ...q, t })), raze: [], why: "", cost: 0, flip: s.t === t && !T.b };
-  const L = run.reduce((n, q) => n + q.g.L * PRICE[q.k], 0), mine = new Set(run.flatMap((q) => [q.a, q.b]));
-  // roads that meet this one a junction away: near that junction they are bound to come close, and that is fine
-  const ends = [...mine].map((id) => net.n.get(id)).filter(Boolean), hop = new Set();
-  for (const n of ends) for (const a of n.arms) for (const id of [a.s.a, a.s.b]) hop.add(id);
-  const nearEnd = (p) => ends.some((n) => Math.hypot(n.x - p.x, n.y - p.y) < T.tw + 1.6);
+  const T = ROADS[t], O = ROADS[s.t], run = s.hwy || s.ring ? [s] : stretch(s), o = { up: s, run, t, segs: run.map((q) => ({ ...q, t })), parts: run.map((q) => ({ s: q, a: 0, b: q.g.L })), narrow: 0, raze: [], why: "", cost: 0, flip: s.t === t && !T.b };
+  const mine = new Set(run.flatMap((q) => [q.a, q.b]));
   if (s.hwy) o.why = "The regional highway stays";
   else if (s.ring) o.why = "Place a larger roundabout instead";
   else if (s.t === t && !o.flip) o.why = "same";
-  else if (o.flip) o.cost = 10;
-  else o.cost = Math.round(Math.max(T.cost * 0.1, T.cost - O.cost * 0.5) * L);
   if (T.tw > O.tw && !o.why) {
-    inTheWay(o, null, true);
-    makeWay(o);
-    for (const q0 of run) for (let d = 0; d <= q0.g.L; d += 0.5) {
-      const p = along(q0.g, d);
-      for (const q of around(p.x, p.y, 1.5)) if (!run.includes(q) && !mine.has(q.a) && !mine.has(q.b) && !((hop.has(q.a) || hop.has(q.b)) && nearEnd(p))) {
-        const e = project(q.g, p.x, p.y);
-        if (e.d < (T.tw + ROADS[q.t].tw) * 0.86 && Math.abs(high(q, e.s) - high(q0, d)) < 0.36) o.why ||= "Another road is too close";
+    // Roads a few junctions away: close to a junction of this road they are bound to come close, and the
+    // junction is rebuilt to fit anyway.
+    const hop = new Map([...mine].map((id) => [id, 0]));
+    let front = [...mine];
+    for (let h = 1; h <= 5; h++) {
+      const next = [];
+      for (const id of front) for (const a of net.n.get(id)?.arms || []) for (const j of [a.s.a, a.s.b]) if (!hop.has(j)) {
+        hop.set(j, h);
+        next.push(j);
       }
-      for (const q of aroundRail(p.x, p.y, 1.5)) {
-        const e = project(q.g, p.x, p.y);
-        if (e.d < (T.tw + ROADS[q.t].tw) * 0.86 && Math.abs(high(q, e.s) - high(q0, d)) < 0.36 && Math.abs(along(q.g, e.s).tx * p.ty - along(q.g, e.s).ty * p.tx) < 0.5) o.why ||= "The railway is too close";
+      front = next;
+    }
+    // its junctions, and its two ends (where a road of another kind carries on)
+    const once = new Map();
+    for (const q of run) for (const id of [q.a, q.b]) once.set(id, (once.get(id) || 0) + 1);
+    const ends = [...mine].map((id) => net.n.get(id)).filter((n) => n && (n.arms.length !== 2 || once.get(n.id) === 1));
+    const near = (q, p) => (hop.has(q.a) || hop.has(q.b)) && ends.some((n) => Math.hypot(n.x - p.x, n.y - p.y) < T.tw + ROADS[q.t].tw + 1.2);
+    // Elsewhere, where another road or a railway runs too close, that piece keeps its old width and the rest is
+    // upgraded: all the parts that can be.
+    o.parts = [];
+    o.segs = [];
+    for (const q0 of run) {
+      const L = q0.g.L, bad = [];
+      for (let d = 0; d <= L + 1e-6; d += 0.25) {
+        const x = Math.min(d, L), p = along(q0.g, x), hh = high(q0, x);
+        let hit = false;
+        for (const q of around(p.x, p.y, 1.8)) if (!run.includes(q) && !mine.has(q.a) && !mine.has(q.b) && !near(q, p)) {
+          const e = project(q.g, p.x, p.y);
+          if (e.d < (T.tw + ROADS[q.t].tw) * 0.86 && Math.abs(high(q, e.s) - hh) < 0.36) hit = true;
+        }
+        if (!hit) for (const q of aroundRail(p.x, p.y, 1.8)) {
+          const e = project(q.g, p.x, p.y), r = along(q.g, e.s);
+          if (e.d < (T.tw + ROADS[q.t].tw) * 0.86 && Math.abs(high(q, e.s) - hh) < 0.36 && Math.abs(r.tx * p.ty - r.ty * p.tx) < 0.5) hit = true;
+        }
+        if (hit) bad.push(x);
       }
+      // the pieces to leave as they are, with room to narrow down before them; bits too short to bother with join them
+      const keep = [];
+      for (const d of bad) {
+        const lo = Math.max(0, d - T.tw - 0.5), up = Math.min(L, d + T.tw + 0.5), k = keep[keep.length - 1];
+        if (k && lo <= k[1] + 0.8) k[1] = up;
+        else keep.push([lo, up]);
+      }
+      for (const k of keep) {
+        if (k[0] < 0.8) k[0] = 0;
+        if (k[1] > L - 0.8) k[1] = L;
+      }
+      let at = 0;
+      for (const [lo] of [...keep, [L, L]]) {
+        if (lo - at >= 0.8 || !keep.length) {
+          o.parts.push({ s: q0, a: at, b: lo });
+          o.segs.push({ ...q0, t, g: at === 0 && lo === L ? q0.g : subG(q0, at, lo) });
+        }
+        const k = keep.find((z) => z[0] === lo);
+        at = k ? Math.max(at, k[1]) : L;
+      }
+      o.narrow += keep.reduce((n, k) => n + k[1] - k[0], 0);
+    }
+    if (!o.parts.length) o.why = "Another road is too close all along it";
+    else {
+      inTheWay(o, null, true);
+      makeWay(o);
     }
   }
+  if (o.flip) o.cost = 10;
+  else if (!o.why) o.cost = Math.round(Math.max(T.cost * 0.1, T.cost - O.cost * 0.5) * o.parts.reduce((n, p) => n + (p.b - p.a) * PRICE[p.s.k], 0));
   if (!o.why && !afford(o.cost)) o.why = "Not enough money";
   return o;
 }
@@ -711,12 +763,40 @@ export function buildUpgrade(o) {
   if (u.moved.length) W.ver.zone++;
   // special buildings that make way are put back if this is undone
   u.back = o.raze.filter((b) => b.s).map((b) => [b.s, b.x, b.y, b.rot, b.o || 0]);
-  for (const s of o.run) {
-    if (o.flip) [s.a, s.b] = [s.b, s.a];
-    else s.t = o.t;
+  const fresh = new Set();
+  if (o.flip) for (const s of o.run) {
+    [s.a, s.b] = [s.b, s.a];
     s.ld = [s.ld[1], s.ld[0]];
+    fresh.add(s.id);
   }
-  u.gone = applyNet(u, new Set(o.run.map((s) => s.id)));
+  else for (const s of o.run) {
+    const P = o.parts.filter((p) => p.s === s);
+    if (!P.length || !net.s.has(s.id)) continue;
+    if (P.length === 1 && P[0].a < 0.01 && P[0].b > s.g.L - 0.01) {
+      s.t = o.t;
+      fresh.add(s.id);
+      continue;
+    }
+    // only some of it: cut it where the width changes, from the far end back, and upgrade the pieces that can be
+    const cuts = [...new Set(P.flatMap((p) => [p.a, p.b]))].filter((d) => d > 0.3 && d < s.g.L - 0.3).sort((x, y) => y - x);
+    let cur = s;
+    const pieces = [];
+    for (const d of cuts) {
+      const a = cur.a, b = cur.b, n = splitSeg(cur, d);
+      pieces.unshift([[...net.s.values()].find((q) => q.a === n.id && q.b === b), d]);
+      cur = [...net.s.values()].find((q) => q.a === a && q.b === n.id);
+    }
+    pieces.unshift([cur, 0]);
+    for (const [q, d0] of pieces) {
+      if (!q) continue;
+      const m = d0 + q.g.L / 2;
+      if (P.some((p) => m > p.a && m < p.b)) {
+        q.t = o.t;
+        fresh.add(q.id);
+      }
+    }
+  }
+  u.gone = applyNet(u, fresh);
   return u;
 }
 
