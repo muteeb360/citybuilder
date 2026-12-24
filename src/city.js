@@ -386,13 +386,22 @@ function setRoad(x, y, t) {
 
 // where a building meets the road: its front first, then any other side. { s: segment, p: distance along, side }
 // util: only roads with pipes and wires count
-function access(b, util) {
-  const q = box(b), F = (u, v) => [q.x + u * q.c + v * q.s, q.y - u * q.s + v * q.c], ok = (s) => s.k === 0 && ROADS[s.t].zone && (!util || ROADS[s.t].util);
+// the points round a building's edge where a drive can meet a street
+function doorPoints(b) {
+  const q = box(b), F = (u, v) => [q.x + u * q.c + v * q.s, q.y - u * q.s + v * q.c];
   const L = [F(0, q.d), F(q.w, 0), F(0, -q.d), F(-q.w, 0)];
   for (let i = 0; i < b.fw; i++) L.push(F(i + 0.5 - q.w, q.d), F(i + 0.5 - q.w, -q.d));
   for (let i = 0; i < b.fd; i++) L.push(F(q.w, i + 0.5 - q.d), F(-q.w, i + 0.5 - q.d));
+  return L;
+}
+const REACH = 0.62;
+
+function access(b, util) {
+  const ok = (s) => s.k === 0 && ROADS[s.t].zone && (!util || ROADS[s.t].util), L = doorPoints(b);
   for (const [x, y] of L) {
-    const n = nearest(x, y, 1.5, (s) => ok(s) && project(s.g, x, y).d < ROADS[s.t].tw + 0.36);
+    // up to half a tile of pavement between the kerb and the lot still counts: a street on the grid widened into a
+    // boulevard runs half a tile wider each side, and the buildings that made way for it stand that far back
+    const n = nearest(x, y, 2, (s) => ok(s) && project(s.g, x, y).d < ROADS[s.t].tw + REACH);
     if (n) return { s: n.seg, p: n.s, side: n.side, x, y };
   }
   return null;
@@ -504,4 +513,4 @@ function fireTick(dt) {
   }
 }
 
-export { moveB, poolAt, BONDS, bond, deposit, newEco, newDeal, C2 as C, setB, grant, hook, record, unrecord, warned, C2, CAPR, F32, FIELDS, LOANS, access, afford, areaPrice, areasAllowed, at, avg, boxDist, box, boxesMeet, call, canPlace, capOf, cells, clash, curved, date, def, dirty, earn, ev, f, facing, fireTick, fits, freeOk, frees, frontage, ignite, live, loan, modelId, monthly, pay, place, put2, removeB, reset, roadOk, runsInto, setRoad, tier, unlocked };
+export { REACH, doorPoints, moveB, poolAt, BONDS, bond, deposit, newEco, newDeal, C2 as C, setB, grant, hook, record, unrecord, warned, C2, CAPR, F32, FIELDS, LOANS, access, afford, areaPrice, areasAllowed, at, avg, boxDist, box, boxesMeet, call, canPlace, capOf, cells, clash, curved, date, def, dirty, earn, ev, f, facing, fireTick, fits, freeOk, frees, frontage, ignite, live, loan, modelId, monthly, pay, place, put2, removeB, reset, roadOk, runsInto, setRoad, tier, unlocked };

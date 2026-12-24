@@ -615,6 +615,7 @@
     F32: () => F32,
     FIELDS: () => FIELDS,
     LOANS: () => LOANS,
+    REACH: () => REACH,
     access: () => access,
     afford: () => afford,
     areaPrice: () => areaPrice,
@@ -635,6 +636,7 @@
     def: () => def,
     deposit: () => deposit,
     dirty: () => dirty,
+    doorPoints: () => doorPoints,
     earn: () => earn,
     ev: () => ev,
     f: () => f,
@@ -1517,13 +1519,18 @@
     W.ver.zone++;
     W.ver.tree++;
   }
-  function access(b, util) {
-    const q = box(b), F3 = (u, v) => [q.x + u * q.c + v * q.s, q.y - u * q.s + v * q.c], ok = (s) => s.k === 0 && ROADS[s.t].zone && (!util || ROADS[s.t].util);
+  function doorPoints(b) {
+    const q = box(b), F3 = (u, v) => [q.x + u * q.c + v * q.s, q.y - u * q.s + v * q.c];
     const L2 = [F3(0, q.d), F3(q.w, 0), F3(0, -q.d), F3(-q.w, 0)];
     for (let i = 0; i < b.fw; i++) L2.push(F3(i + 0.5 - q.w, q.d), F3(i + 0.5 - q.w, -q.d));
     for (let i = 0; i < b.fd; i++) L2.push(F3(q.w, i + 0.5 - q.d), F3(-q.w, i + 0.5 - q.d));
+    return L2;
+  }
+  var REACH = 0.62;
+  function access(b, util) {
+    const ok = (s) => s.k === 0 && ROADS[s.t].zone && (!util || ROADS[s.t].util), L2 = doorPoints(b);
     for (const [x, y] of L2) {
-      const n3 = nearest(x, y, 1.5, (s) => ok(s) && project(s.g, x, y).d < ROADS[s.t].tw + 0.36);
+      const n3 = nearest(x, y, 2, (s) => ok(s) && project(s.g, x, y).d < ROADS[s.t].tw + REACH);
       if (n3) return { s: n3.seg, p: n3.s, side: n3.side, x, y };
     }
     return null;
@@ -13429,13 +13436,18 @@ float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c*vec3(.97,1.,1.04
         W2.ver.zone++;
         W2.ver.tree++;
       }
-      function access2(b, util) {
-        const q = box3(b), F3 = (u, v) => [q.x + u * q.c + v * q.s, q.y - u * q.s + v * q.c], ok = (s) => s.k === 0 && ROADS2[s.t].zone && (!util || ROADS2[s.t].util);
+      function doorPoints2(b) {
+        const q = box3(b), F3 = (u, v) => [q.x + u * q.c + v * q.s, q.y - u * q.s + v * q.c];
         const L2 = [F3(0, q.d), F3(q.w, 0), F3(0, -q.d), F3(-q.w, 0)];
         for (let i = 0; i < b.fw; i++) L2.push(F3(i + 0.5 - q.w, q.d), F3(i + 0.5 - q.w, -q.d));
         for (let i = 0; i < b.fd; i++) L2.push(F3(q.w, i + 0.5 - q.d), F3(-q.w, i + 0.5 - q.d));
+        return L2;
+      }
+      var REACH2 = 0.62;
+      function access2(b, util) {
+        const ok = (s) => s.k === 0 && ROADS2[s.t].zone && (!util || ROADS2[s.t].util), L2 = doorPoints2(b);
         for (const [x, y] of L2) {
-          const n3 = nearest2(x, y, 1.5, (s) => ok(s) && project2(s.g, x, y).d < ROADS2[s.t].tw + 0.36);
+          const n3 = nearest2(x, y, 2, (s) => ok(s) && project2(s.g, x, y).d < ROADS2[s.t].tw + REACH2);
           if (n3) return { s: n3.seg, p: n3.s, side: n3.side, x, y };
         }
         return null;
@@ -16484,10 +16496,8 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
       if (!near3 || e.d < near3.d) near3 = { d: e.d, p: along(s.g, e.s) };
     }
     if (!near3) return null;
-    const clear2 = (nb) => !roads2.some((s) => runsInto(s.g, ROADS[s.t].tw, nb)) && roads2.some((s) => {
-      const e = project(s.g, nb.x, nb.y), p = along(s.g, e.s);
-      return boxDist(nb, p.x, p.y) < ROADS[s.t].tw + 1.15;
-    }) && !boxes.some((o) => boxesMeet(o, nb));
+    const door2 = (x, y, rot) => doorPoints({ ...b, x, y, rot }).some(([u, v]) => roads2.some((s) => s.k === 0 && ROADS[s.t].zone && project(s.g, u, v).d < ROADS[s.t].tw + REACH) || nearest(u, v, 2, (s) => s.k === 0 && ROADS[s.t].zone && !roads2.some((r) => r.id === s.id) && project(s.g, u, v).d < ROADS[s.t].tw + REACH));
+    const clear2 = (nb, x, y) => !roads2.some((s) => runsInto(s.g, ROADS[s.t].tw, nb)) && door2(x, y, b.rot) && !boxes.some((o) => boxesMeet(o, nb));
     const ax = q.x - near3.p.x, ay = q.y - near3.p.y;
     if (b.o) {
       const l = Math.hypot(ax, ay) || 1, nx = ax / l, ny = ay / l, own2 = cells(b);
@@ -16495,9 +16505,9 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
       frees.delete(b);
       let found2 = null;
       for (const e of [0.25, 0.45, 0.7, 1, 1.35]) {
-        const nb = { ...q, x: q.x + nx * e, y: q.y + ny * e };
-        if (!clear2(nb) || freeOk(nb.x, nb.y, b.w, b.d, b.rot)) continue;
-        const x = b.x + nx * e, y = b.y + ny * e, cs = cells({ ...b, x, y, cells: null });
+        const nb = { ...q, x: q.x + nx * e, y: q.y + ny * e }, x = b.x + nx * e, y = b.y + ny * e;
+        if (!clear2(nb, x, y) || freeOk(nb.x, nb.y, b.w, b.d, b.rot)) continue;
+        const cs = cells({ ...b, x, y, cells: null });
         if (cs.some((k) => taken.has(k))) continue;
         found2 = { b, x, y, cells: cs, box: nb, from: [b.x, b.y] };
         break;
@@ -16523,7 +16533,7 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
         cs.push(n3);
       }
       const nb = { ...q, x: q.x + dx * k, y: q.y + dy * k };
-      if (ok && clear2(nb)) return { b, x, y, cells: cs, box: nb, from: [b.x, b.y] };
+      if (ok && clear2(nb, x, y)) return { b, x, y, cells: cs, box: nb, from: [b.x, b.y] };
     }
     return null;
   }
@@ -16539,14 +16549,16 @@ ${navigator.hardwareConcurrency || "?"} processor threads, ${navigator.deviceMem
     if (u.moved.length) W.ver.zone++;
     u.back = o.raze.filter((b) => b.s).map((b) => [b.s, b.x, b.y, b.rot, b.o || 0]);
     const fresh2 = /* @__PURE__ */ new Set();
-    if (o.flip) for (const s of o.run) {
+    if (o.flip) for (const s0 of o.run) {
+      const s = net.s.get(s0.id);
+      if (!s) continue;
       [s.a, s.b] = [s.b, s.a];
       s.ld = [s.ld[1], s.ld[0]];
       fresh2.add(s.id);
     }
-    else for (const s of o.run) {
-      const P3 = o.parts.filter((p) => p.s === s);
-      if (!P3.length || !net.s.has(s.id)) continue;
+    else for (const s0 of o.run) {
+      const s = net.s.get(s0.id), P3 = o.parts.filter((p) => p.s.id === s0.id);
+      if (!P3.length || !s) continue;
       if (P3.length === 1 && P3[0].a < 0.01 && P3[0].b > s.g.L - 0.01) {
         s.t = o.t;
         fresh2.add(s.id);

@@ -97,7 +97,9 @@ Nothing that `worker.js` imports may use `THREE` or the page. The build warns if
 
 A building in the way slides back from the road (`makeWay()` / `slideBack()` in `lay.js`): one or two tiles for one
 on the grid, as little as will do for one set at an angle, if the ground behind is free and the road is still at its
-door. It gets a new id (`moveB()` in `city.js`), because the worker hears of the road change before the move and
+door, by the same test as `access()` (`doorPoints()`, within the road's half width plus `REACH`, 0.62: half a tile of
+pavement still counts, which is the gap a street on the grid leaves when it becomes a boulevard). It gets a new id
+(`moveB()` in `city.js`), because the worker hears of the road change before the move and
 drops the old one itself. Undo slides it home. Only those that can't move are pulled down. Too close: roads up to five junctions away
 are left out near a junction or an end of the stretch (the junction is rebuilt to fit). Where another road or a
 railway still runs too close, only that piece keeps its old width, with room to narrow down (`o.parts`, `o.narrow`);

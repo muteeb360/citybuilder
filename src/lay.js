@@ -6,7 +6,7 @@ import { W, hi, owned, refreshTiles } from "./world.js";
 import { LINES, ROADS, WAYS } from "./roadinfo.js";
 import { lineAt, plugs } from "./grid.js";
 import { S } from "./catalog.js";
-import { C2, afford, at, box, boxDist, boxesMeet, cells, clash, dirty, freeOk, frees, moveB, removeB, runsInto } from "./city.js";
+import { C2, REACH, afford, at, box, boxDist, boxesMeet, cells, clash, dirty, doorPoints, freeOk, frees, moveB, removeB, runsInto } from "./city.js";
 import { BED, DEEP, LEVEL, LIFT, OVERWATER, addNode, addSeg, along, around, channel, curveTable, derive, dropSeg, fillet, high, land, levelLand, list, nearest, net, nodeNear, packNet, param, piece, project, refreshNet, roomToMerge, round, softLand, splitSeg, turnTo, unpackNet, walled, wayShape } from "./net.js";
 import { edits } from "./save.js";
 import { addRail, addRailNode, aroundRail, cuts, dropRail, isRail, nearestRail, railNodeNear, rails, shapeRail, splitRail } from "./rail.js";
@@ -705,10 +705,9 @@ function slideBack(b, roads, taken, boxes) {
     if (!near || e.d < near.d) near = { d: e.d, p: along(s.g, e.s) };
   }
   if (!near) return null;
-  const clear = (nb) => !roads.some((s) => runsInto(s.g, ROADS[s.t].tw, nb)) && roads.some((s) => {
-    const e = project(s.g, nb.x, nb.y), p = along(s.g, e.s);
-    return boxDist(nb, p.x, p.y) < ROADS[s.t].tw + 1.15; // the road still at its door
-  }) && !boxes.some((o) => boxesMeet(o, nb));
+  // the same test as access(), against the widened road and every other street
+  const door = (x, y, rot) => doorPoints({ ...b, x, y, rot }).some(([u, v]) => roads.some((s) => s.k === 0 && ROADS[s.t].zone && project(s.g, u, v).d < ROADS[s.t].tw + REACH) || nearest(u, v, 2, (s) => s.k === 0 && ROADS[s.t].zone && !roads.some((r) => r.id === s.id) && project(s.g, u, v).d < ROADS[s.t].tw + REACH));
+  const clear = (nb, x, y) => !roads.some((s) => runsInto(s.g, ROADS[s.t].tw, nb)) && door(x, y, b.rot) && !boxes.some((o) => boxesMeet(o, nb));
   const ax = q.x - near.p.x, ay = q.y - near.p.y;
   if (b.o) {
     // set at an angle beside a curved road: straight back from the road, as little as will do
@@ -717,9 +716,9 @@ function slideBack(b, roads, taken, boxes) {
     frees.delete(b);
     let found = null;
     for (const e of [0.25, 0.45, 0.7, 1, 1.35]) {
-      const nb = { ...q, x: q.x + nx * e, y: q.y + ny * e };
-      if (!clear(nb) || freeOk(nb.x, nb.y, b.w, b.d, b.rot)) continue;
-      const x = b.x + nx * e, y = b.y + ny * e, cs = cells({ ...b, x, y, cells: null });
+      const nb = { ...q, x: q.x + nx * e, y: q.y + ny * e }, x = b.x + nx * e, y = b.y + ny * e;
+      if (!clear(nb, x, y) || freeOk(nb.x, nb.y, b.w, b.d, b.rot)) continue;
+      const cs = cells({ ...b, x, y, cells: null });
       if (cs.some((k) => taken.has(k))) continue;
       found = { b, x, y, cells: cs, box: nb, from: [b.x, b.y] };
       break;
@@ -745,7 +744,7 @@ function slideBack(b, roads, taken, boxes) {
       cs.push(n);
     }
     const nb = { ...q, x: q.x + dx * k, y: q.y + dy * k };
-    if (ok && clear(nb)) return { b, x, y, cells: cs, box: nb, from: [b.x, b.y] };
+    if (ok && clear(nb, x, y)) return { b, x, y, cells: cs, box: nb, from: [b.x, b.y] };
   }
   return null;
 }
@@ -764,14 +763,17 @@ export function buildUpgrade(o) {
   // special buildings that make way are put back if this is undone
   u.back = o.raze.filter((b) => b.s).map((b) => [b.s, b.x, b.y, b.rot, b.o || 0]);
   const fresh = new Set();
-  if (o.flip) for (const s of o.run) {
+  if (o.flip) for (const s0 of o.run) {
+    const s = net.s.get(s0.id);
+    if (!s) continue;
     [s.a, s.b] = [s.b, s.a];
     s.ld = [s.ld[1], s.ld[0]];
     fresh.add(s.id);
   }
-  else for (const s of o.run) {
-    const P = o.parts.filter((p) => p.s === s);
-    if (!P.length || !net.s.has(s.id)) continue;
+  else for (const s0 of o.run) {
+    // the road as it is now (a plan can outlive the objects it was made from)
+    const s = net.s.get(s0.id), P = o.parts.filter((p) => p.s.id === s0.id);
+    if (!P.length || !s) continue;
     if (P.length === 1 && P[0].a < 0.01 && P[0].b > s.g.L - 0.01) {
       s.t = o.t;
       fresh.add(s.id);
